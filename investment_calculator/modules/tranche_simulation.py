@@ -1,0 +1,349 @@
+"""
+Projection d'un plan par tranches, scénario par scénario.
+
+La courbe de capital (:mod:`household_cash_flow`) est découpée en tranches
+(:mod:`capital_tranches`). Chaque tranche reçoit la répartition optimale de sa
+durée (:func:`placement_optimizer.optimize_by_horizon`). Ce module projette ce
+plan sur GSE+, comme :mod:`wealth_simulation` projette une allocation unique :
+
+1. **Poches.** Une tranche est versée l'année où la courbe l'atteint, frais
+   d'entrée déduits, et suit les rendements GSE+ de ses placements.
+2. **Retraits.** Les tranches retirées la même année (la courbe passe sous
+   elles : un projet, un apport, une épargne négative) sont liquidées ensemble,
+   enveloppe par enveloppe : l'abattement annuel de l'assurance-vie n'est compté
+   qu'une fois par an. Leur valeur nette paie le montant de la tranche.
+3. **Surplus ou déficit.** L'écart entre la valeur nette retirée et le montant
+   à payer est réinvesti la même année avec la répartition de la durée qui reste
+   jusqu'à l'horizon, s'il est positif. S'il est négatif, il est pris sur le
+   capital encore placé, avec la même répartition, sans frais d'entrée.
+4. **Horizon.** Les tranches encore placées, l'épargne existante et les surplus
+   sont liquidés à l'horizon, une fois par enveloppe, comme dans
+   :func:`wealth_simulation.simulate_wealth`.
+
+Quand toutes les tranches restent placées jusqu'à l'horizon avec la même
+répartition, la projection est exactement celle de ``simulate_wealth``.
+
+Équivalent R : ``Assembl_investV3.R`` (``Rdt_liquide``). Le R faisait sortir de
+la projection la valeur d'une tranche retirée, gain compris : le gain n'y était
+ni dépensé ni réinvesti.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+import pandas as pd
+
+from investment_calculator.modules.capital_tranches import Tranche
+from investment_calculator.modules.net_returns import TaxProfile, distributes_rental_income
+from investment_calculator.modules.tranche_allocation import required_horizons
+from investment_calculator.modules.wealth_simulation import (
+    Holding,
+    PositionProjection,
+    _WrapperBook,
+    liquidate_books,
+    project_positions,
+)
+from investment_calculator.placement_catalog import PlacementCatalog
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "KNOWN_GAPS", "TranchePlanSimulation", "TrancheWithdrawal", "plan_horizons",
+    "simulate_tranche_plan",
+]
+
+KNOWN_GAPS = [
+    "Un retrait avant l'horizon est imposé sur les versements et les gains des seules "
+    "tranches retirées, et non au prorata des gains du contrat entier comme un rachat "
+    "partiel d'assurance-vie.",
+    "Un retrait d'un PEA avant 5 ans en entraîne la clôture ; la projection garde le "
+    "reste du PEA ouvert.",
+    "L'ancienneté d'une enveloppe est comptée depuis le début du plan (année 0), même "
+    "si elle ne reçoit son premier versement que plus tard.",
+    "Le surplus ou le déficit d'une tranche retirée n'est pas placé en SCPI détenue en "
+    "direct : sa part est répartie entre les autres placements de la répartition.",
+]
+
+
+@dataclass(frozen=True)
+class TrancheWithdrawal:
+    """
+    Tranches retirées une même année pour financer une dépense.
+
+    Attributes:
+        year: année du retrait.
+        amount: montant à payer, en euros : la baisse de la courbe de capital.
+        net_value: valeur nette d'impôt des tranches retirées, par scénario.
+        tax: impôt de sortie de ce retrait, par scénario.
+    """
+
+    year: int
+    amount: float
+    net_value: np.ndarray = field(repr=False)
+    tax: np.ndarray = field(repr=False)
+
+    @property
+    def surplus(self) -> np.ndarray:
+        """Valeur nette moins montant à payer : réinvestie si positive, prélevée sinon."""
+        return self.net_value - self.amount
+
+    @property
+    def funded_share(self) -> float:
+        """Part des scénarios où les tranches retirées suffisent à payer le montant."""
+        return float((self.surplus >= -1e-9).mean())
+
+
+@dataclass(frozen=True)
+class TranchePlanSimulation:
+    """Patrimoine d'un plan par tranches, par scénario, avant et après l'impôt de sortie."""
+
+    scenario_ids: list[str]
+    value_paths: np.ndarray = field(repr=False)  # [scénarios, années + 1], capital placé
+    net_terminal: np.ndarray = field(repr=False)  # [scénarios], après impôt de sortie
+    contributions: float  # euros versés dans le plan (somme des tranches)
+    unplaced: float  # euros qui n'arrivent qu'à l'horizon, non placés
+    withdrawals: list[TrancheWithdrawal]
+    income_tax: dict[str, np.ndarray] = field(repr=False)  # enveloppe -> impôt annuel cumulé
+    exit_tax: dict[str, np.ndarray] = field(repr=False)  # enveloppe -> impôt de sortie à l'horizon
+
+    def statistics(self) -> dict[str, object]:
+        """Statistiques du patrimoine net à l'horizon et financement des retraits."""
+        net = self.net_terminal
+        tail = net[net <= np.percentile(net, 5)]
+        return {
+            "mean_terminal_wealth": float(net.mean()),
+            "median_terminal_wealth": float(np.median(net)),
+            "std_terminal_wealth": float(net.std()),
+            "percentiles": {str(q): float(np.percentile(net, q)) for q in (5, 25, 50, 75, 95)},
+            "var_95": float(np.percentile(net, 5)),
+            "cvar_95": float(tail.mean()),
+            "total_contributions": self.contributions,
+            "withdrawals": [
+                {"year": w.year, "amount": w.amount, "funded_share": w.funded_share,
+                 "median_surplus": float(np.median(w.surplus))}
+                for w in self.withdrawals
+            ],
+        }
+
+
+def plan_horizons(tranches: Sequence[Tranche]) -> list[int]:
+    """
+    Durées dont le plan a besoin d'une répartition optimale : celle de chaque
+    tranche, et celle qui reste jusqu'à l'horizon après chaque retrait, pour y
+    réinvestir le surplus.
+    """
+    needed = set(required_horizons(tranches))
+    for tranche in tranches:
+        if tranche.withdrawal_year is not None and tranche.horizon > tranche.withdrawal_year:
+            needed.add(tranche.horizon - tranche.withdrawal_year)
+    return sorted(needed)
+
+
+def simulate_tranche_plan(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    tranches: Sequence[Tranche],
+    weights_by_horizon: pd.DataFrame,
+    holdings: tuple[Holding, ...] = (),
+    *,
+    entry_fees: bool = True,
+    annual_income_tax: bool = True,
+) -> TranchePlanSimulation:
+    """
+    Projeter un plan par tranches jusqu'à son horizon.
+
+    Args:
+        gross: GSE+ (:func:`~investment_calculator.modules.placements.build_gross_placements`).
+        catalog: catalogue des placements et, par lui, le régime fiscal.
+        profile: situation fiscale (couple, ancienneté des enveloppes, tranche marginale).
+        tranches: tranches d'une même courbe de capital.
+        weights_by_horizon: poids par placement (lignes) et par durée (colonnes),
+            pour toutes les durées de :func:`plan_horizons`.
+        holdings: épargne existante, laissée dans ses placements jusqu'à l'horizon.
+        entry_fees, annual_income_tax: comme :func:`wealth_simulation.simulate_wealth`,
+            pour décomposer le patrimoine seulement.
+
+    Raises:
+        ValueError: aucune tranche, horizons différents, durée sans répartition,
+            ou poids qui ne somment pas à 1.
+    """
+    horizon = _check_plan(tranches, weights_by_horizon)
+    seniority = {w: float(y) for w, y in profile.wrapper_seniority.items()}
+    for holding in holdings:
+        wrapper = str(catalog.placement(holding.placement_id)["wrapper"])
+        seniority[wrapper] = max(seniority.get(wrapper, 0.0), holding.years_held)
+    profile = replace(profile, wrapper_seniority=seniority)
+    options = {"entry_fees": entry_fees, "annual_income_tax": annual_income_tax}
+
+    withdrawals: list[TrancheWithdrawal] = []
+    paths: np.ndarray | None = None
+    by_year: dict[int | None, list[Tranche]] = {}
+    for tranche in tranches:
+        if tranche.duration > 0:
+            by_year.setdefault(tranche.withdrawal_year, []).append(tranche)
+    for year in sorted(y for y in by_year if y is not None):
+        group = by_year[year]
+        projection = project_positions(
+            gross, catalog, profile, _paid(group, weights_by_horizon, year), year, (), **options
+        )
+        net, _, _, exit_tax = liquidate_books(projection, catalog, profile, year)
+        withdrawals.append(TrancheWithdrawal(
+            year=year, amount=float(sum(t.amount for t in group)), net_value=net,
+            tax=sum(exit_tax.values(), np.zeros_like(net)),
+        ))
+        paths = _add_paths(paths, projection.paths[:, :year], horizon)
+
+    final = project_positions(
+        gross, catalog, profile, _paid(by_year.get(None, []), weights_by_horizon, horizon),
+        horizon, holdings, **options,
+    )
+    paths = _add_paths(paths, final.paths, horizon)
+    n_scenarios = len(final.scenario_ids)
+    cash_at_horizon = np.zeros(n_scenarios)
+    for withdrawal in withdrawals:
+        if withdrawal.year == horizon:
+            cash_at_horizon += withdrawal.surplus
+            continue
+        reinvested = _reinvest(
+            gross, catalog, profile, final, withdrawal,
+            weights_by_horizon[horizon - withdrawal.year], horizon, entry_fees,
+            annual_income_tax,
+        )
+        paths[:, withdrawal.year:] += reinvested
+    net_terminal, _, income_tax, exit_tax = liquidate_books(final, catalog, profile, horizon)
+    unplaced = float(sum(t.amount for t in tranches if t.duration == 0))
+    paths[:, horizon] += unplaced + cash_at_horizon
+    net_terminal = net_terminal + unplaced + cash_at_horizon
+    logger.info(
+        "Plan par tranches projeté à %d ans : %d retrait(s), médiane nette %.0f €",
+        horizon, len(withdrawals), float(np.median(net_terminal)),
+    )
+    return TranchePlanSimulation(
+        scenario_ids=final.scenario_ids, value_paths=paths, net_terminal=net_terminal,
+        contributions=float(sum(t.amount for t in tranches)), unplaced=unplaced,
+        withdrawals=withdrawals, income_tax=income_tax, exit_tax=exit_tax,
+    )
+
+
+def _check_plan(tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame) -> int:
+    """Horizon commun des tranches, après contrôle des répartitions fournies."""
+    if not tranches:
+        raise ValueError(
+            "Aucune tranche à projeter : la courbe de capital est nulle. "
+            "Vérifiez l'épargne et les projets du foyer."
+        )
+    horizons = {t.horizon for t in tranches}
+    if len(horizons) != 1:
+        raise ValueError(
+            f"Tranches d'horizons différents ({sorted(horizons)}) : projetez les tranches "
+            "d'une seule courbe de capital."
+        )
+    needed = plan_horizons(tranches)
+    missing = [h for h in needed if h not in weights_by_horizon.columns]
+    if missing:
+        raise ValueError(
+            f"Pas de répartition pour les durées {missing} ans. Calculez-les avec "
+            f"optimize_by_horizon(net, constraints, horizons=plan_horizons(tranches), ...)."
+        )
+    sums = weights_by_horizon[needed].sum(axis=0).to_numpy(dtype=float)
+    if not np.allclose(sums, 1.0, atol=1e-6):
+        raise ValueError(
+            f"Les poids doivent sommer à 1 pour chaque durée ; reçu {sums.round(6).tolist()}."
+        )
+    return horizons.pop()
+
+
+def _paid(
+    tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame, end: int
+) -> dict[str, np.ndarray]:
+    """Versements par placement, de la date 0 à ``end``, des tranches données."""
+    paid: dict[str, np.ndarray] = {}
+    for tranche in tranches:
+        for pid, weight in weights_by_horizon[tranche.duration].items():
+            if weight <= 0:
+                continue
+            flows = paid.setdefault(str(pid), np.zeros(end + 1))
+            flows[tranche.start_year] += tranche.amount * float(weight)
+    return paid
+
+
+def _add_paths(paths: np.ndarray | None, values: np.ndarray, horizon: int) -> np.ndarray:
+    """Ajoute des trajectoires partielles (années 0 à k) au cumul du plan."""
+    if paths is None:
+        paths = np.zeros((values.shape[0], horizon + 1))
+    paths[:, : values.shape[1]] += values
+    return paths
+
+
+def _reinvest(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    final: PositionProjection,
+    withdrawal: TrancheWithdrawal,
+    weights: pd.Series,
+    horizon: int,
+    entry_fees: bool,
+    annual_income_tax: bool,
+) -> np.ndarray:
+    """
+    Réinvestir (ou prélever) le surplus d'un retrait jusqu'à l'horizon.
+
+    L'opération est linéaire : on projette un euro versé l'année du retrait dans
+    chaque placement, puis on le multiplie par le surplus de chaque scénario. Un
+    surplus négatif est prélevé sans frais d'entrée. Les livres d'enveloppe de
+    ``final`` reçoivent la valeur, le prix de revient et les versements, qui
+    varient alors d'un scénario à l'autre.
+
+    Returns:
+        La valeur ajoutée au capital placé, des années ``withdrawal.year`` à l'horizon.
+    """
+    regime = catalog.regime
+    kept = {
+        str(pid): float(w) for pid, w in weights.items()
+        if w > 0 and not distributes_rental_income(
+            regime, str(catalog.placement(str(pid))["wrapper"])
+        )
+    }
+    total = sum(kept.values())
+    if total <= 0:
+        raise NotImplementedError(
+            f"La répartition à {horizon - withdrawal.year} ans ne contient que de la SCPI "
+            "détenue en direct : le surplus d'un retrait n'y est pas réinvesti. Ajoutez un "
+            "autre placement au catalogue ou décalez le projet."
+        )
+    surplus = withdrawal.surplus
+    gain = np.clip(surplus, 0.0, None)
+    loss = np.clip(surplus, None, 0.0)
+    year = withdrawal.year
+    added = np.zeros((len(surplus), horizon + 1 - year))
+    unit = np.zeros(horizon + 1)
+    unit[year] = 1.0
+    for pid, weight in kept.items():
+        share = weight / total
+        with_fee, without_fee = (
+            project_positions(
+                gross, catalog, profile, {pid: unit}, horizon, (),
+                entry_fees=fees and entry_fees, annual_income_tax=annual_income_tax,
+            )
+            for fees in (True, False)
+        )
+        wrapper = str(catalog.placement(pid)["wrapper"])
+        book = final.books.setdefault(wrapper, _WrapperBook(
+            np.zeros(len(surplus)), np.zeros(len(surplus)), np.zeros(len(surplus))
+        ))
+        for amount, projection in ((gain, with_fee), (loss, without_fee)):
+            scaled = amount * share
+            unit_book = projection.books[wrapper]
+            book.value = book.value + scaled * unit_book.value
+            book.basis = book.basis + scaled * unit_book.basis
+            book.taxed = book.taxed + scaled * unit_book.taxed
+            book.paid = np.asarray(book.paid, dtype=float) + scaled
+            book.annual_income = book.annual_income or unit_book.annual_income
+            added += scaled[:, None] * projection.paths[:, year:]
+    return added

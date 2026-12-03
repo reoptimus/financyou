@@ -211,7 +211,68 @@ def simulate_wealth(
     """
     if not np.isclose(float(weights.sum()), 1.0) or (weights < -TOLERANCE).any():
         raise ValueError(f"Les poids doivent être positifs et sommer à 1 (somme {weights.sum()}).")
-    missing = [p for p in [*weights.index, *(h.placement_id for h in holdings)]
+    flows = np.asarray(flows, dtype=float)[: horizon + 1]
+    if flows.sum() <= 0:
+        raise ValueError("Aucun versement avant l'horizon : il n'y a rien à projeter.")
+
+    paid = {str(pid): flows * float(w) for pid, w in weights.items() if w > 0}
+    projection = project_positions(
+        gross, catalog, profile, paid, horizon, holdings,
+        entry_fees=entry_fees, annual_income_tax=annual_income_tax,
+    )
+    net_terminal, contributions, income_tax, exit_tax = liquidate_books(
+        projection, catalog, profile, horizon
+    )
+    logger.info(
+        "Patrimoine projeté à %d ans sur %d scénarios : médiane nette %.0f €",
+        horizon, len(projection.scenario_ids), float(np.median(net_terminal)),
+    )
+    return WealthSimulation(
+        projection.scenario_ids, projection.paths, net_terminal,
+        {w: float(np.mean(c)) for w, c in contributions.items()}, income_tax, exit_tax,
+    )
+
+
+@dataclass
+class PositionProjection:
+    """
+    Positions projetées jusqu'à une date de liquidation, avant l'impôt de sortie.
+
+    Attributes:
+        scenario_ids: identifiants des scénarios, dans l'ordre des lignes.
+        paths: valeur cumulée des positions, [scénarios, années + 1].
+        books: cumul par enveloppe (valeur, prix de revient, impôt annuel, versements).
+        seniority: ancienneté de chaque enveloppe à la date 0, en années.
+    """
+
+    scenario_ids: list[str]
+    paths: np.ndarray = field(repr=False)
+    books: dict[str, _WrapperBook] = field(repr=False)
+    seniority: dict[str, float]
+
+
+def project_positions(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    paid: dict[str, np.ndarray],
+    horizon: int,
+    holdings: tuple[Holding, ...] = (),
+    *,
+    entry_fees: bool = True,
+    annual_income_tax: bool = True,
+) -> PositionProjection:
+    """
+    Projeter des versements placement par placement, jusqu'à ``horizon``.
+
+    ``paid[pid][t]`` est le versement dans ``pid`` à la date ``t`` (0 à
+    ``horizon``). La liquidation se fait ensuite avec :func:`liquidate_books`.
+    :func:`simulate_wealth` en est le cas d'un seul jeu de poids.
+
+    Raises:
+        ValueError: placement absent de GSE+, ou horizon hors des scénarios.
+    """
+    missing = [p for p in [*paid, *(h.placement_id for h in holdings)]
                if p not in gross.columns]
     if missing:
         raise ValueError(
@@ -225,12 +286,8 @@ def simulate_wealth(
         raise ValueError(
             f"Horizon {horizon} hors des scénarios : il doit être entre 1 et {n_periods}."
         )
-    flows = np.asarray(flows, dtype=float)[: horizon + 1]
-    if flows.sum() <= 0:
-        raise ValueError("Aucun versement avant l'horizon : il n'y a rien à projeter.")
-
     regime = catalog.regime
-    fee_rates = entry_fee_rates(catalog, list(weights.index))
+    fee_rates = entry_fee_rates(catalog, list(paid))
     if not entry_fees:
         fee_rates = dict.fromkeys(fee_rates, 0.0)
     paths = np.zeros((n_scenarios, horizon + 1))
@@ -301,9 +358,8 @@ def simulate_wealth(
         book.paid += basis0 + float(paid.sum())
         book.annual_income = book.annual_income or income_yield is not None
 
-    for pid, weight in weights.items():
-        if weight > 0:
-            project(str(pid), flows * float(weight), fee_rates[str(pid)], 0.0, 0.0)
+    for pid, amounts in paid.items():
+        project(pid, np.asarray(amounts, dtype=float)[: horizon + 1], fee_rates[pid], 0.0, 0.0)
     no_flow = np.zeros(horizon + 1)
     for holding in holdings:
         # Ni frais d'entrée ni réallocation : l'avoir garde sa valeur et son prix de revient.
@@ -314,35 +370,75 @@ def simulate_wealth(
         wrapper = str(catalog.placement(holding.placement_id)["wrapper"])
         seniority[wrapper] = max(seniority.get(wrapper, 0.0), holding.years_held)
 
+    return PositionProjection(scenario_ids, paths, books, seniority)
+
+
+def liquidate_books(
+    projection: PositionProjection,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    horizon: int,
+) -> tuple[np.ndarray, dict[str, np.ndarray], dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """
+    Liquider chaque enveloppe en ``horizon``, une fois, sur la somme de ses placements.
+
+    Les versements d'une enveloppe (``_WrapperBook.paid``) peuvent varier d'un
+    scénario à l'autre (réinvestissement d'un surplus, :mod:`tranche_simulation`) :
+    l'impôt est alors calculé scénario par scénario, car les seuils de primes de
+    l'assurance-vie dépendent des versements.
+
+    Returns:
+        Patrimoine net par scénario, puis par enveloppe : versements, impôt annuel
+        cumulé et impôt de sortie.
+    """
+    regime = catalog.regime
+    n_scenarios = len(projection.scenario_ids)
     net_terminal = np.zeros(n_scenarios)
-    contributions: dict[str, float] = {}
+    contributions: dict[str, np.ndarray] = {}
     income_tax: dict[str, np.ndarray] = {}
     exit_tax: dict[str, np.ndarray] = {}
-    for wrapper, book in books.items():
+    for wrapper, book in projection.books.items():
+        holding_years = projection.seniority.get(wrapper, 0.0) + horizon
         if book.lots:
-            result = real_estate_liquidation_tax(
+            net = real_estate_liquidation_tax(
                 regime, wrapper, book.lots, couple=profile.couple
-            )
-        else:
-            result = liquidation_tax(
-                regime,
-                wrapper,
-                contributions=book.paid,
-                final_value=book.value,
-                holding_years=seniority.get(wrapper, 0.0) + horizon,
-                couple=profile.couple,
+            ).net_value
+        elif np.ndim(book.paid) == 0:
+            net = liquidation_tax(
+                regime, wrapper, contributions=float(book.paid), final_value=book.value,
+                holding_years=holding_years, couple=profile.couple,
                 cost_basis=book.basis if book.annual_income else None,
-            )
-        net_terminal += result.net_value
-        contributions[wrapper] = book.paid
+            ).net_value
+        else:
+            net = _liquidate_by_scenario(regime, wrapper, book, holding_years, profile.couple)
+        net_terminal += net
+        contributions[wrapper] = np.broadcast_to(np.asarray(book.paid, dtype=float), (n_scenarios,))
         income_tax[wrapper] = book.taxed
-        exit_tax[wrapper] = book.value - result.net_value
+        exit_tax[wrapper] = book.value - net
+    return net_terminal, contributions, income_tax, exit_tax
 
-    logger.info(
-        "Patrimoine projeté à %d ans sur %d scénarios : médiane nette %.0f €",
-        horizon, n_scenarios, float(np.median(net_terminal)),
-    )
-    return WealthSimulation(scenario_ids, paths, net_terminal, contributions, income_tax, exit_tax)
+
+def _liquidate_by_scenario(
+    regime: object, wrapper: str, book: _WrapperBook, holding_years: float, couple: bool
+) -> np.ndarray:
+    """
+    Liquidation scénario par scénario, pour des versements qui varient entre scénarios.
+
+    Une enveloppe de valeur nulle ou négative (déficit d'un projet pris sur elle)
+    n'a pas d'impôt de sortie : sa valeur nette est sa valeur.
+    """
+    paid = np.asarray(book.paid, dtype=float)
+    net = book.value.astype(float).copy()
+    for k in range(len(net)):
+        if book.value[k] <= 0 or paid[k] < 0:
+            continue
+        net[k] = liquidation_tax(
+            regime,  # type: ignore[arg-type]
+            wrapper, contributions=float(paid[k]), final_value=float(book.value[k]),
+            holding_years=holding_years, couple=couple,
+            cost_basis=float(book.basis[k]) if book.annual_income else None,
+        ).net_value[0]
+    return net
 
 
 @dataclass(frozen=True)
