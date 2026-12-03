@@ -867,12 +867,12 @@ def display_results(results):
     st.markdown("### Patrimoine par niveau de probabilité, hors projets")
     bands = results.get('wealth_bands')
     if bands is not None:
-        st.plotly_chart(band_chart(bands.rename(columns={
-            'p5': '5 %', 'p10': '10 %', 'p50': 'Médiane', 'p90': '90 %', 'p95': '95 %',
-        }), BAND_COLORS), use_container_width=True, config=PLOTLY_CONFIG)
+        st.plotly_chart(wealth_fan_chart(bands, results.get('paid_in')),
+                        use_container_width=True, config=PLOTLY_CONFIG)
         st.caption(
-            "10 % : une chance sur dix d'être en dessous. Avant impôt de sortie, sans vos "
-            "projets (pas encore simulés scénario par scénario)."
+            "Bande foncée : 8 chances sur 10 d'être dedans (10 à 90 %) ; bande claire : "
+            "9 sur 10 (5 à 95 %). Avant impôt de sortie, sans vos projets (pas encore "
+            "simulés scénario par scénario)."
         )
 
     st.markdown("### Répartition des nouveaux versements")
@@ -948,6 +948,67 @@ def display_contributions_source(results, total_contributions):
     if results.get('contributions_reason'):
         st.warning(f"Budget du foyer non utilisé pour ce résultat : "
                    f"{results['contributions_reason']}")
+
+
+def wealth_fan_chart(bands, paid=None):
+    """
+    Éventail du patrimoine par niveau de probabilité : bande claire 5–95 %,
+    bande foncée 10–90 %, médiane en trait plein, et ce que l'utilisateur a
+    versé, pour lire d'un coup d'œil ce que les marchés ajoutent.
+
+    Les valeurs sont celles de ``wealth_bands`` et ``paid_in``, sans aucun
+    recalcul. L'axe part de zéro quand aucune valeur n'est négative : un axe
+    descendant sous zéro suggérait des pertes que la simulation ne contient pas.
+
+    Args:
+        bands: colonnes ``p5``, ``p10``, ``p50``, ``p90``, ``p95``, une ligne par année.
+        paid: épargne existante et versements cumulés par année, ou ``None``.
+    """
+    years = bands.index
+    fig = go.Figure()
+
+    def edge(column, label, fill=None, fillcolor=None):
+        fig.add_scatter(
+            x=years, y=bands[column], mode='lines', line={'width': 0},
+            fill=fill, fillcolor=fillcolor, showlegend=False,
+            hovertemplate="%{y:,.0f} €<extra>" + label + "</extra>",
+        )
+
+    edge('p95', '95 %')
+    edge('p5', '5 %', fill='tonexty', fillcolor=_with_alpha(BAND_COLORS['5 %'], 0.55))
+    edge('p90', '90 %')
+    edge('p10', '10 %', fill='tonexty', fillcolor=_with_alpha(BAND_COLORS['10 %'], 0.55))
+    fig.add_scatter(
+        x=years, y=bands['p50'], name='Médiane', mode='lines',
+        line={'color': BAND_COLORS['Médiane'], 'width': 3},
+        hovertemplate="%{y:,.0f} €<extra>Médiane</extra>",
+    )
+    # Légende des deux bandes : des carrés de couleur, sans tracé de données.
+    for label, color in (("8 chances sur 10 (10 à 90 %)", BAND_COLORS['10 %']),
+                         ("9 chances sur 10 (5 à 95 %)", BAND_COLORS['5 %'])):
+        fig.add_scatter(x=[None], y=[None], name=label, mode='markers', hoverinfo='skip',
+                        marker={'symbol': 'square', 'size': 12, 'color': color})
+    lowest = float(bands.to_numpy().min())
+    if paid is not None:
+        fig.add_scatter(
+            x=paid.index, y=paid, name="Épargne existante et versements cumulés",
+            mode='lines', line={'color': TIMELINE_LINE, 'width': 2, 'dash': 'dash'},
+            hovertemplate="%{y:,.0f} €<extra>Versé</extra>",
+        )
+        lowest = min(lowest, float(paid.min()))
+    fig.update_layout(
+        xaxis_title="Année", yaxis_title="€", hovermode='x unified',
+        legend={'orientation': 'h', 'yanchor': 'bottom', 'y': 1.02, 'x': 0},
+    )
+    if lowest >= 0:
+        fig.update_yaxes(rangemode='nonnegative')
+    return fig
+
+
+def _with_alpha(hex_color, alpha):
+    """``#RRGGBB`` en ``rgba(r, g, b, alpha)``, pour remplir une bande."""
+    red, green, blue = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({red}, {green}, {blue}, {alpha})"
 
 
 def band_chart(bands, colors):

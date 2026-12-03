@@ -317,6 +317,8 @@ def test_l_epargne_libre_alimente_le_resultat_principal() -> None:
     assert statistics['total_contributions'] == pytest.approx(savings.sum())
     assert results['contributions_source'] == 'budget'
     assert results['contributions_reason'] is None
+    # La courbe « versé » de l'éventail suit les mêmes versements.
+    assert results['paid_in'].iloc[-1] == pytest.approx(savings.sum())
 
 
 def test_sans_budget_les_versements_viennent_du_profil() -> None:
