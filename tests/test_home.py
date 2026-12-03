@@ -59,8 +59,7 @@ def _run(budget: dict) -> dict:
             'annual_expenses': None, 'monthly_amount': 1_500.0, 'annual_increase': 0.0,
             'max_equity': None, 'min_bond': None, 'holdings': []}
     results = run_projection(build_profile_config(form), num_scenarios=20,
-                             catalog_id='fr-2026', risk_aversion=5.0,
-                             risk_free_placement=None, budget=budget)
+                             catalog_id='fr-2026', risk_aversion=5.0, budget=budget)
     return results
 
 

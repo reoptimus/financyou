@@ -42,25 +42,30 @@ def _profile(age: int = 40, retirement_age: int = 50) -> dict:
 
 def test_projection_par_placement() -> None:
     results = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
-                             risk_aversion=5.0, risk_free_placement='livret_a')
-    portfolio = results['optimization']['optimal_portfolio']
+                             risk_aversion=5.0)
+    plan = results['plan']
     assert results['catalog'] == 'fr-2026'
-    assert portfolio['horizon'] == 10
-    assert set(portfolio['weights']) == {
+    assert plan['horizon'] == 10
+    weights = plan['weights_by_horizon']
+    assert set(weights.index) == {
         'cto_actions', 'cto_obligations', 'pea_actions', 'av_fonds_euros',
         'av_uc_actions', 'livret_a', 'av_scpi',
     }
+    # Sans projet, chaque versement est placé jusqu'à l'horizon : une durée par année.
+    assert list(weights.columns) == list(range(1, 11))
+    np.testing.assert_allclose(weights.sum(), 1.0)
     # Sans budget du foyer, la tranche marginale est inconnue : la SCPI en direct est écartée.
-    assert list(results['optimization']['excluded_placements']) == ['scpi_direct']
-    assert sum(portfolio['weights'].values()) == pytest.approx(1.0)
-    assert portfolio['sharpe_ratio'] is not None
-    assert {'return', 'volatility'} <= set(results['optimization']['efficient_frontier'])
+    assert list(plan['excluded_placements']) == ['scpi_direct']
+    assert plan['statistics']['withdrawals'] == []
+    assert plan['waterfall'].net_wealth == pytest.approx(
+        plan['statistics']['mean_terminal_wealth'])
+    assert 0.0 < plan['internal_rate_of_return']['median'] < 0.2
 
 
 def test_horizon_nul_refuse() -> None:
     with pytest.raises(ValueError, match="retraite"):
         run_projection(_profile(age=60, retirement_age=60), num_scenarios=10,
-                       catalog_id='fr-2026', risk_aversion=5.0, risk_free_placement=None)
+                       catalog_id='fr-2026', risk_aversion=5.0)
 
 
 FORM = {
@@ -92,12 +97,14 @@ def test_le_formulaire_ne_suppose_rien() -> None:
 def test_l_epargne_existante_saisie_est_projetee() -> None:
     config = build_profile_config({**FORM, 'retirement_age': 50})
     results = run_projection(config, num_scenarios=20, catalog_id='fr-2026',
-                             risk_aversion=5.0, risk_free_placement=None, couple=True)
-    held = results['optimization']['existing_holdings']
+                             risk_aversion=5.0, couple=True)
+    held = results['plan']['existing_holdings']
     assert held == [{'placement': 'pea_actions', 'value': 30_000.0,
                      'contributions': 20_000.0, 'years_held': 6.0}]
-    statistics = results['optimization']['simulation_results']['statistics']
-    assert statistics['total_contributions'] == pytest.approx(20_000.0 + 3_600.0 * 11)
+    # L'épargne existante reste dans ses placements, à part des versements du plan.
+    assert results['plan']['statistics']['total_contributions'] == pytest.approx(3_600.0 * 11)
+    assert results['plan']['waterfall'].existing_savings == 30_000.0
+    assert results['paid_in'].iloc[0] == pytest.approx(30_000.0 + 3_600.0)
 
 
 def test_l_application_s_affiche_sans_saisie() -> None:
@@ -141,16 +148,14 @@ def test_parcours_complet_dans_l_application() -> None:
     app.run()
     _click(app, 'Lancer')
     assert not app.exception and not app.error
-    assert app.session_state['results']['optimization']['existing_holdings']
+    assert app.session_state['results']['plan']['existing_holdings']
     assert any('Patrimoine net médian' in m.label for m in app.metric)
     assert any('Du capital de départ' in m.value for m in app.markdown)
 
 
-def test_les_indicateurs_de_risque_nomment_leur_horizon() -> None:
-    """La « volatilité » restituée est l'écart-type, entre scénarios, du rendement
-    annualisé à H ans : environ σ_annuel / √H. Affichée sous le seul nom de
-    volatilité, elle se lirait comme une volatilité annuelle et le ratio de Sharpe
-    qui en découle paraîtrait √H fois meilleur qu'un Sharpe usuel."""
+def test_l_ecran_ne_montre_plus_les_indicateurs_d_une_repartition_unique() -> None:
+    """Dispersion à H ans et ratio de Sharpe supposent une seule répartition
+    jusqu'à l'horizon : le plan par tranches en a une par durée (ADR 0003)."""
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
@@ -164,12 +169,11 @@ def test_les_indicateurs_de_risque_nomment_leur_horizon() -> None:
     _click(app, 'Lancer')
     assert not app.exception and not app.error
     labels = [m.label for m in app.metric]
-    assert 'Volatilité' not in labels and 'Ratio de Sharpe' not in labels
-    dispersion = next(m for m in app.metric if m.label.startswith('Dispersion'))
-    sharpe = next(m for m in app.metric if m.label.startswith('Ratio de Sharpe'))
-    for metric in (dispersion, sharpe):
-        assert '10 ans' in metric.label
-        assert metric.help and 'volatilité annuelle' in metric.help
+    assert not any(label.startswith(('Dispersion', 'Ratio de Sharpe', 'Valeur des'))
+                   for label in labels)
+    assert 'Rendement interne médian' in labels
+    assert not any('Sharpe' in s.label for s in app.selectbox)
+    assert not any('Frontière' in m.value for m in app.markdown)
 
 
 # --- Projets du foyer et plan par tranches ---------------------------------------
@@ -194,12 +198,12 @@ def test_la_revente_saisie_s_ajoute_au_dernier_versement() -> None:
 def _tranche_results(available_savings: float | None = 20_000.0, rows=PROJECT_ROWS) -> dict:
     config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
     return run_projection(config, num_scenarios=30, catalog_id='fr-2026', risk_aversion=5.0,
-                          risk_free_placement=None, projects=build_projects(rows),
+                          projects=build_projects(rows),
                           available_savings=available_savings)
 
 
 def test_le_plan_par_tranches_place_tout_le_capital() -> None:
-    plan = _tranche_results()['tranche_plan']
+    plan = _tranche_results()['plan']
     # 20 000 € disponibles, 3 600 € par an dès l'année 0 (premier versement du
     # profil), moins les projets : calcul à la main.
     outflows = {3: 15_000.0, 6: 2_000.0, 7: 4_000.0, 8: 4_000.0, 9: 3_000.0}
@@ -213,6 +217,11 @@ def test_le_plan_par_tranches_place_tout_le_capital() -> None:
     # La voiture est financée par une tranche retirée l'année 3.
     assert any(t['withdrawal_year'] == 3 and t['start_year'] == 0 for t in plan['tranches'])
     assert plan['known_gaps']
+    # Un projet est payé d'abord par l'épargne de son année, puis par la
+    # liquidation des tranches qui lui sont réservées : la baisse de la courbe.
+    paid = {w['year']: w['amount'] for w in plan['statistics']['withdrawals']}
+    assert paid == pytest.approx({3: 11_400.0, 7: 400.0, 8: 400.0})
+    assert plan['waterfall'].projects == pytest.approx(sum(paid.values()))
 
 
 def test_un_projet_non_finance_est_refuse() -> None:
@@ -245,7 +254,7 @@ def test_projets_saisis_dans_l_application() -> None:
     app.run()
     _click(app, 'Lancer')
     assert not app.exception and not app.error
-    assert 'tranche_plan' in app.session_state['results']
+    assert 'plan' in app.session_state['results']
     assert any('Plan par tranches' in m.value for m in app.markdown)
 
 
@@ -267,8 +276,8 @@ BUDGET = {
 def _budget_results(projects=(), available_savings=None) -> dict:
     config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
     return run_projection(config, num_scenarios=20, catalog_id='fr-2026', risk_aversion=5.0,
-                          risk_free_placement=None, couple=True, budget=BUDGET,
-                          projects=projects, available_savings=available_savings)
+                          couple=True, budget=BUDGET, projects=projects,
+                          available_savings=available_savings)
 
 
 def test_le_budget_part_de_l_epargne_du_profil() -> None:
@@ -295,14 +304,14 @@ def test_la_tranche_marginale_vient_du_budget() -> None:
 
 def test_avec_le_budget_la_scpi_en_direct_est_proposee() -> None:
     results = _budget_results()
-    assert 'scpi_direct' in results['optimization']['optimal_portfolio']['weights']
-    assert 'excluded_placements' not in results['optimization']
+    assert 'scpi_direct' in results['plan']['weights_by_horizon'].index
+    assert results['plan']['excluded_placements'] == {}
 
 
 def test_l_epargne_libre_alimente_le_plan_par_tranches() -> None:
     results = _budget_results(build_projects(PROJECT_ROWS[:1]), available_savings=20_000.0)
     savings = results['budget']['table']['free_savings'].to_numpy()
-    capital = np.asarray(results['tranche_plan']['capital'])
+    capital = np.asarray(results['plan']['capital'])
     expected = 20_000.0 + np.cumsum(savings)
     expected[3:] -= 15_000.0
     np.testing.assert_allclose(capital, expected)
@@ -313,19 +322,18 @@ def test_l_epargne_libre_alimente_le_resultat_principal() -> None:
     # foyer, année par année, et non l'épargne mensuelle du profil.
     results = _budget_results()
     savings = results['budget']['table']['free_savings'].to_numpy()
-    statistics = results['optimization']['simulation_results']['statistics']
+    statistics = results['plan']['statistics']
     assert statistics['total_contributions'] == pytest.approx(savings.sum())
     assert results['contributions_source'] == 'budget'
-    assert results['contributions_reason'] is None
     # La courbe « versé » de l'éventail suit les mêmes versements.
     assert results['paid_in'].iloc[-1] == pytest.approx(savings.sum())
 
 
 def test_sans_budget_les_versements_viennent_du_profil() -> None:
     results = run_projection(_profile(), num_scenarios=20, catalog_id='fr-2026',
-                             risk_aversion=5.0, risk_free_placement='livret_a')
+                             risk_aversion=5.0)
     assert results['contributions_source'] == 'profile'
-    statistics = results['optimization']['simulation_results']['statistics']
+    statistics = results['plan']['statistics']
     assert statistics['total_contributions'] == pytest.approx(500 * 12 * 11)
 
 
@@ -333,26 +341,39 @@ LEAVE = {'name': 'congé sans solde', 'earner': 0, 'start_year': 2, 'years': 2,
          'worked_share': 0.0}
 
 
-def test_une_epargne_libre_negative_est_une_lacune_declaree() -> None:
-    # Un congé sans solde rend l'épargne libre négative pendant deux ans :
-    # le calcul principal ne modélise pas les retraits, il garde les versements du
-    # profil et le dit, au lieu de compter une épargne négative pour zéro.
+def test_une_epargne_libre_negative_est_retiree_du_capital() -> None:
+    # Un congé sans solde rend l'épargne libre négative pendant deux ans : le
+    # foyer puise dans son capital, comme pour un projet. Le plan liquide les
+    # tranches correspondantes au lieu de garder l'épargne du profil.
     config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
     results = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
-                             risk_aversion=5.0, risk_free_placement=None, couple=True,
+                             risk_aversion=5.0, couple=True, available_savings=60_000.0,
                              budget={**BUDGET, 'work_changes': [LEAVE]})
-    assert (results['budget']['table']['free_savings'] < 0).any()
-    assert results['contributions_source'] == 'profile'
-    assert "épargne libre du budget est négative" in results['contributions_reason']
-    statistics = results['optimization']['simulation_results']['statistics']
-    assert statistics['total_contributions'] == pytest.approx(300 * 12 * 16)
+    savings = results['budget']['table']['free_savings'].to_numpy()
+    negative = np.flatnonzero(savings < 0).tolist()
+    assert negative
+    assert results['contributions_source'] == 'budget'
+    plan = results['plan']
+    np.testing.assert_allclose(plan['capital'], 60_000.0 + np.cumsum(savings))
+    withdrawals = plan['statistics']['withdrawals']
+    assert [w['year'] for w in withdrawals] == negative
+    assert [w['amount'] for w in withdrawals] == pytest.approx(-savings[negative])
+
+
+def test_une_epargne_negative_non_financee_est_refusee() -> None:
+    # Sans épargne disponible, le congé n'est pas financé : le calcul le dit au
+    # lieu de compter l'épargne négative pour zéro ou de reprendre celle du profil.
+    config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
+    with pytest.raises(ValueError, match=r"négatif aux années \[2, 3, .*épargne déjà disponible"):
+        run_projection(config, num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0,
+                       couple=True, budget={**BUDGET, 'work_changes': [LEAVE]})
 
 
 def test_un_budget_incoherent_est_refuse() -> None:
     config = build_profile_config({**FORM, 'monthly_amount': 10_000.0, 'holdings': []})
     with pytest.raises(ValueError, match="dépenses seraient négatives"):
         run_projection(config, num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0,
-                       risk_free_placement=None, couple=True, budget=BUDGET)
+                       couple=True, budget=BUDGET)
 
 
 def test_budget_saisi_dans_l_application() -> None:
@@ -468,8 +489,9 @@ FLAT = {
 
 def test_un_bien_loue_entre_dans_le_budget() -> None:
     config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
-    kwargs = dict(num_scenarios=20, catalog_id='fr-2026', risk_aversion=5.0,
-                  risk_free_placement=None, couple=True)
+    # L'apport et les années d'épargne négative sont pris sur l'épargne disponible.
+    kwargs = dict(num_scenarios=20, catalog_id='fr-2026', risk_aversion=5.0, couple=True,
+                  available_savings=100_000.0)
     without = run_projection(config, budget=BUDGET, **kwargs)['budget']
     with_flat = run_projection(config, budget={**BUDGET, 'properties': [FLAT]}, **kwargs)['budget']
     table = with_flat['table']
@@ -496,6 +518,7 @@ def test_bien_saisi_dans_l_application() -> None:
     app.session_state['form'] = {**{k: v for k, v in FORM.items() if k != 'holdings'},
                                  'retirement_age': 55}
     app.session_state['budget'] = {k: v for k, v in BUDGET.items() if k != 'loans'}
+    app.session_state['available_savings'] = 100_000.0
     app.session_state['page'] = 'Rentals'
     app.run()
     assert not app.exception
@@ -525,6 +548,7 @@ def test_bailleur_prive_au_reel_dans_l_application() -> None:
     app.session_state['form'] = {**{k: v for k, v in FORM.items() if k != 'holdings'},
                                  'retirement_age': 55}
     app.session_state['budget'] = {k: v for k, v in BUDGET.items() if k != 'loans'}
+    app.session_state['available_savings'] = 100_000.0
     app.session_state['properties'] = [{**FLAT, 'purchase_year': 1,
                                         'landlord_status': 'intermediate',
                                         'housing_type': 'new'}]
@@ -570,9 +594,9 @@ def test_chronologie_du_capital_decoupee_en_tranches() -> None:
 def test_la_chronologie_est_la_courbe_du_plan_par_tranches() -> None:
     results = _tranche_results()
     timeline = results['capital_timeline']
-    assert timeline['capital'].tolist() == pytest.approx(results['tranche_plan']['capital'])
+    assert timeline['capital'].tolist() == pytest.approx(results['plan']['capital'])
     alone = run_projection(_profile(), num_scenarios=20, catalog_id='fr-2026',
-                           risk_aversion=5.0, risk_free_placement=None)['capital_timeline']
+                           risk_aversion=5.0)['capital_timeline']
     # Sans projet ni épargne disponible : 500 € par mois cumulés, de l'année 0 à 10.
     assert alone['capital'].tolist() == pytest.approx([6_000.0 * (k + 1) for k in range(11)])
 
@@ -591,13 +615,12 @@ def test_annees_a_charge_depuis_l_age_des_enfants() -> None:
 def test_patrimoine_par_niveau_de_probabilite() -> None:
     from web_ui.pipeline import wealth_bands
 
-    paths = pd.DataFrame({'scenario_id': range(101), '0': 0.0,
-                          '1': np.arange(101, dtype=float)})
+    paths = np.column_stack([np.zeros(101), np.arange(101, dtype=float)])
     bands = wealth_bands(paths)
     assert bands.loc[1].tolist() == [5.0, 10.0, 50.0, 90.0, 95.0]
     assert (bands.loc[0] == 0.0).all()
     results = run_projection(_profile(), num_scenarios=20, catalog_id='fr-2026',
-                             risk_aversion=5.0, risk_free_placement=None)
+                             risk_aversion=5.0)
     assert results['wealth_bands'].shape == (11, 5)
 
 
