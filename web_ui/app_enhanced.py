@@ -501,8 +501,8 @@ def page_budget():
         return
     explain(
         "Les dépenses courantes se déduisent de votre épargne actuelle (profil). "
-        "L'épargne libre de chaque année alimente alors le plan par tranches de vos "
-        "projets."
+        "L'épargne libre de chaque année remplace alors l'épargne mensuelle du profil : "
+        "elle alimente la projection et le plan par tranches de vos projets."
     )
     loans = st.session_state.loans
     if loans:
@@ -859,6 +859,7 @@ def display_results(results):
         f"{portfolio['placement_catalog']}). Patrimoine net de l'impôt de sortie, épargne "
         "existante comprise."
     )
+    display_contributions_source(results, statistics['total_contributions'])
 
     if 'capital_timeline' in results:
         display_capital_timeline(results['capital_timeline'], st.session_state.available_savings)
@@ -930,6 +931,23 @@ def display_results(results):
 
     if 'tranche_plan' in results:
         display_tranche_plan(results['tranche_plan'], catalog)
+
+
+def display_contributions_source(results, total_contributions):
+    """Dire quels versements le résultat principal a utilisés : profil ou budget."""
+    total = fr_euros(total_contributions)
+    if results.get('contributions_source') == 'budget':
+        st.caption(f"Versements : épargne libre du budget du foyer, année par année, "
+                   f"soit {total} sur l'horizon.")
+        return
+    form = st.session_state.form or {}
+    monthly = form.get('monthly_amount')
+    detail = "" if monthly is None else f" ({fr_euros(monthly)} par mois)"
+    st.caption(f"Versements : épargne mensuelle du profil{detail}, soit {total} sur "
+               "l'horizon.")
+    if results.get('contributions_reason'):
+        st.warning(f"Budget du foyer non utilisé pour ce résultat : "
+                   f"{results['contributions_reason']}")
 
 
 def band_chart(bands, colors):

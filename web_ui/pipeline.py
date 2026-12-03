@@ -11,6 +11,7 @@ allocation optimale à l'horizon de chaque tranche, puis assemblage en euros.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -67,6 +68,8 @@ TRANCHE_PLAN_GAPS = [
     "Le patrimoine projeté ci-dessus suit l'allocation à horizon unique ; la "
     "projection scénario par scénario du plan par tranches n'est pas encore portée.",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
@@ -644,6 +647,39 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _contribution_series(
+    time_series: pd.DataFrame, savings: Sequence[float] | None, horizon: int
+) -> tuple[pd.DataFrame, str, str | None]:
+    """
+    Versements du calcul principal : avec un budget du foyer, son épargne libre
+    de chaque année (années 0 à ``horizon``) ; sinon ceux du profil.
+
+    Le calcul par placement ne modélise pas encore les retraits. Si l'épargne
+    libre est négative une année avant l'horizon (achat d'un bien, loyer
+    supérieur à l'épargne…), elle ne peut pas servir : une épargne négative ne
+    doit pas devenir un versement nul. Les versements du profil servent alors,
+    et la raison est rendue pour être affichée.
+
+    Returns:
+        La série de versements, sa source (``'budget'`` ou ``'profile'``) et,
+        quand le budget n'a pas pu servir, la raison, sinon ``None``.
+    """
+    if savings is None:
+        return time_series, 'profile', None
+    flows = np.asarray(savings, dtype=float)
+    negative = np.flatnonzero(flows[:horizon] < 0).tolist()
+    if negative:
+        logger.warning("Épargne libre négative aux années %s : versements du profil.", negative)
+        return time_series, 'profile', (
+            f"l'épargne libre du budget est négative aux années {negative} (le foyer "
+            "puise alors dans son capital), et la projection ne modélise pas encore ces "
+            "retraits. Le résultat principal utilise donc l'épargne mensuelle du profil ; "
+            "le plan par tranches, lui, suit le budget année par année."
+        )
+    return (pd.DataFrame({'net_flow': flows}, index=pd.RangeIndex(len(flows), name='year')),
+            'budget', None)
+
+
 def run_projection(
     profile_config: dict[str, Any],
     *,
@@ -667,8 +703,11 @@ def run_projection(
     déjà disponible pour les financer, saisie par l'utilisateur.
 
     Avec un ``budget`` (voir :func:`build_budget`), le budget du foyer est
-    calculé, et son épargne libre remplace les versements du profil dans le
-    plan par tranches.
+    calculé, et son épargne libre remplace les versements du profil, dans le
+    calcul principal comme dans le plan par tranches. ``contributions_source``
+    dit lesquels ont servi : ``'profile'`` ou ``'budget'`` ; si le budget n'a pas
+    pu servir (épargne libre négative avant l'horizon, voir
+    :func:`_contribution_series`), ``contributions_reason`` dit pourquoi.
 
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``optimization``
@@ -691,10 +730,24 @@ def run_projection(
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
     marginal = None if budget is None else budget_marginal_rate(budget, catalog=catalog)
+    budget_results: dict[str, Any] | None = None
+    savings: list[float] | None = None
+    if budget is not None:
+        flows = contribution_flows(profile_results['investment_time_series'], horizon)
+        table = build_budget(budget, catalog=catalog, horizon=horizon,
+                             annual_savings_now=float(flows[0]))
+        gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
+                + (RENTAL_GAPS if budget.get('properties') else []))
+        budget_results = {'table': table, 'known_gaps': gaps,
+                          'indicators': budget_indicators(table)}
+        savings = table['free_savings'].tolist()
+    contributions, source, source_reason = _contribution_series(
+        profile_results['investment_time_series'], savings, horizon
+    )
     optimization = plan_placements(
         scenario_results['scenarios'],
         catalog,
-        profile_results['investment_time_series'],
+        contributions,
         horizon=horizon,
         objective='mean_variance',
         risk_aversion=risk_aversion,
@@ -712,16 +765,10 @@ def run_projection(
         'profile': profile_results,
         'catalog': catalog.id,
         'optimization': optimization,
+        'contributions_source': source,
+        'contributions_reason': source_reason,
     }
-    savings: list[float] | None = None
-    if budget is not None:
-        flows = contribution_flows(profile_results['investment_time_series'], horizon)
-        table = build_budget(budget, catalog=catalog, horizon=horizon,
-                             annual_savings_now=float(flows[0]))
-        gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
-                + (RENTAL_GAPS if budget.get('properties') else []))
-        budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
-                                          'indicators': budget_indicators(table)}
+    if budget is not None and budget_results is not None:
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
                 budget, scenario_results['scenarios'], horizon
@@ -732,7 +779,6 @@ def run_projection(
                 home, scenario_results['scenarios'], horizon
             )
         results['budget'] = budget_results
-        savings = table['free_savings'].tolist()
     if projects:
         if available_savings is None:
             raise ValueError(

@@ -308,6 +308,44 @@ def test_l_epargne_libre_alimente_le_plan_par_tranches() -> None:
     np.testing.assert_allclose(capital, expected)
 
 
+def test_l_epargne_libre_alimente_le_resultat_principal() -> None:
+    # Avec un budget, les versements du calcul principal sont l'épargne libre du
+    # foyer, année par année, et non l'épargne mensuelle du profil.
+    results = _budget_results()
+    savings = results['budget']['table']['free_savings'].to_numpy()
+    statistics = results['optimization']['simulation_results']['statistics']
+    assert statistics['total_contributions'] == pytest.approx(savings.sum())
+    assert results['contributions_source'] == 'budget'
+    assert results['contributions_reason'] is None
+
+
+def test_sans_budget_les_versements_viennent_du_profil() -> None:
+    results = run_projection(_profile(), num_scenarios=20, catalog_id='fr-2026',
+                             risk_aversion=5.0, risk_free_placement='livret_a')
+    assert results['contributions_source'] == 'profile'
+    statistics = results['optimization']['simulation_results']['statistics']
+    assert statistics['total_contributions'] == pytest.approx(500 * 12 * 11)
+
+
+LEAVE = {'name': 'congé sans solde', 'earner': 0, 'start_year': 2, 'years': 2,
+         'worked_share': 0.0}
+
+
+def test_une_epargne_libre_negative_est_une_lacune_declaree() -> None:
+    # Un congé sans solde rend l'épargne libre négative pendant deux ans :
+    # le calcul principal ne modélise pas les retraits, il garde les versements du
+    # profil et le dit, au lieu de compter une épargne négative pour zéro.
+    config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
+    results = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                             risk_aversion=5.0, risk_free_placement=None, couple=True,
+                             budget={**BUDGET, 'work_changes': [LEAVE]})
+    assert (results['budget']['table']['free_savings'] < 0).any()
+    assert results['contributions_source'] == 'profile'
+    assert "épargne libre du budget est négative" in results['contributions_reason']
+    statistics = results['optimization']['simulation_results']['statistics']
+    assert statistics['total_contributions'] == pytest.approx(300 * 12 * 16)
+
+
 def test_un_budget_incoherent_est_refuse() -> None:
     config = build_profile_config({**FORM, 'monthly_amount': 10_000.0, 'holdings': []})
     with pytest.raises(ValueError, match="dépenses seraient négatives"):
