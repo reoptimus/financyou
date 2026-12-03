@@ -1,0 +1,152 @@
+"""
+Projection d'un plan par tranches : cohérence avec la projection à allocation
+unique, retraits et impôt à la date du retrait, réinvestissement du surplus.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from investment_calculator.modules.capital_tranches import split_into_tranches
+from investment_calculator.modules.net_returns import TaxProfile
+from investment_calculator.modules.tranche_simulation import (
+    plan_horizons,
+    simulate_tranche_plan,
+)
+from investment_calculator.modules.wealth_simulation import Holding, simulate_wealth
+from investment_calculator.placement_catalog import load_placement_catalog
+from investment_calculator.wrapper_tax import liquidation_tax
+
+FR_2026 = load_placement_catalog("fr-2026")
+PROFILE = TaxProfile(invested_amount=1.0)
+PLACEMENTS = ["pea_actions", "av_uc_actions", "cto_actions", "cto_obligations", "livret_a",
+              "av_fonds_euros"]
+
+
+def _gross(n_scenarios: int = 40, n_periods: int = 10, seed: int = 7) -> pd.DataFrame:
+    """GSE+ synthétique, sans SCPI : rendements aléatoires, Livret A fixe."""
+    rng = np.random.default_rng(seed)
+    index = pd.MultiIndex.from_product(
+        [[f"s{i:02d}" for i in range(n_scenarios)], [float(t + 1) for t in range(n_periods)]],
+        names=["scenario_id", "time_period"],
+    )
+    columns = {pid: 0.04 + 0.12 * rng.standard_normal(len(index)) for pid in PLACEMENTS}
+    columns["livret_a"] = np.full(len(index), 0.02)
+    return pd.DataFrame(columns, index=index)
+
+
+def _same_weights(horizons: list[int], **w: float) -> pd.DataFrame:
+    weights = pd.Series(w, dtype=float)
+    return pd.DataFrame({h: weights for h in horizons})
+
+
+def test_sans_retrait_et_avec_une_seule_repartition_on_retrouve_simulate_wealth() -> None:
+    # Une courbe qui ne fait que monter : toutes les tranches restent placées à
+    # l'horizon. Avec la même répartition à toutes les durées, le plan doit
+    # redonner, scénario par scénario, la projection à allocation unique.
+    gross = _gross()
+    # Rien n'arrive à l'horizon : simulate_wealth y prélèverait des frais d'entrée
+    # sur un versement aussitôt liquidé, le plan le garde en liquide (voir plus bas).
+    flows = np.array([5_000.0, 3_000.0, 3_000.0, 0.0, 4_000.0, 3_000.0, 0.0])
+    curve = np.cumsum(flows)
+    tranches = split_into_tranches(curve)
+    weights = {"pea_actions": 0.5, "av_uc_actions": 0.3, "cto_actions": 0.2}
+    holding = Holding("pea_actions", value=12_000.0, contributions=9_000.0, years_held=3.0)
+    plan = simulate_tranche_plan(
+        gross, FR_2026, PROFILE, tranches, _same_weights(plan_horizons(tranches), **weights),
+        (holding,),
+    )
+    single = simulate_wealth(
+        gross, FR_2026, PROFILE, pd.Series(weights), flows, 6, (holding,)
+    )
+    np.testing.assert_allclose(plan.net_terminal, single.net_terminal, rtol=1e-12)
+    np.testing.assert_allclose(plan.value_paths, single.value_paths, rtol=1e-12)
+    assert plan.contributions == pytest.approx(flows.sum())
+    assert plan.withdrawals == []
+
+
+def test_l_epargne_qui_arrive_a_l_horizon_n_est_pas_placee() -> None:
+    gross = _gross()
+    tranches = split_into_tranches([5_000.0, 5_000.0, 8_000.0])
+    plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches,
+                                 _same_weights(plan_horizons(tranches), livret_a=1.0))
+    assert plan.unplaced == 3_000.0
+    np.testing.assert_allclose(plan.net_terminal, 5_000.0 * 1.02 ** 2 + 3_000.0)
+
+
+def test_une_tranche_retiree_est_liquidee_a_sa_date() -> None:
+    # 10 000 € placés en PEA de l'année 0 à 3, retirés pour un projet de 10 000 €.
+    gross = _gross()
+    tranches = split_into_tranches([20_000.0, 20_000.0, 20_000.0, 10_000.0, 10_000.0, 10_000.0])
+    weights = _same_weights(plan_horizons(tranches), pea_actions=1.0)
+    plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights)
+    [withdrawal] = plan.withdrawals
+    assert (withdrawal.year, withdrawal.amount) == (3, 10_000.0)
+    alone = simulate_wealth(gross, FR_2026, PROFILE, pd.Series({"pea_actions": 1.0}),
+                            np.array([10_000.0, 0.0, 0.0, 0.0]), 3)
+    np.testing.assert_allclose(withdrawal.net_value, alone.net_terminal, rtol=1e-12)
+    assert 0.0 < withdrawal.funded_share < 1.0
+
+
+def test_le_surplus_est_reinvesti_jusqu_a_l_horizon() -> None:
+    # Livret A à 2 % sans impôt : la tranche retirée rapporte un surplus certain,
+    # réinvesti à l'année du retrait jusqu'à l'horizon.
+    gross = _gross()
+    tranches = split_into_tranches([10_000.0, 10_000.0, 0.0, 0.0, 0.0])
+    weights = _same_weights(plan_horizons(tranches), livret_a=1.0)
+    plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights)
+    surplus = 10_000.0 * (1.02 ** 2 - 1.0)
+    np.testing.assert_allclose(plan.withdrawals[0].surplus, surplus)
+    np.testing.assert_allclose(plan.net_terminal, surplus * 1.02 ** 2)
+    np.testing.assert_allclose(
+        plan.value_paths[:, 2:], np.tile(surplus * 1.02 ** np.arange(3), (40, 1))
+    )
+
+
+def test_un_deficit_est_preleve_sur_le_capital_place() -> None:
+    gross = _gross()
+    # Le capital long reste en Livret A ; la tranche courte est en actions de PEA.
+    tranches = split_into_tranches([30_000.0, 30_000.0, 30_000.0, 20_000.0, 20_000.0])
+    weights = pd.DataFrame({
+        3: pd.Series({"pea_actions": 1.0}),
+        1: pd.Series({"livret_a": 1.0}),
+        4: pd.Series({"livret_a": 1.0}),
+    }).fillna(0.0)
+    plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights)
+    surplus = plan.withdrawals[0].surplus
+    assert (surplus < 0).any() and (surplus > 0).any()
+    # Livret A sans frais ni impôt : patrimoine = 20 000 € et surplus capitalisés.
+    expected = 20_000.0 * 1.02 ** 4 + surplus * 1.02
+    np.testing.assert_allclose(plan.net_terminal, expected, rtol=1e-12)
+
+
+def test_les_retraits_d_une_annee_partagent_l_abattement() -> None:
+    # Deux tranches retirées la même année dans la même assurance-vie : une
+    # seule liquidation, donc un seul abattement.
+    gross = _gross()
+    tranches = split_into_tranches([20_000.0, 30_000.0, 30_000.0, 30_000.0, 30_000.0,
+                                    30_000.0, 30_000.0, 30_000.0, 30_000.0, 0.0, 0.0])
+    assert len([t for t in tranches if t.withdrawal_year == 9]) == 2
+    weights = _same_weights(plan_horizons(tranches), av_uc_actions=1.0)
+    couple = TaxProfile(invested_amount=1.0, couple=True)
+    plan = simulate_tranche_plan(gross, FR_2026, couple, tranches, weights)
+    [withdrawal] = plan.withdrawals
+    pooled = simulate_wealth(gross, FR_2026, couple, pd.Series({"av_uc_actions": 1.0}),
+                             np.array([20_000.0, 10_000.0] + [0.0] * 8), 9)
+    np.testing.assert_allclose(withdrawal.net_value, pooled.net_terminal, rtol=1e-12)
+    value = pooled.value_paths[:, -1]
+    separate = sum(
+        liquidation_tax(FR_2026.regime, "assurance_vie", contributions=amount,
+                        final_value=value * share, holding_years=9.0, couple=True).net_value
+        for amount, share in ((20_000.0, 2 / 3), (10_000.0, 1 / 3))
+    )
+    assert (withdrawal.net_value <= separate + 1e-6).all()
+
+
+def test_une_repartition_manquante_est_refusee() -> None:
+    tranches = split_into_tranches([10_000.0, 10_000.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="Pas de répartition pour les durées"):
+        simulate_tranche_plan(_gross(), FR_2026, PROFILE, tranches,
+                              _same_weights([2], livret_a=1.0))
