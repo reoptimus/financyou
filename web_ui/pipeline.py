@@ -304,6 +304,24 @@ def wealth_bands(wealth_paths: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def paid_in(
+    investment_time_series: pd.DataFrame, holdings: Sequence[Holding], horizon: int
+) -> pd.Series:
+    """
+    Épargne existante et versements cumulés, année par année, sans rendement :
+    ce que l'utilisateur a mis, à comparer aux niveaux de :func:`wealth_bands`.
+
+    Même convention que les trajectoires du moteur (``simulate_wealth``) :
+    l'année ``t`` compte la valeur de départ de l'épargne existante et les
+    versements des années ``0`` à ``t``. La dernière valeur égale donc
+    ``existing_savings + contributions`` de la cascade du patrimoine.
+    """
+    flows = contribution_flows(investment_time_series, horizon)
+    existing = float(sum(holding.value for holding in holdings))
+    return pd.Series(existing + np.cumsum(flows),
+                     index=pd.RangeIndex(horizon + 1, name='year'), name='paid_in')
+
+
 def budget_indicators(table: pd.DataFrame) -> dict[str, Any]:
     """
     Indicateurs du budget sur l'horizon, repris des prototypes R (écran Vos
@@ -708,6 +726,8 @@ def run_projection(
     )
     results = {
         'wealth_bands': wealth_bands(optimization['simulation_results']['wealth_paths']),
+        'paid_in': paid_in(profile_results['investment_time_series'],
+                           profile_holdings(profile_results['validated_profile']), horizon),
         'scenarios': scenario_results,
         'profile': profile_results,
         'catalog': catalog.id,
