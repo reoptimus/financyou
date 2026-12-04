@@ -40,45 +40,16 @@ from investment_calculator.modules.household_cash_flow import (
 )
 from investment_calculator.modules.household_loans import Loan, debt_ratio, loan_schedule
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
-from investment_calculator.modules.net_returns import (
-    TaxProfile,
-    build_net_returns,
-    without_unpriced_placements,
-)
-from investment_calculator.modules.placement_optimizer import (
-    optimize_by_horizon,
-    placement_constraints,
-)
 from investment_calculator.modules.placement_plan import profile_holdings
-from investment_calculator.modules.placements import build_gross_placements
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
     RentalProperty,
     property_flows,
     property_values,
 )
-from investment_calculator.modules.tranche_allocation import (
-    assemble_allocation,
-    required_horizons,
-)
-from investment_calculator.modules.tranche_metrics import (
-    internal_rates_of_return,
-    tranche_waterfall,
-)
-from investment_calculator.modules.tranche_simulation import KNOWN_GAPS as TRANCHE_SIMULATION_GAPS
-from investment_calculator.modules.tranche_simulation import (
-    plan_horizons,
-    simulate_tranche_plan,
-)
+from investment_calculator.modules.tranche_plan import plan_tranches
 from investment_calculator.modules.wealth_simulation import Holding, contribution_flows
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
-
-# Limites du plan par tranches, affichées avec lui.
-TRANCHE_PLAN_GAPS = [
-    "Les plafonds de versement des enveloppes sont appliqués à chaque horizon "
-    "séparément, sur le capital maximal de la courbe : une enveloppe peut "
-    "dépasser son plafond une fois les tranches additionnées.",
-]
 
 logger = logging.getLogger(__name__)
 
@@ -543,117 +514,6 @@ def budget_marginal_rate(budget: Mapping[str, Any], *, catalog: PlacementCatalog
     shares = household_shares(catalog.regime, adults=len(earners), dependents=dependents)
     income = sum(float(e['taxable_income']) for e in earners)
     return marginal_rate(catalog.regime, income, shares)
-
-
-def plan_tranches(
-    scenarios: pd.DataFrame,
-    catalog: PlacementCatalog,
-    flows: Sequence[float] | np.ndarray,
-    *,
-    projects: Sequence[Project],
-    available_savings: float,
-    risk_aversion: float,
-    couple: bool = False,
-    max_equity: float | None = None,
-    min_bond: float | None = None,
-    holdings: tuple[Holding, ...] = (),
-    n_batches: int | None = None,
-    marginal_income_tax_rate: float | None = None,
-) -> dict[str, Any]:
-    """
-    Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
-    chaque euro est placé jusqu'à son projet, ou jusqu'à l'horizon.
-
-    Le capital de l'année 0 est ``available_savings`` plus l'épargne de
-    l'année 0 ; s'y ajoute ensuite l'épargne de chaque année (``flows``, années
-    0 à l'horizon : versements du profil ou épargne libre du budget), et s'en
-    retranchent les projets. Une épargne négative se retranche comme un
-    projet. L'épargne existante saisie à part reste dans ses placements
-    jusqu'à l'horizon.
-
-    Raises:
-        ValueError: projets non financés (capital négatif), épargne existante
-            sur un placement écarté, ou entrées refusées par les modules appelés.
-    """
-    values = np.asarray(flows, dtype=float)
-    horizon = values.size - 1
-    curve = capital_curve(
-        projects, horizon, float(available_savings) + float(values[0]), values[1:].tolist()
-    )
-    tranches = split_into_tranches(curve)
-    if not required_horizons(tranches):
-        raise ValueError(
-            "Aucun capital à placer pour au moins un an : augmentez l'épargne ou "
-            "décalez les projets."
-        )
-    seniority: dict[str, float] = {}
-    existing: dict[str, float] = {}
-    for holding in holdings:
-        wrapper = str(catalog.placement(holding.placement_id)["wrapper"])
-        seniority[wrapper] = max(seniority.get(wrapper, 0.0), holding.years_held)
-        existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
-    largest = float(curve.max())
-    gross, excluded = without_unpriced_placements(
-        build_gross_placements(scenarios, catalog), catalog, marginal_income_tax_rate
-    )
-    unknown = [h.placement_id for h in holdings if h.placement_id not in gross.columns]
-    if unknown:
-        raise ValueError(
-            f"Épargne existante sur des placements que le calcul ne peut pas projeter : "
-            f"{unknown}. Saisissez le budget du foyer (tranche marginale) ou retirez "
-            "cette épargne de la page Épargne."
-        )
-    profile = TaxProfile(
-        invested_amount=largest, couple=couple, wrapper_seniority=seniority,
-        marginal_income_tax_rate=marginal_income_tax_rate,
-    )
-    horizons = plan_horizons(tranches)
-    net = build_net_returns(gross, catalog, profile, horizons)
-    constraints = placement_constraints(
-        catalog, list(gross.columns), total_contributions=largest, n_periods=horizon,
-        max_equity=max_equity, min_bond=min_bond, existing_contributions=existing,
-    )
-    weights = optimize_by_horizon(
-        net, constraints, horizons, risk_aversion=risk_aversion, n_batches=n_batches
-    )
-    simulation = simulate_tranche_plan(gross, catalog, profile, tranches, weights, holdings)
-    without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
-    waterfall = tranche_waterfall(
-        gross, without_fees, catalog, profile, tranches, weights, holdings
-    )
-    rates = internal_rates_of_return(simulation, tranches, holdings)
-    defined = rates[~np.isnan(rates)]
-    allocation = assemble_allocation(tranches, weights)
-    results: dict[str, Any] = {
-        'horizon': horizon,
-        'placement_catalog': catalog.id,
-        'capital': curve.tolist(),
-        'tranches': [
-            {'amount': t.amount, 'start_year': t.start_year,
-             'withdrawal_year': t.withdrawal_year, 'duration': t.duration}
-            for t in tranches
-        ],
-        'weights_by_horizon': weights,
-        'amounts': allocation.amounts,
-        'unplaced': allocation.unplaced,
-        'statistics': simulation.statistics(),
-        'value_paths': simulation.value_paths,
-        'internal_rate_of_return': {
-            'median': float(np.median(defined)) if defined.size else None,
-            'undefined_scenarios': int(rates.size - defined.size),
-        },
-        'waterfall': waterfall,
-        'constraints_explanation': constraints.explanation,
-        'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS],
-        'excluded_placements': excluded,
-    }
-    if holdings:
-        results['existing_holdings'] = [
-            {'placement': h.placement_id, 'value': h.value,
-             'contributions': h.contributions, 'years_held': h.years_held}
-            for h in holdings
-        ]
-    return results
 
 
 def withdrawal_funding(

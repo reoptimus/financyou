@@ -118,7 +118,6 @@ jobs:
           outputs/optimal_portfolio.json
           outputs/investment_report.html
           outputs/allocation_pie_chart.png
-          outputs/efficient_frontier.png
           outputs/monte_carlo_histogram.png
           outputs/wealth_trajectories.png
           "
@@ -149,10 +148,10 @@ jobs:
           # les modèles) : il vérifie que la structure est complète et cohérente.
           champs = [
               "weights",
-              "expected_return",
-              "expected_volatility",
-              "sharpe_ratio",
-              "max_drawdown",
+              "weights_by_horizon",
+              "statistics",
+              "internal_rate_of_return",
+              "goal_analysis",
           ]
           manquants = [c for c in champs if c not in portefeuille]
           if manquants:

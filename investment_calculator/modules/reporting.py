@@ -583,13 +583,20 @@ class ReportGenerator:
         if 'optimal_portfolio' in opt_results:
             portfolio = opt_results['optimal_portfolio']
             summary_text += "RECOMMENDED PORTFOLIO:\n"
-            summary_text += f"  Expected Return: {portfolio.get('expected_return', 0)*100:.2f}%\n"
-            expected_vol = portfolio.get('expected_volatility', 0) * 100
-            summary_text += f"  Expected Volatility: {expected_vol:.2f}%\n"
-            # Un ratio non calculé ne s'affiche pas comme un zéro.
-            sharpe = portfolio.get('sharpe_ratio')
-            sharpe_text = f"{sharpe:.2f}" if sharpe is not None else "not computed"
-            summary_text += f"  Sharpe Ratio: {sharpe_text}\n\n"
+            # Une valeur non calculée (plan par tranches : pas de répartition
+            # unique) ne s'affiche pas, et jamais comme un zéro.
+            if portfolio.get('expected_return') is not None:
+                summary_text += f"  Expected Return: {portfolio['expected_return']*100:.2f}%\n"
+            if portfolio.get('expected_volatility') is not None:
+                expected_vol = portfolio['expected_volatility'] * 100
+                summary_text += f"  Expected Volatility: {expected_vol:.2f}%\n"
+            if 'sharpe_ratio' in portfolio:
+                sharpe = portfolio['sharpe_ratio']
+                sharpe_text = f"{sharpe:.2f}" if sharpe is not None else "not computed"
+                summary_text += f"  Sharpe Ratio: {sharpe_text}\n"
+            for placement, weight in portfolio.get('weights', {}).items():
+                summary_text += f"  {placement}: {weight:.1%}\n"
+            summary_text += "\n"
 
         # Risk metrics
         if 'simulation_results' in opt_results:
