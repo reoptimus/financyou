@@ -169,23 +169,29 @@ def placement_constraints(
         rows.append(np.array([1.0 if w == wrapper_id else 0.0 for w in wrappers]))
         # Marge d'un epsilon : un solveur respecte ses contraintes à ~1e-7 près.
         bounds.append(max(share - TOLERANCE, 0.0))
+        label = catalog.regime.wrapper(wrapper_id).get("label", wrapper_id)
         notes.append(
-            f"L'enveloppe {wrapper_id} accepte {_euros(capacity)} sur "
-            f"{_euros(total_contributions)} versés, soit {share:.1%} au plus. "
+            f"{label} : plafond de {_euros(capacity)} sur {_euros(total_contributions)} "
+            f"versés, soit {_percent(share, 1)} au plus. "
         )
     exposures = asset_exposures(catalog, list(placement_ids))
     if max_equity is not None:
         rows.append(exposures["equity"].to_numpy())
         bounds.append(max(max_equity - TOLERANCE, 0.0))
-        notes.append(f"Le profil limite les actions à {max_equity:.0%} du portefeuille. ")
+        # Un plafond de 100 % ne contraint rien : le dire induirait en erreur.
+        if max_equity < 1.0:
+            notes.append(
+                f"Le profil limite les actions à {_percent(max_equity, 0)} du portefeuille. "
+            )
     if min_bond is not None:
         # Au moins min_bond : s'écrit -exposition·w <= -min_bond.
         rows.append(-exposures["bond"].to_numpy())
         bounds.append(-min(min_bond + TOLERANCE, 1.0))
-        notes.append(
-            f"Le profil demande au moins {min_bond:.0%} d'obligations "
-            f"(fonds en euros compté au prorata de son actif). "
-        )
+        if min_bond > 0.0:
+            notes.append(
+                f"Le profil demande au moins {_percent(min_bond, 0)} d'obligations "
+                f"(fonds en euros compté au prorata de son actif). "
+            )
     n = len(placement_ids)
     return WeightConstraints(
         asset_names=tuple(placement_ids),
@@ -199,6 +205,11 @@ def placement_constraints(
 
 def _euros(amount: float) -> str:
     return f"{amount:,.0f} €".replace(",", " ")
+
+
+def _percent(share: float, decimals: int) -> str:
+    """Part en pourcentage, au format français : 0,35 donne « 35,0 % »."""
+    return f"{share * 100:.{decimals}f} %".replace(".", ",")
 
 
 def _solve(

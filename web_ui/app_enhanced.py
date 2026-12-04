@@ -73,6 +73,12 @@ PAGES = {
     "Projection": "Projection",
 }
 
+# Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
+EURO_FORMAT = "%.0f"
+
+# Valeurs proposées pour l'aversion au risque : celles de l'ancien curseur, 0,5 à 20.
+RISK_AVERSION_STEPS = [step / 2 for step in range(1, 41)]
+
 # Saisie d'exemple : une personne fictive, pour voir un résultat sans rien saisir.
 EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
 
@@ -84,6 +90,9 @@ RENTAL_LABELS = {
     'market_value': 'Valeur hors frais (€)', 'landlord_status': 'Bailleur privé',
     'housing_type': 'Logement',
 }
+LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
+                     'social': "Loyer social", 'very_social': "Loyer très social"}
+HOUSING_TYPES = {'new': "Neuf", 'renovated_old': "Ancien rénové (travaux ≥ 30 %)"}
 
 
 def init_session_state():
@@ -122,10 +131,14 @@ def render_sidebar():
         # Les catalogues proposés se déduisent des fichiers livrés ; chacun
         # porte le régime fiscal de son pays et de son millésime (ADR 0002).
         st.session_state.catalog_id = st.selectbox(
-            "Catalogue de placements", list_placement_catalogs(), key="catalog_select"
+            "Placements et fiscalité", list_placement_catalogs(), key="catalog_select",
+            format_func=catalog_label,
         )
-        st.session_state.risk_aversion = st.slider(
-            "Aversion au risque (λ)", 0.5, 20.0, 5.0, 0.5, key="risk_aversion_slider"
+        st.session_state.risk_aversion = st.select_slider(
+            "Aversion au risque", RISK_AVERSION_STEPS, 5.0, key="risk_aversion_slider",
+            format_func=lambda value: fr_amount(value, 1),
+            help="Plus la valeur est élevée, plus la répartition limite les écarts entre "
+                 "scénarios, au prix d'un rendement attendu plus faible.",
         )
         st.session_state.num_scenarios = st.slider(
             "Nombre de scénarios", 10, 500, 100, 10, key="scenarios_slider"
@@ -141,6 +154,12 @@ def render_sidebar():
             f"<!-- {st.session_state.get('page', 'Home')} -->",
             height=0,
         )
+
+
+def catalog_label(catalog_id):
+    """« France, fiscalité 2026 » plutôt que l'identifiant du fichier « fr-2026 »."""
+    regime = load_placement_catalog(catalog_id).regime
+    return f"{regime.country_name}, fiscalité {regime.fiscal_year}"
 
 
 def render_saved_inputs():
@@ -247,11 +266,12 @@ def page_profile():
             )
         with col2:
             annual_income = st.number_input(
-                "Revenu annuel net (€)", 0.0, None, saved.get('annual_income'), 1000.0
+                "Revenu annuel net (€)", 0.0, None, saved.get('annual_income'), 1000.0,
+                format=EURO_FORMAT,
             )
             annual_expenses = st.number_input(
                 "Dépenses annuelles (€, facultatif)", 0.0, None,
-                saved.get('annual_expenses'), 1000.0,
+                saved.get('annual_expenses'), 1000.0, format=EURO_FORMAT,
             )
 
         st.markdown("### Versements")
@@ -262,7 +282,7 @@ def page_profile():
                 help="Estimation rapide : somme que vous épargnez en moyenne chaque mois, "
                      "hors remboursement de crédits immobiliers. Si vous saisissez le budget "
                      "du foyer, elle n'est plus utilisée : l'épargne découle alors de vos "
-                     "revenus et de vos dépenses.",
+                     "revenus et de vos dépenses.", format=EURO_FORMAT,
             )
         with col2:
             increase = saved.get('annual_increase')
@@ -342,7 +362,7 @@ def page_holdings():
             'contributions': 'Versements (€)', 'years_held': 'Ancienneté (ans)',
         })
         table['Placement'] = table['Placement'].map(lambda p: labels.get(p, p))
-        st.dataframe(table, use_container_width=True)
+        show_table(table, euros=['Valeur (€)', 'Versements (€)'])
         to_remove = st.selectbox(
             "Retirer un avoir", range(len(holdings)),
             format_func=lambda k: f"{labels.get(holdings[k]['placement'])} "
@@ -360,8 +380,9 @@ def page_holdings():
         placement = st.selectbox(
             "Placement", catalog.placement_ids, format_func=lambda p: labels[p]
         )
-        value = st.number_input("Valeur actuelle (€)", 0.0, None, None, 1000.0)
-        contributions = st.number_input("Versements cumulés (€)", 0.0, None, None, 1000.0)
+        value = st.number_input("Valeur actuelle (€)", 0.0, None, None, 1000.0, format=EURO_FORMAT)
+        contributions = st.number_input("Versements cumulés (€)", 0.0, None, None, 1000.0,
+                                        format=EURO_FORMAT)
         years_held = st.number_input(
             "Ancienneté de l'enveloppe (années)", 0.0, 100.0, None, 1.0
         )
@@ -394,7 +415,8 @@ def page_projects():
             'initial_payment': 'Versement initial (€)', 'annual_payment': 'Versement annuel (€)',
             'duration_years': 'Durée (ans)', 'resale': 'Revente (€)',
         })
-        st.dataframe(table, use_container_width=True)
+        show_table(table, euros=['Versement initial (€)', 'Versement annuel (€)',
+                                 'Revente (€)'])
         to_remove = st.selectbox(
             "Retirer un projet", range(len(projects)),
             format_func=lambda k: projects[k]['name'],
@@ -409,7 +431,7 @@ def page_projects():
     available = st.number_input(
         "Épargne déjà disponible pour financer ces projets (€)", 0.0, None,
         st.session_state.available_savings, 1000.0,
-        help="Distincte de l'épargne existante, qui reste dans ses placements.",
+        help="Distincte de l'épargne existante, qui reste dans ses placements.", format=EURO_FORMAT,
     )
     if available != st.session_state.available_savings:
         st.session_state.available_savings = available
@@ -439,6 +461,7 @@ def page_projects():
                     None if high is None else (int(high) if whole else high),
                     None, int(step) if whole else step,
                     key=f"project_{template_id}_{field.key}",
+                    format=EURO_FORMAT if field.kind == 'amount' else None,
                 )
         if st.form_submit_button("Ajouter le projet", type="primary"):
             try:
@@ -461,12 +484,10 @@ def render_work_changes():
     )
     changes = st.session_state.work_changes
     if changes:
-        st.dataframe(pd.DataFrame(changes).assign(
-            earner=lambda t: t['earner'] + 1, worked_share=lambda t: t['worked_share'] * 100,
-        ).rename(columns={
+        show_table(pd.DataFrame(changes).assign(earner=lambda t: t['earner'] + 1).rename(columns={
             'name': 'Projet', 'earner': 'Adulte', 'start_year': 'Début (dans n ans)',
-            'years': 'Durée (ans)', 'worked_share': 'Part travaillée (%)',
-        }), use_container_width=True)
+            'years': 'Durée (ans)', 'worked_share': 'Part travaillée',
+        }), percents=['Part travaillée'])
         if st.button("Retirer le dernier temps partiel ou congé"):
             changes.pop()
             st.session_state.results = None
@@ -528,10 +549,10 @@ def page_budget():
     )
     loans = st.session_state.loans
     if loans:
-        st.dataframe(pd.DataFrame(loans).rename(columns={
+        show_table(pd.DataFrame(loans).rename(columns={
             'name': 'Crédit', 'annual_payment': 'Annuité (€)', 'rate': 'Taux',
             'years_left': 'Années restantes',
-        }), use_container_width=True)
+        }), euros=['Annuité (€)'], percents=['Taux'])
         if st.button("Retirer le dernier crédit"):
             loans.pop()
             st.session_state.results = None
@@ -540,7 +561,7 @@ def page_budget():
         st.markdown("### Autres crédits en cours")
         st.caption("Le crédit de votre résidence principale se saisit dans « Votre logement ».")
         name = st.text_input("Nom du crédit")
-        payment = st.number_input("Annuité (€)", 0.0, None, None, 500.0)
+        payment = st.number_input("Annuité (€)", 0.0, None, None, 500.0, format=EURO_FORMAT)
         rate = st.number_input("Taux annuel (%)", 0.0, 30.0, None, 0.1)
         years_left = st.number_input("Annuités restantes", 0, 50, None, 1)
         if st.form_submit_button("Ajouter le crédit", type="primary"):
@@ -563,7 +584,8 @@ def page_budget():
             col1, col2 = st.columns(2)
             with col1:
                 income = st.number_input("Revenu imposable annuel (€)", 0.0, None,
-                                         prev.get('taxable_income'), 1000.0, key=f"inc{k}")
+                                         prev.get('taxable_income'), 1000.0, key=f"inc{k}",
+                                         format=EURO_FORMAT)
                 growth = st.number_input("Évolution annuelle (%)", -20.0, 20.0,
                                          _as_percent(prev.get('annual_growth')), 0.5,
                                          key=f"gro{k}")
@@ -607,6 +629,7 @@ def page_budget():
             0.0, None, saved.get('childcare_cost'), 100.0,
             help="Crèche, assistante maternelle, garderie : ils ouvrent un crédit d'impôt "
                  "pour chaque enfant de moins de 6 ans, aujourd'hui ou à venir.",
+            format=EURO_FORMAT,
         )
         col2.caption(
             "Les dépenses suivent la composition du foyer, selon l'échelle de l'Insee : "
@@ -619,7 +642,7 @@ def page_budget():
             saved.get('current_expenses'), 1000.0, key="expenses",
             help="Tout ce que le foyer dépense en un an, hors impôt sur le revenu, loyer "
                  "et remboursements de crédits. Votre épargne en découle : revenus, moins "
-                 "impôt, loyer, crédits et dépenses.",
+                 "impôt, loyer, crédits et dépenses.", format=EURO_FORMAT,
         )
         follow = st.checkbox(
             "Les dépenses suivent les revenus (sinon constantes)",
@@ -690,7 +713,7 @@ def render_home_questions(home, rent):
         answers['monthly_rent'] = st.number_input(
             "Loyer mensuel, charges comprises (€)", 0.0, None,
             None if not rent else rent / 12, 10.0, key="home_rent",
-            help="Montant mensuel de votre loyer, toutes charges comprises.",
+            help="Montant mensuel de votre loyer, toutes charges comprises.", format=EURO_FORMAT,
         )
     elif status == 'owner':
         loan = home.get('loan') or {}
@@ -698,6 +721,7 @@ def render_home_questions(home, rent):
             "Valeur de votre bien : prix net vendeur estimé (€)", 0.0, None,
             home.get('value'), 5000.0, key="home_value",
             help="Votre patrimoine compte cette valeur, moins le capital restant dû.",
+            format=EURO_FORMAT,
         )
         paid = st.radio(
             "Avez-vous fini de le payer ?", [True, False],
@@ -714,6 +738,7 @@ def render_home_questions(home, rent):
             answers['monthly_payment'] = col1.number_input(
                 "Mensualité du crédit (€)", 0.0, None,
                 None if not loan else loan['annual_payment'] / 12, 10.0, key="home_payment",
+                format=EURO_FORMAT,
             )
             answers['rate'] = col2.number_input(
                 "Taux du crédit (%)", 0.0, 30.0, _as_percent(loan.get('rate')), 0.1,
@@ -752,8 +777,13 @@ def page_rentals():
         st.session_state.results = None
     properties = st.session_state.properties
     if properties:
-        st.dataframe(pd.DataFrame(properties).rename(columns=RENTAL_LABELS),
-                     use_container_width=True)
+        table = pd.DataFrame(properties).assign(
+            landlord_status=lambda t: t['landlord_status'].map(LANDLORD_STATUSES),
+            housing_type=lambda t: t['housing_type'].map(HOUSING_TYPES),
+        ).rename(columns=RENTAL_LABELS)
+        show_table(table, euros=['Coût total (€)', 'Apport (€)', 'Charges (€)',
+                                 'Valeur hors frais (€)'],
+                   percents=['Taux', 'Rendement brut', 'Part encaissée', 'Évolution du loyer'])
         if st.button("Retirer le dernier bien"):
             properties.pop()
             st.session_state.results = None
@@ -763,10 +793,10 @@ def page_rentals():
         col1, col2 = st.columns(2)
         with col1:
             price = st.number_input("Coût total de l'achat, frais compris (€)", 0.0, None,
-                                    None, 5000.0)
+                                    None, 5000.0, format=EURO_FORMAT)
             market_value = st.number_input("Valeur du bien hors frais (€)", 0.0, None, None,
-                                           5000.0)
-            down = st.number_input("Apport (€)", 0.0, None, None, 5000.0)
+                                           5000.0, format=EURO_FORMAT)
+            down = st.number_input("Apport (€)", 0.0, None, None, 5000.0, format=EURO_FORMAT)
             rate = st.number_input("Taux du crédit (%)", 0.0, 30.0, None, 0.1)
             years = st.number_input("Durée du crédit (années)", 0, 40, None, 1)
             purchase = st.number_input("Achat dans (années, 0 = cette année)", 0, 60, None, 1)
@@ -776,21 +806,19 @@ def page_rentals():
             collected = st.number_input("Part du loyer encaissée (vacance, impayés) (%)",
                                         0.0, 100.0, None, 1.0)
             charges = st.number_input("Charges annuelles du propriétaire (€)", 0.0, None,
-                                      None, 100.0)
+                                      None, 100.0, format=EURO_FORMAT)
             rent_growth = st.number_input("Évolution du loyer et des charges (%/an)",
                                           -20.0, 20.0, None, 0.1)
-        statuses = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
-                    'social': "Loyer social", 'very_social': "Loyer très social"}
         status = col1.selectbox(
-            "Statut du bailleur privé (dispositif Jeanbrun)", list(statuses),
-            format_func=statuses.get, key="landlord_status",
+            "Statut du bailleur privé (dispositif Jeanbrun)", list(LANDLORD_STATUSES),
+            format_func=LANDLORD_STATUSES.get, key="landlord_status",
             help="Location nue à loyer encadré, 9 ans, achat jusqu'en 2028 : une part du "
                  "prix s'amortit chaque année, au régime réel. Les plafonds de loyers et de "
                  "ressources des locataires ne sont pas vérifiés ici.",
         )
         housing = col2.selectbox(
-            "Type de logement", ['new', 'renovated_old'], key="housing_type",
-            format_func={'new': "Neuf", 'renovated_old': "Ancien rénové (travaux ≥ 30 %)"}.get,
+            "Type de logement", list(HOUSING_TYPES), key="housing_type",
+            format_func=HOUSING_TYPES.get,
         )
         submitted = st.form_submit_button("Ajouter le bien", type="primary")
     if submitted:
@@ -920,7 +948,7 @@ def facts_html(results):
         monthly = (st.session_state.form or {}).get('monthly_amount')
         if monthly is not None:
             facts.append(f"Épargne <b>{fr_euros(monthly)}</b> par mois")
-    facts.append(f"Barème <b>{plan['placement_catalog']}</b>")
+    facts.append(f"<b>{catalog_label(plan['placement_catalog'])}</b>")
     return "".join(f"<span>{fact}</span>" for fact in facts)
 
 
@@ -1144,7 +1172,8 @@ def display_budget(budget):
         col4.metric("Épargne libre minimale", fr_euros(indicators['min_free_savings']),
                     help=f"Atteinte l'année {indicators['min_free_savings_year']}. "
                          "Négative, le foyer puise dans son capital.")
-    st.line_chart(table['Épargne libre'], color=PRIMARY)
+    st.plotly_chart(free_savings_chart(table['Épargne libre']), use_container_width=True,
+                    config=PLOTLY_CONFIG)
     st.caption(
         "Épargne libre : ce qui reste chaque année après impôt, loyer, crédits et "
         "dépenses. Négative, elle est prise sur votre épargne."
@@ -1161,10 +1190,23 @@ def display_budget(budget):
         st.plotly_chart(band_chart(budget['home_equity'].rename(columns={
             'p5': '5 % des scénarios', 'median': 'Médiane', 'p95': '95 % des scénarios',
         }), SCENARIO_BAND_COLORS), use_container_width=True, config=PLOTLY_CONFIG)
-    st.dataframe(table.style.format(fr_amount), use_container_width=True)
+    st.dataframe(table.rename_axis("Année").style.format(fr_amount),
+                 use_container_width=True)
     with st.expander("Limites connues du budget"):
         for gap in budget['known_gaps']:
             st.markdown(f"- {gap}")
+
+
+def free_savings_chart(free_savings):
+    """Épargne libre année par année, axe en euros au format français."""
+    fig = go.Figure(go.Scatter(
+        x=free_savings.index, y=free_savings, mode='lines', line={'color': PRIMARY},
+        hovertemplate="Année %{x} : %{y:,.0f} €<extra></extra>",
+    ))
+    fig.update_layout(showlegend=False, height=280, margin={'t': 8})
+    fig.update_xaxes(title="Année")
+    fig.update_yaxes(ticksuffix=" €", tickformat=",.0f")
+    return fig
 
 
 def display_funding(funding):
@@ -1215,6 +1257,31 @@ def display_tranche_plan(plan, catalog):
         weights = plan['weights_by_horizon'].rename(index=labels)
         st.dataframe(weights.style.format(lambda v: fr_percent(v, 1)), use_container_width=True)
         st.caption(plan['constraints_explanation'])
+
+
+def show_table(table, euros=(), percents=()):
+    """Tableau d'une saisie, au format français et sans l'index de pandas."""
+    st.dataframe(fr_table_style(table, euros, percents), use_container_width=True,
+                 hide_index=True)
+
+
+def fr_table_style(table, euros=(), percents=()):
+    """Montants en euros et taux au format français. Une case vide reste vide."""
+    def money(value):
+        return "" if pd.isna(value) else fr_amount(value)
+
+    def rate(value):
+        return "" if pd.isna(value) else fr_percent(value, 1)
+
+    def plain(value):
+        if isinstance(value, str) or pd.isna(value):
+            return "" if pd.isna(value) else value
+        return fr_amount(value, 0 if float(value).is_integer() else 1)
+
+    return (table.style
+            .format(plain)
+            .format(money, subset=[c for c in euros if c in table])
+            .format(rate, subset=[c for c in percents if c in table]))
 
 
 def _budget_with_loans():
