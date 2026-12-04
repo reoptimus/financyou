@@ -6,6 +6,7 @@ plafonds de versement des enveloppes.
 from __future__ import annotations
 
 import copy
+import re
 
 import numpy as np
 import pytest
@@ -108,7 +109,7 @@ def test_placements_d_une_meme_enveloppe_partagent_son_plafond() -> None:
     )
     assert constraints.a_ub.tolist() == [[1.0, 0.0]]
     assert constraints.b_ub[0] == pytest.approx(PEA_CAP / 300_000.0, abs=1e-6)
-    assert "pea" in constraints.explanation
+    assert "Plan d'épargne en actions : plafond de" in constraints.explanation
     with pytest.raises(ValueError, match="placement_constraints"):
         optimize_horizon(net, 1, constraints, risk_aversion=5.0)
 
@@ -118,7 +119,7 @@ def test_plafonds_qui_ne_couvrent_pas_les_versements() -> None:
     constraints = placement_constraints(
         FR_2026, ["livret_a"], total_contributions=100_000.0, n_periods=1
     )
-    with pytest.raises(ValueError, match="livret_a"):
+    with pytest.raises(ValueError, match="Livret A"):
         optimize_horizon(net, 1, constraints, risk_aversion=5.0)
 
 
@@ -214,7 +215,27 @@ def test_plafond_d_actions_du_profil_respecte() -> None:
     weights = optimize_horizon(net, 1, constraints, risk_aversion=1.0).weights
     exposure = asset_exposures(FR_2026, net.placement_ids)["equity"]
     assert float(weights @ exposure) <= 0.5 + 1e-6
-    assert "50%" in constraints.explanation
+    assert "50 %" in constraints.explanation
+
+
+def test_explication_sans_identifiant_ni_contrainte_inoperante() -> None:
+    """
+    L'explication s'affiche telle quelle à l'utilisateur : libellé de
+    l'enveloppe plutôt que son identifiant, pourcentages au format français, et
+    rien sur un plafond d'actions de 100 % ou un minimum d'obligations de 0 %,
+    qui ne contraignent rien.
+    """
+    constraints = placement_constraints(
+        FR_2026, ["livret_a", "cto_actions"], total_contributions=100_000.0, n_periods=10,
+        max_equity=1.0, min_bond=0.0,
+    )
+    assert "Livret A : plafond de" in constraints.explanation
+    assert "livret_a" not in constraints.explanation
+    assert re.search(r"soit \d+,\d %", constraints.explanation)
+    assert "actions à" not in constraints.explanation
+    assert "obligations" not in constraints.explanation
+    # Les deux contraintes restent appliquées : seule l'explication les tait.
+    assert constraints.a_ub.shape[0] == 3
 
 
 def test_minimum_d_obligations_du_profil_respecte() -> None:
