@@ -148,10 +148,10 @@ jobs:
           # les modèles) : il vérifie que la structure est complète et cohérente.
           champs = [
               "weights",
-              "expected_return",
-              "expected_volatility",
-              "sharpe_ratio",
-              "max_drawdown",
+              "weights_by_horizon",
+              "statistics",
+              "internal_rate_of_return",
+              "goal_analysis",
           ]
           manquants = [c for c in champs if c not in portefeuille]
           if manquants:
