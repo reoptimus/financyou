@@ -1,0 +1,38 @@
+{
+  "format": "financyou-saisie/1",
+  "form": {
+    "age": 40,
+    "retirement_age": 60,
+    "couple": true,
+    "annual_income": 50000.0,
+    "annual_expenses": null,
+    "monthly_amount": 300.0,
+    "annual_increase": 0.0,
+    "max_equity": null,
+    "min_bond": null
+  },
+  "holdings": [
+    {
+      "placement": "pea_actions",
+      "value": 30000.0,
+      "contributions": 20000.0,
+      "years_held": 6.0
+    }
+  ],
+  "projects": [
+    {
+      "name": "Voiture",
+      "start_year": 5,
+      "initial_payment": 15000.0,
+      "annual_payment": 0.0,
+      "duration_years": 0,
+      "resale": 0.0
+    }
+  ],
+  "available_savings": 5000.0,
+  "budget": null,
+  "loans": [],
+  "properties": [],
+  "work_changes": [],
+  "rental_regime": "micro_foncier"
+}

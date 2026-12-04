@@ -34,6 +34,7 @@ from web_ui.pipeline import (
     work_changes_by_earner,
 )
 from web_ui.project_templates import FIELD_KINDS, TEMPLATES, project_row
+from web_ui.projection_view import describe_example, headline
 from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
     BAND_COLORS,
@@ -42,6 +43,7 @@ from web_ui.theme import (
     PLOTLY_CONFIG,
     POSITIVE,
     PRIMARY,
+    PRIMARY_DARK,
     SCENARIO_BAND_COLORS,
     TIMELINE_LINE,
     TRANCHE_SCALE,
@@ -71,6 +73,9 @@ PAGES = {
     "Projection": "Projection",
 }
 
+# Saisie d'exemple : une personne fictive, pour voir un résultat sans rien saisir.
+EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
+
 RENTAL_LABELS = {
     'name': 'Bien', 'price': 'Coût total (€)', 'down_payment': 'Apport (€)',
     'loan_rate': 'Taux', 'loan_years': 'Durée', 'gross_yield': 'Rendement brut',
@@ -87,6 +92,7 @@ def init_session_state():
         'form': None, 'holdings': [], 'projects': [], 'available_savings': None,
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
+        'example': False,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -153,13 +159,31 @@ def render_saved_inputs():
         except ValueError as error:
             st.error(str(error))
             return
-        # Les questions du logement gardent sinon la réponse de la saisie remplacée.
-        for key in [k for k in st.session_state if str(k).startswith('home_')]:
-            del st.session_state[key]
-        st.session_state.update(inputs)
-        st.session_state.results = None
+        replace_inputs(inputs)
         st.success("Saisie rechargée.")
     st.caption("Rien n'est conservé par FinancYou : gardez ce fichier pour reprendre plus tard.")
+
+
+def replace_inputs(inputs, example=False):
+    """Remplacer toute la saisie de la session ; le résultat précédent est effacé."""
+    # Les questions du logement gardent sinon la réponse de la saisie remplacée.
+    for key in [k for k in st.session_state if str(k).startswith('home_')]:
+        del st.session_state[key]
+    st.session_state.update(inputs)
+    st.session_state.results = None
+    st.session_state.example = example
+
+
+def try_example():
+    """
+    Charger la saisie d'exemple, la projeter et ouvrir la Projection. Le
+    résultat est celui du moteur sur cette saisie, comme pour toute autre.
+    """
+    replace_inputs(load_inputs(EXAMPLE_INPUTS.read_text(encoding='utf-8')), example=True)
+    st.session_state.page = "Projection"
+    with st.spinner("Calcul de l'exemple en cours..."):
+        st.session_state.results = run_analysis(st.session_state.form)
+    st.rerun()
 
 
 def page_home():
@@ -186,11 +210,14 @@ def page_home():
         ) + '</div>',
         unsafe_allow_html=True,
     )
-    with st.container(key="fy_start"):
+    with st.container(key="fy_start", horizontal=True):
         start = st.button("Commencer", type="primary")
+        example = st.button("Essayer avec un exemple")
     if start:
         st.session_state.page = "Profile"
         st.rerun()
+    if example:
+        try_example()
 
 
 def explain(text):
@@ -290,6 +317,7 @@ def page_profile():
             'min_bond': min_bond / 100 if floor_bond else None,
         }
         st.session_state.results = None
+        st.session_state.example = False
         st.success("Profil enregistré.")
 
 
@@ -797,13 +825,21 @@ def page_projection():
     )
     form = st.session_state.form
     if form is None:
-        st.warning("Enregistrez d'abord votre profil.")
-        if st.button("Aller au profil"):
+        st.warning("Enregistrez d'abord votre profil, ou essayez avec un exemple.")
+        with st.container(horizontal=True):
+            go_profile = st.button("Aller au profil", type="primary")
+            example = st.button("Essayer avec un exemple")
+        if go_profile:
             st.session_state.page = "Profile"
             st.rerun()
+        if example:
+            try_example()
         return
+    if st.session_state.get('example'):
+        st.info(describe_example(st.session_state))
 
-    if st.button("Lancer la projection", type="primary"):
+    label = "Relancer la projection" if st.session_state.results else "Lancer la projection"
+    if st.button(label, type="primary"):
         with st.spinner("Calcul en cours..."):
             st.session_state.results = run_analysis(form)
 
@@ -812,103 +848,154 @@ def page_projection():
 
 
 def display_results(results):
-    """Afficher le plan par tranches projeté : patrimoine, cascade, répartitions."""
+    """
+    Afficher le plan par tranches projeté : d'abord la réponse en une phrase,
+    l'éventail par âge et d'où vient le résultat ; le détail dans des onglets.
+    """
     plan = results['plan']
     statistics = plan['statistics']
     horizon = plan['horizon']
-    col1, col2, col3 = st.columns(3)
-    col1.metric(
-        f"Patrimoine net médian à {horizon} ans",
-        fr_euros(statistics['median_terminal_wealth']),
-    )
-    irr = plan['internal_rate_of_return']
-    if irr['median'] is not None:
-        col2.metric(
-            "Rendement interne médian", fr_percent(irr['median']),
-            help=(
-                "Taux annuel qui égalise ce que vous versez (épargne existante et "
-                "versements) et ce que vous récupérez (projets payés, patrimoine net "
-                "à l'horizon), médiane des scénarios."
-            ),
-        )
-    col3.metric(
-        "Une chance sur vingt en dessous de",
-        fr_euros(statistics['percentiles']['5']),
-    )
-    if irr['undefined_scenarios']:
-        st.caption(f"Rendement interne non défini pour {irr['undefined_scenarios']} "
-                   "scénario(s), exclus de la médiane.")
+    age = int(st.session_state.form['age'])
+    text = headline(statistics, age=age, horizon=horizon)
+    st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
+                f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
+    st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
+
+    st.markdown("### Comment il évolue")
     st.caption(
-        f"Nets de frais et d'impôts sur {horizon} ans (catalogue "
-        f"{plan['placement_catalog']}). Patrimoine net de l'impôt de sortie, épargne "
-        "existante comprise, projets payés. Chaque euro est placé selon la durée qui "
-        "le sépare de son retrait."
+        "Zone foncée : 8 scénarios sur 10. Zone claire : 9 sur 10. Courbes avant impôt "
+        "de sortie ; le losange final est la médiane après impôt, celle de la phrase "
+        "ci-dessus."
     )
-    display_contributions_source(results, statistics['total_contributions'])
-
-    if 'capital_timeline' in results:
-        display_capital_timeline(results['capital_timeline'], st.session_state.available_savings)
-
-    st.markdown("### Patrimoine par niveau de probabilité")
-    st.plotly_chart(wealth_fan_chart(results['wealth_bands'], results.get('paid_in')),
-                    use_container_width=True, config=PLOTLY_CONFIG)
-    st.caption(
-        "Bande foncée : 8 chances sur 10 d'être dedans (10 à 90 %) ; bande claire : "
-        "9 sur 10 (5 à 95 %). Avant impôt de sortie, projets payés."
+    st.plotly_chart(
+        wealth_fan_chart(results['wealth_bands'], results.get('paid_in'), start_age=age,
+                         net_median=statistics['median_terminal_wealth']),
+        use_container_width=True, config=PLOTLY_CONFIG,
     )
 
+    st.markdown("### D'où vient ce résultat")
+    st.caption("Moyenne des scénarios, en euros.")
+    st.plotly_chart(waterfall_chart(plan['waterfall']), use_container_width=True,
+                    config=PLOTLY_CONFIG)
+
+    funding = results.get('funding')
+    has_projects = funding is not None and len(funding) > 0
+    labels = ["Vos placements"]
+    if has_projects:
+        labels.append("Vos projets")
+    if 'budget' in results:
+        labels.append("Budget année par année")
+    labels.append("Méthode et limites")
+    tabs = dict(zip(labels, st.tabs(labels), strict=True))
     catalog = load_placement_catalog(plan['placement_catalog'])
-    for placement_id, reason in plan.get('excluded_placements', {}).items():
-        st.info(f"{catalog.placement(placement_id)['label']} : {reason} "
-                "Saisissez le budget du foyer pour le proposer.")
+    with tabs["Vos placements"]:
+        display_tranche_plan(plan, catalog)
+        for placement_id, reason in plan.get('excluded_placements', {}).items():
+            st.caption(f"{catalog.placement(placement_id)['label']} : {reason} "
+                       "Saisissez le budget du foyer pour le proposer.")
+    if has_projects:
+        with tabs["Vos projets"]:
+            display_funding(funding)
+            if 'capital_timeline' in results:
+                display_capital_timeline(results['capital_timeline'],
+                                         st.session_state.available_savings)
+    if 'budget' in results:
+        with tabs["Budget année par année"]:
+            display_budget(results['budget'])
+    with tabs["Méthode et limites"]:
+        display_method(results, show_timeline=not has_projects)
 
-    waterfall = plan['waterfall']
-    st.markdown("### Du capital de départ au patrimoine net")
+
+def facts_html(results):
+    """Repères sous la phrase-réponse : rendement, scénarios, épargne, barème."""
+    plan = results['plan']
+    facts = []
+    irr = plan['internal_rate_of_return']['median']
+    if irr is not None:
+        facts.append(f"Rendement net de votre épargne <b>{fr_percent(irr)}</b> par an")
+    facts.append(f"<b>{len(plan['net_terminal'])}</b> scénarios économiques")
+    if results.get('contributions_source') == 'budget':
+        facts.append("Épargne <b>tirée de votre budget</b>")
+    else:
+        monthly = (st.session_state.form or {}).get('monthly_amount')
+        if monthly is not None:
+            facts.append(f"Épargne <b>{fr_euros(monthly)}</b> par mois")
+    facts.append(f"Barème <b>{plan['placement_catalog']}</b>")
+    return "".join(f"<span>{fact}</span>" for fact in facts)
+
+
+def display_method(results, show_timeline):
+    """Valeurs exactes, définitions et limites connues : ce qui n'a pas sa place en haut."""
+    plan = results['plan']
+    statistics = plan['statistics']
+    percentiles = statistics['percentiles']
+    st.markdown(
+        f"- Patrimoine net médian à l'horizon : {fr_euros(statistics['median_terminal_wealth'])} "
+        f"(moyenne {fr_euros(statistics['mean_terminal_wealth'])}).\n"
+        f"- 5 % des scénarios en dessous de {fr_euros(percentiles['5'])}, 5 % au-dessus "
+        f"de {fr_euros(percentiles['95'])}.\n"
+        "- Patrimoine net : après frais, impôts annuels et impôt de sortie, épargne "
+        "existante comprise, projets payés.\n"
+        "- Rendement net de votre épargne : taux annuel qui égalise ce que vous versez "
+        "(épargne existante et versements) et ce que vous récupérez (projets payés, "
+        "patrimoine net à l'horizon), médiane des scénarios.\n"
+        "- Plan par tranches : chaque euro est placé selon la durée qui le sépare de son "
+        "retrait, projet ou retraite.\n"
+        "- D'où vient ce résultat : chaque coût compte aussi ce que l'argent prélevé "
+        "aurait rapporté jusqu'à l'horizon.\n"
+        f"- {contributions_source_text(results, statistics['total_contributions'])}"
+    )
+    undefined = plan['internal_rate_of_return']['undefined_scenarios']
+    if undefined:
+        st.caption(f"Rendement net non défini pour {undefined} scénario(s), exclus de la "
+                   "médiane.")
+    if show_timeline and 'capital_timeline' in results:
+        display_capital_timeline(results['capital_timeline'],
+                                 st.session_state.available_savings)
+    st.markdown("#### Limites connues du calcul")
+    for gap in plan['known_gaps']:
+        st.markdown(f"- {gap}")
+
+
+def contributions_source_text(results, total_contributions):
+    """Dire quelle épargne alimente le plan : celle du profil ou celle du budget."""
+    total = fr_euros(total_contributions)
+    if results.get('contributions_source') == 'budget':
+        return (f"Épargne : épargne libre du budget du foyer, année par année ; {total} "
+                "placés au total dans le plan.")
+    form = st.session_state.form or {}
+    monthly = form.get('monthly_amount')
+    detail = "" if monthly is None else f" ({fr_euros(monthly)} par mois)"
+    return f"Épargne : épargne mensuelle du profil{detail} ; {total} placés au total dans le plan."
+
+
+def waterfall_chart(waterfall):
+    """
+    Du capital de départ au patrimoine net, en barres horizontales : les
+    libellés restent lisibles sur un téléphone. Valeurs de la cascade du plan,
+    sans recalcul.
+    """
     steps = waterfall.as_steps()
     fig = go.Figure(go.Waterfall(
-        x=[label for label, _ in steps] + ["Patrimoine net"],
-        y=[amount for _, amount in steps] + [waterfall.net_wealth],
+        orientation='h',
+        y=[label for label, _ in steps] + ["Patrimoine net"],
+        x=[amount for _, amount in steps] + [waterfall.net_wealth],
         measure=["relative"] * len(steps) + ["total"],
+        text=[fr_euros(amount) for _, amount in steps] + [fr_euros(waterfall.net_wealth)],
+        textposition='auto',
         increasing={'marker': {'color': POSITIVE}},
         decreasing={'marker': {'color': NEGATIVE}},
         totals={'marker': {'color': PRIMARY}},
         connector={'line': {'color': "#C5CDD8", 'width': 1}},
+        hovertemplate="%{x:,.0f} €<extra></extra>",
     ))
-    fig.update_layout(yaxis_title="€, moyenne sur les scénarios", showlegend=False)
-    st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
-    st.caption(
-        "Chaque coût compte aussi ce que l'argent prélevé aurait rapporté jusqu'à "
-        "l'horizon."
-    )
-
-    if 'funding' in results and len(results['funding']):
-        display_funding(results['funding'])
-
-    display_tranche_plan(plan, catalog)
-
-    with st.expander("Limites connues du calcul"):
-        for gap in plan['known_gaps']:
-            st.markdown(f"- {gap}")
-
-    if 'budget' in results:
-        display_budget(results['budget'])
+    fig.update_layout(showlegend=False, height=320, margin={'t': 8})
+    fig.update_yaxes(autorange='reversed')
+    fig.update_xaxes(ticksuffix=" €", tickformat=",.0f")
+    return fig
 
 
-def display_contributions_source(results, total_contributions):
-    """Dire quelle épargne alimente le plan : celle du profil ou celle du budget."""
-    total = fr_euros(total_contributions)
-    if results.get('contributions_source') == 'budget':
-        st.caption(f"Épargne : épargne libre du budget du foyer, année par année ; "
-                   f"{total} placés au total dans le plan.")
-        return
-    form = st.session_state.form or {}
-    monthly = form.get('monthly_amount')
-    detail = "" if monthly is None else f" ({fr_euros(monthly)} par mois)"
-    st.caption(f"Épargne : épargne mensuelle du profil{detail} ; {total} placés au total "
-               "dans le plan.")
-
-
-def wealth_fan_chart(bands, paid=None):
+def wealth_fan_chart(bands, paid=None, start_age=None, net_median=None):
     """
     Éventail du patrimoine par niveau de probabilité : bande claire 5–95 %,
     bande foncée 10–90 %, médiane en trait plein, et ce que l'utilisateur a
@@ -921,8 +1008,12 @@ def wealth_fan_chart(bands, paid=None):
     Args:
         bands: colonnes ``p5``, ``p10``, ``p50``, ``p90``, ``p95``, une ligne par année.
         paid: épargne existante et versements cumulés par année, ou ``None``.
+        start_age: âge actuel ; l'axe se lit alors en âges, et non en années.
+        net_median: médiane après impôt de sortie à l'horizon, marquée d'un
+            losange, ou ``None``. Les bandes sont avant impôt de sortie.
     """
-    years = bands.index
+    offset = 0 if start_age is None else int(start_age)
+    years = bands.index + offset
     fig = go.Figure()
 
     def edge(column, label, fill=None, fillcolor=None):
@@ -941,23 +1032,27 @@ def wealth_fan_chart(bands, paid=None):
         line={'color': BAND_COLORS['Médiane'], 'width': 3},
         hovertemplate="%{y:,.0f} €<extra>Médiane</extra>",
     )
-    # Légende des deux bandes : des carrés de couleur, sans tracé de données.
-    for label, color in (("8 chances sur 10 (10 à 90 %)", BAND_COLORS['10 %']),
-                         ("9 chances sur 10 (5 à 95 %)", BAND_COLORS['5 %'])):
-        fig.add_scatter(x=[None], y=[None], name=label, mode='markers', hoverinfo='skip',
-                        marker={'symbol': 'square', 'size': 12, 'color': color})
     lowest = float(bands.to_numpy().min())
     if paid is not None:
         fig.add_scatter(
-            x=paid.index, y=paid, name="Épargne existante et versements cumulés",
+            x=paid.index + offset, y=paid, name="Ce que vous avez versé",
             mode='lines', line={'color': TIMELINE_LINE, 'width': 2, 'dash': 'dash'},
             hovertemplate="%{y:,.0f} €<extra>Versé</extra>",
         )
         lowest = min(lowest, float(paid.min()))
+    if net_median is not None:
+        fig.add_scatter(
+            x=[years[-1]], y=[net_median], name="Médiane après impôt", mode='markers',
+            marker={'symbol': 'diamond', 'size': 12, 'color': PRIMARY_DARK},
+            hovertemplate="%{y:,.0f} €<extra>Après impôt</extra>",
+        )
+        lowest = min(lowest, float(net_median))
     fig.update_layout(
-        xaxis_title="Année", yaxis_title="€", hovermode='x unified',
+        xaxis_title="Âge" if start_age is not None else "Année", yaxis_title=None,
+        hovermode='x unified',
         legend={'orientation': 'h', 'yanchor': 'bottom', 'y': 1.02, 'x': 0},
     )
+    fig.update_yaxes(ticksuffix=" €", tickformat=",.0f")
     if lowest >= 0:
         fig.update_yaxes(rangemode='nonnegative')
     return fig
@@ -994,7 +1089,7 @@ def display_capital_timeline(timeline, available_savings):
     (épargne, projets) accumulent, découpé en tranches horizontales pour
     l'optimisation. Sans rendement ni scénario économique.
     """
-    st.markdown("### Chronologie du capital constitué")
+    st.markdown("### Votre épargne cumulée, projets déduits")
     capital = timeline['capital']
     fig = go.Figure()
     layers = timeline['layers']
@@ -1009,16 +1104,16 @@ def display_capital_timeline(timeline, available_savings):
             fig.add_bar(x=capital.index, y=layers[k], name=group, showlegend=False,
                         marker_color=color,
                         hovertemplate="%{y:,.0f} €<extra>" + tranche_label(tranche) + "</extra>")
-    fig.add_scatter(x=capital.index, y=capital, mode='lines+markers', name="Capital constitué",
+    fig.add_scatter(x=capital.index, y=capital, mode='lines+markers', name="Épargne cumulée",
                     line={'color': TIMELINE_LINE, 'width': 2.5}, marker={'size': 5})
     fig.update_layout(barmode='stack', bargap=0.05, xaxis_title="Année", yaxis_title="€")
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
     start = ("l'épargne déjà disponible saisie" if available_savings is not None
              else "0 € d'épargne déjà disponible (non saisie, page Projets)")
     st.caption(
-        "Flux certains, sans rendement : l'épargne s'ajoute, les projets se retranchent. "
-        "Chaque bande est placée jusqu'à son horizon (foncée : longtemps ; claire : peu "
-        f"de temps). Départ : {start}."
+        "Sans rendement : l'épargne s'ajoute, les projets se retranchent. Chaque bande "
+        "reste placée jusqu'à son projet ou la retraite (foncée : longtemps ; claire : "
+        f"peu de temps). Départ : {start}."
     )
     if timeline['reason'] is not None:
         st.warning(f"La courbe ne se découpe pas en tranches : {timeline['reason']}")
@@ -1079,28 +1174,31 @@ def display_funding(funding):
         'Année': funding['year'],
         'Motif': funding['reason'],
         'Montant retiré': funding['amount'].map(fr_euros),
-        'Scénarios où la tranche suffit': funding['funded_share'].map(fr_percent),
+        'Financé dans': funding['funded_share'].map(lambda v: f"{fr_percent(v, 0)} des scénarios"),
         'Surplus médian': funding['median_surplus'].map(fr_euros),
     })
     st.dataframe(table, use_container_width=True, hide_index=True)
     st.caption(
-        "Le montant retiré est ce que la courbe de capital perd cette année-là : le "
-        "projet moins l'épargne de l'année. La tranche réservée est liquidée, impôt "
-        "payé. Son surplus est réinvesti jusqu'à l'horizon ; s'il manque de l'argent, "
-        "il est pris sur le capital encore placé."
+        "Montant retiré : le projet moins l'épargne de l'année. L'argent mis de côté "
+        "pour le projet est vendu, impôt payé ; ce qui reste est replacé, ce qui manque "
+        "est pris sur le reste de votre épargne."
     )
 
 
 def display_tranche_plan(plan, catalog):
     """Afficher le plan par tranches : euros par placement, poids par durée."""
-    st.markdown("### Plan par tranches")
+    st.markdown("### Où va votre épargne, année par année")
     labels = {pid: catalog.placement(pid)['label'] for pid in catalog.placement_ids}
     amounts = plan['amounts'].rename(columns=labels)
+    # Seuls les placements qui reçoivent de l'argent figurent dans la légende.
+    amounts = amounts.loc[:, (amounts > 0).any()]
     long_form = amounts.reset_index().melt(
         id_vars='year', var_name='Placement', value_name='Montant (€)'
     )
     fig = px.area(long_form, x='year', y='Montant (€)', color='Placement',
-                  labels={'year': 'Année'})
+                  labels={'year': 'Année', 'Placement': ''})
+    fig.update_layout(legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.2, 'x': 0})
+    fig.update_yaxes(title=None, ticksuffix=" €", tickformat=",.0f")
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
     if plan['unplaced'].any():
         st.caption(
@@ -1112,10 +1210,11 @@ def display_tranche_plan(plan, catalog):
         f"Épargne cumulée avec vos projets, hors rendement : au plus bas, "
         f"{fr_euros(capital[low])} l'année {low}."
     )
-    st.markdown("Répartition optimale selon la durée de placement (années)")
-    weights = plan['weights_by_horizon'].rename(index=labels)
-    st.dataframe(weights.style.format(lambda v: fr_percent(v, 1)), use_container_width=True)
-    st.caption(plan['constraints_explanation'])
+    with st.expander("Répartition selon la durée de placement"):
+        st.caption("Une colonne par durée, en années, jusqu'au projet ou à la retraite.")
+        weights = plan['weights_by_horizon'].rename(index=labels)
+        st.dataframe(weights.style.format(lambda v: fr_percent(v, 1)), use_container_width=True)
+        st.caption(plan['constraints_explanation'])
 
 
 def _budget_with_loans():

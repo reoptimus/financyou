@@ -222,6 +222,21 @@ button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {
     display: flex; justify-content: center; width: 100%%;
 }
 
+/* Projection : la phrase-réponse, sa fourchette et ses repères. */
+[data-testid="stMarkdownContainer"] p.fy-answer {
+    font-size: 2.3rem; line-height: 1.18; font-weight: 500; letter-spacing: -0.02em;
+    color: %(ink)s; max-width: 24ch; margin: 0.5rem 0 0 0;
+}
+p.fy-answer b { font-weight: 700; color: %(primary)s; }
+[data-testid="stMarkdownContainer"] p.fy-range {
+    color: %(muted)s; font-size: 1.05rem; line-height: 1.55; max-width: 62ch;
+    margin: 0.9rem 0 0 0;
+}
+.fy-range strong { color: %(ink)s; font-weight: 600; }
+.fy-facts { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; margin: 1rem 0 0.5rem 0;
+            font-size: 0.9rem; color: %(muted)s; }
+.fy-facts b { color: %(ink)s; font-weight: 600; }
+
 /* Téléphone. */
 @media (max-width: 640px) {
     [data-testid="stMainBlockContainer"], .block-container {
@@ -239,6 +254,8 @@ button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {
     [data-testid="stMetricValue"] { font-size: 1.55rem; }
     [data-testid="stForm"] { padding: 1rem; }
     [data-testid="stHorizontalBlock"] { gap: 0.6rem; }
+    [data-testid="stMarkdownContainer"] p.fy-answer { font-size: 1.6rem; }
+    [data-testid="stMarkdownContainer"] p.fy-range { font-size: 0.95rem; }
 }
 %(nav_icons)s
 </style>
