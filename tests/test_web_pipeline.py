@@ -293,6 +293,20 @@ def test_le_budget_part_de_l_epargne_du_profil() -> None:
     assert d['free_savings'] == pytest.approx(jump)
 
 
+def test_avec_les_depenses_saisies_l_epargne_en_decoule() -> None:
+    # L'épargne du profil ne sert plus : le budget part des dépenses saisies.
+    config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
+    results = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                             risk_aversion=5.0, couple=True,
+                             budget={**BUDGET, 'current_expenses': 35_000.0})
+    table = results['budget']['table']
+    assert table['expenses'].iloc[0] == pytest.approx(35_000.0)
+    first = table.iloc[0]
+    assert first['free_savings'] == pytest.approx(
+        first['salaries'] - first['income_tax'] - 9_000.0 - 35_000.0)
+    assert first['free_savings'] != pytest.approx(3_600.0)
+
+
 def test_la_tranche_marginale_vient_du_budget() -> None:
     catalog = load_placement_catalog('fr-2026')
     expected = marginal_rate(
@@ -394,7 +408,7 @@ def test_budget_saisi_dans_l_application() -> None:
     app.radio(key='home_status').set_value('tenant').run()
     app.number_input(key='home_rent').set_value(0.0)
     budget_fields = app.number_input[4:]
-    values = (40_000.0, 1.0, 12, 60.0, 25_000.0, 0.0, None, None, 15, 2_000.0)
+    values = (40_000.0, 1.0, 12, 60.0, 25_000.0, 0.0, None, None, 15, 2_000.0, 40_000.0)
     for field, value in zip(budget_fields, values, strict=True):
         field.set_value(value)
     app.text_input[1].set_value('10')
@@ -402,6 +416,7 @@ def test_budget_saisi_dans_l_application() -> None:
     _click(app, 'Enregistrer le budget')
     assert not app.error
     assert app.session_state['budget']['childcare_cost'] == pytest.approx(2_000.0)
+    assert app.session_state['budget']['current_expenses'] == pytest.approx(40_000.0)
     # Une naissance dans 3 ans, à charge jusqu'à 15 ans.
     assert app.session_state['budget']['future_children'] == [
         {'arrival_year': 3, 'dependent_years': 15}

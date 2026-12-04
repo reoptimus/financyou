@@ -130,7 +130,7 @@ def work_changes_by_earner(
 
 def build_budget(
     budget: Mapping[str, Any], *, catalog: PlacementCatalog, horizon: int,
-    annual_savings_now: float,
+    annual_savings_now: float | None = None,
 ) -> pd.DataFrame:
     """
     Budget du foyer à partir de la saisie de la page Budget.
@@ -144,8 +144,11 @@ def build_budget(
     :func:`work_changes_by_earner`), ``properties`` (champs de
     :class:`RentalProperty`) et, facultatif, ``home`` (voir :func:`home_loan`) :
     le crédit de la résidence principale s'ajoute aux crédits.
-    ``annual_savings_now`` est l'épargne actuelle du profil, sur un an : elle
-    fixe les dépenses courantes.
+    ``current_expenses`` (dépenses courantes de l'année 0, hors impôt, loyer
+    et crédits) fixe les dépenses ; l'épargne en découle. Une saisie qui ne
+    l'a pas (enregistrée avant qu'elle soit demandée) prend à la place
+    ``annual_savings_now``, l'épargne actuelle du profil sur un an, dont les
+    dépenses se déduisent.
 
     Raises:
         ValueError: saisie refusée par :mod:`household_budget` ; le message dit
@@ -168,7 +171,11 @@ def build_budget(
         loans.append(residence)
     properties = [build_property(p) for p in budget.get('properties', [])]
     table = household_budget(
-        catalog.regime, earners, horizon=horizon, current_savings=annual_savings_now,
+        catalog.regime, earners, horizon=horizon,
+        current_expenses=(None if budget.get('current_expenses') is None
+                          else float(budget['current_expenses'])),
+        current_savings=(None if budget.get('current_expenses') is not None
+                         else annual_savings_now),
         rent=float(budget['rent']), loans=loans,
         dependent_years=[int(n) for n in budget.get('dependent_years', [])],
         future_children=[
