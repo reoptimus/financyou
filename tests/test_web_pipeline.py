@@ -224,6 +224,23 @@ def test_le_plan_par_tranches_place_tout_le_capital() -> None:
     assert plan['waterfall'].projects == pytest.approx(sum(paid.values()))
 
 
+def test_chaque_retrait_nomme_son_projet() -> None:
+    results = _tranche_results()
+    funding = results['funding']
+    assert funding['year'].tolist() == [3, 7, 8]
+    assert funding['reason'].tolist() == ['voiture', 'études', 'études']
+    assert funding['amount'].tolist() == pytest.approx([11_400.0, 400.0, 400.0])
+    assert funding['funded_share'].between(0.0, 1.0).all()
+
+
+def test_un_retrait_du_budget_dit_son_motif() -> None:
+    from web_ui.pipeline import withdrawal_funding
+
+    withdrawals = [{'year': 1, 'amount': 500.0, 'funded_share': 1.0, 'median_surplus': 3.0}]
+    funding = withdrawal_funding(withdrawals, [], [1_000.0, -500.0, 200.0])
+    assert funding['reason'].tolist() == ['épargne négative du budget']
+
+
 def test_un_projet_non_finance_est_refuse() -> None:
     with pytest.raises(ValueError, match="pas financés"):
         _tranche_results(available_savings=0.0)
@@ -256,6 +273,7 @@ def test_projets_saisis_dans_l_application() -> None:
     assert not app.exception and not app.error
     assert 'plan' in app.session_state['results']
     assert any('Plan par tranches' in m.value for m in app.markdown)
+    assert any('Financement de vos projets' in m.value for m in app.markdown)
 
 
 # --- Budget du foyer ------------------------------------------------------------
