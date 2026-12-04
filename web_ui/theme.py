@@ -87,6 +87,9 @@ h1.fy-title { font-weight: 500 !important; }
 }
 [data-testid="stCaptionContainer"], .stCaption { color: %(muted)s; }
 
+/* Résultats d'une saisie qui a changé depuis : visibles, mais grisés. */
+.st-key-fy_stale_results { opacity: 0.45; filter: grayscale(0.6); }
+
 /* En-tête : marque et navigation en pastilles, collé en haut au défilement. */
 .st-key-fy_header {
     position: sticky; top: 0; z-index: 990; gap: 0.9rem !important;
