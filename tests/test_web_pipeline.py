@@ -149,8 +149,8 @@ def test_parcours_complet_dans_l_application() -> None:
     _click(app, 'Lancer')
     assert not app.exception and not app.error
     assert app.session_state['results']['plan']['existing_holdings']
-    assert any('Patrimoine net médian' in m.label for m in app.metric)
-    assert any('Du capital de départ' in m.value for m in app.markdown)
+    assert any('votre patrimoine net serait' in m.value for m in app.markdown)
+    assert any("D'où vient ce résultat" in m.value for m in app.markdown)
 
 
 def test_l_ecran_ne_montre_plus_les_indicateurs_d_une_repartition_unique() -> None:
@@ -171,7 +171,7 @@ def test_l_ecran_ne_montre_plus_les_indicateurs_d_une_repartition_unique() -> No
     labels = [m.label for m in app.metric]
     assert not any(label.startswith(('Dispersion', 'Ratio de Sharpe', 'Valeur des'))
                    for label in labels)
-    assert 'Rendement interne médian' in labels
+    assert any('Rendement net de votre épargne' in m.value for m in app.markdown)
     assert not any('Sharpe' in s.label for s in app.selectbox)
     assert not any('Frontière' in m.value for m in app.markdown)
 
