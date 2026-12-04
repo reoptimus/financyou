@@ -33,7 +33,11 @@ from investment_calculator.modules.household_budget import (
     WorkChange,
     household_budget,
 )
-from investment_calculator.modules.household_cash_flow import Project, capital_curve
+from investment_calculator.modules.household_cash_flow import (
+    Project,
+    capital_curve,
+    project_flows,
+)
 from investment_calculator.modules.household_loans import Loan, debt_ratio, loan_schedule
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
 from investment_calculator.modules.net_returns import (
@@ -652,6 +656,48 @@ def plan_tranches(
     return results
 
 
+def withdrawal_funding(
+    withdrawals: Sequence[Mapping[str, Any]], projects: Sequence[Project],
+    flows: Sequence[float] | np.ndarray,
+) -> pd.DataFrame:
+    """
+    Financement de chaque retrait du plan par tranches, avec son motif.
+
+    Un retrait est la baisse de la courbe de capital une année : les projets
+    payés cette année-là, moins l'épargne de l'année. Son motif nomme ces
+    projets, et l'épargne négative du budget quand elle y contribue.
+
+    Args:
+        withdrawals: ``statistics()['withdrawals']`` de la simulation du plan.
+        projects: projets du foyer.
+        flows: épargne de chaque année, de 0 à l'horizon.
+
+    Returns:
+        Une ligne par retrait : ``year``, ``reason``, ``amount``,
+        ``funded_share`` (part des scénarios où la tranche liquidée suffit) et
+        ``median_surplus`` (surplus médian, réinvesti ; négatif, il est pris
+        sur le capital encore placé).
+    """
+    values = np.asarray(flows, dtype=float)
+    horizon = values.size - 1
+    paid = {p.name: project_flows(p, horizon) for p in projects}
+    rows = []
+    for withdrawal in withdrawals:
+        year = int(withdrawal['year'])
+        reasons = [name for name, amounts in paid.items() if amounts[year] > 0]
+        if values[year] < 0:
+            reasons.append("épargne négative du budget")
+        rows.append({
+            'year': year, 'reason': ", ".join(reasons),
+            'amount': float(withdrawal['amount']),
+            'funded_share': float(withdrawal['funded_share']),
+            'median_surplus': float(withdrawal['median_surplus']),
+        })
+    return pd.DataFrame(
+        rows, columns=['year', 'reason', 'amount', 'funded_share', 'median_surplus']
+    )
+
+
 def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     """
     Configuration du profil à partir de la saisie du formulaire.
@@ -804,6 +850,7 @@ def run_projection(
         marginal_income_tax_rate=marginal,
     )
     results['plan'] = plan
+    results['funding'] = withdrawal_funding(plan['statistics']['withdrawals'], projects, flows)
     results['wealth_bands'] = wealth_bands(plan['value_paths'])
     results['paid_in'] = paid_in(plan['capital'], holdings)
     results['capital_timeline'] = timeline

@@ -881,6 +881,9 @@ def display_results(results):
         "l'horizon."
     )
 
+    if 'funding' in results and len(results['funding']):
+        display_funding(results['funding'])
+
     display_tranche_plan(plan, catalog)
 
     with st.expander("Limites connues du calcul"):
@@ -1067,6 +1070,25 @@ def display_budget(budget):
     with st.expander("Limites connues du budget"):
         for gap in budget['known_gaps']:
             st.markdown(f"- {gap}")
+
+
+def display_funding(funding):
+    """Financement de chaque retrait : montant, part des scénarios où il suffit."""
+    st.markdown("### Financement de vos projets")
+    table = pd.DataFrame({
+        'Année': funding['year'],
+        'Motif': funding['reason'],
+        'Montant retiré': funding['amount'].map(fr_euros),
+        'Scénarios où la tranche suffit': funding['funded_share'].map(fr_percent),
+        'Surplus médian': funding['median_surplus'].map(fr_euros),
+    })
+    st.dataframe(table, use_container_width=True, hide_index=True)
+    st.caption(
+        "Le montant retiré est ce que la courbe de capital perd cette année-là : le "
+        "projet moins l'épargne de l'année. La tranche réservée est liquidée, impôt "
+        "payé. Son surplus est réinvesti jusqu'à l'horizon ; s'il manque de l'argent, "
+        "il est pris sur le capital encore placé."
+    )
 
 
 def display_tranche_plan(plan, catalog):
