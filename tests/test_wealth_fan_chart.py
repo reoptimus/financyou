@@ -33,14 +33,15 @@ def _profile() -> dict:
 @pytest.fixture(scope='module')
 def results() -> dict:
     return run_projection(_profile(), num_scenarios=20, catalog_id='fr-2026',
-                          risk_aversion=5.0, risk_free_placement=None)
+                          risk_aversion=5.0)
 
 
 def test_le_verse_cumule_suit_la_convention_du_moteur(results: dict) -> None:
     paid = results['paid_in']
-    waterfall = results['optimization']['wealth_waterfall']
+    waterfall = results['plan']['waterfall']
     assert paid.index.equals(results['wealth_bands'].index)
-    assert paid.iloc[-1] == pytest.approx(waterfall.existing_savings + waterfall.contributions)
+    assert paid.iloc[-1] == pytest.approx(
+        waterfall.existing_savings + waterfall.contributions - waterfall.projects)
     assert paid.is_monotonic_increasing
 
 

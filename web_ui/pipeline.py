@@ -45,7 +45,7 @@ from investment_calculator.modules.placement_optimizer import (
     optimize_by_horizon,
     placement_constraints,
 )
-from investment_calculator.modules.placement_plan import plan_placements, profile_holdings
+from investment_calculator.modules.placement_plan import profile_holdings
 from investment_calculator.modules.placements import build_gross_placements
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
@@ -57,6 +57,15 @@ from investment_calculator.modules.tranche_allocation import (
     assemble_allocation,
     required_horizons,
 )
+from investment_calculator.modules.tranche_metrics import (
+    internal_rates_of_return,
+    tranche_waterfall,
+)
+from investment_calculator.modules.tranche_simulation import KNOWN_GAPS as TRANCHE_SIMULATION_GAPS
+from investment_calculator.modules.tranche_simulation import (
+    plan_horizons,
+    simulate_tranche_plan,
+)
 from investment_calculator.modules.wealth_simulation import Holding, contribution_flows
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
 
@@ -65,8 +74,6 @@ TRANCHE_PLAN_GAPS = [
     "Les plafonds de versement des enveloppes sont appliqués à chaque horizon "
     "séparément, sur le capital maximal de la courbe : une enveloppe peut "
     "dépasser son plafond une fois les tranches additionnées.",
-    "Le patrimoine projeté ci-dessus suit l'allocation à horizon unique ; la "
-    "projection scénario par scénario du plan par tranches n'est pas encore portée.",
 ]
 
 logger = logging.getLogger(__name__)
@@ -287,19 +294,20 @@ def budget_units(budget: Mapping[str, Any], horizon: int) -> list[float]:
     return [float(u) for u in units]
 
 
-def wealth_bands(wealth_paths: pd.DataFrame) -> pd.DataFrame:
+def wealth_bands(value_paths: np.ndarray) -> pd.DataFrame:
     """
     Patrimoine par niveau de probabilité, année par année (prototypes R :
     « Capital par niveau de probabilité »).
 
     La ligne 10 % se lit : une chance sur dix d'être en dessous. Les
-    trajectoires sont celles de la simulation, avant impôt de sortie.
+    trajectoires sont celles du plan par tranches, projets payés, avant impôt
+    de sortie.
 
     Args:
-        wealth_paths: une ligne par scénario, ``scenario_id`` puis une colonne
-            par année (``simulation_results['wealth_paths']``).
+        value_paths: une ligne par scénario, une colonne par année, de 0 à
+            l'horizon (``TranchePlanSimulation.value_paths``).
     """
-    values = wealth_paths.drop(columns='scenario_id').to_numpy(dtype=float)
+    values = np.asarray(value_paths, dtype=float)
     levels = (5, 10, 50, 90, 95)
     return pd.DataFrame(
         {f'p{q}': np.percentile(values, q, axis=0) for q in levels},
@@ -307,22 +315,20 @@ def wealth_bands(wealth_paths: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def paid_in(
-    investment_time_series: pd.DataFrame, holdings: Sequence[Holding], horizon: int
-) -> pd.Series:
+def paid_in(capital: Sequence[float], holdings: Sequence[Holding]) -> pd.Series:
     """
-    Épargne existante et versements cumulés, année par année, sans rendement :
-    ce que l'utilisateur a mis, à comparer aux niveaux de :func:`wealth_bands`.
+    Épargne existante et capital constitué, année par année, sans rendement :
+    ce que l'utilisateur a mis, projets déduits, à comparer aux niveaux de
+    :func:`wealth_bands`.
 
-    Même convention que les trajectoires du moteur (``simulate_wealth``) :
-    l'année ``t`` compte la valeur de départ de l'épargne existante et les
-    versements des années ``0`` à ``t``. La dernière valeur égale donc
-    ``existing_savings + contributions`` de la cascade du patrimoine.
+    ``capital`` est la courbe du plan par tranches : épargne disponible et
+    épargne cumulée, moins les projets. La dernière valeur égale donc
+    ``existing_savings + contributions - projects`` de la cascade du plan.
     """
-    flows = contribution_flows(investment_time_series, horizon)
+    values = np.asarray(capital, dtype=float)
     existing = float(sum(holding.value for holding in holdings))
-    return pd.Series(existing + np.cumsum(flows),
-                     index=pd.RangeIndex(horizon + 1, name='year'), name='paid_in')
+    return pd.Series(existing + values, index=pd.RangeIndex(values.size, name='year'),
+                     name='paid_in')
 
 
 def budget_indicators(table: pd.DataFrame) -> dict[str, Any]:
@@ -531,9 +537,8 @@ def budget_marginal_rate(budget: Mapping[str, Any], *, catalog: PlacementCatalog
 def plan_tranches(
     scenarios: pd.DataFrame,
     catalog: PlacementCatalog,
-    time_series: pd.DataFrame,
+    flows: Sequence[float] | np.ndarray,
     *,
-    horizon: int,
     projects: Sequence[Project],
     available_savings: float,
     risk_aversion: float,
@@ -542,39 +547,30 @@ def plan_tranches(
     min_bond: float | None = None,
     holdings: tuple[Holding, ...] = (),
     n_batches: int | None = None,
-    annual_savings: Sequence[float] | None = None,
     marginal_income_tax_rate: float | None = None,
 ) -> dict[str, Any]:
     """
-    Plan de placement par tranches : chaque euro est placé jusqu'à son projet.
+    Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
+    chaque euro est placé jusqu'à son projet, ou jusqu'à l'horizon.
 
-    Le capital de l'année 0 est ``available_savings`` plus le premier versement ;
-    s'y ajoutent ensuite les versements du profil, et s'en retranchent les
-    projets. L'épargne existante saisie à part reste dans ses placements : elle
-    ne compte ici que pour l'ancienneté des enveloppes et les plafonds.
-
-    Avec ``annual_savings`` (années 0 à ``horizon``, l'épargne libre du budget
-    du foyer), l'épargne de chaque année remplace les versements du profil.
+    Le capital de l'année 0 est ``available_savings`` plus l'épargne de
+    l'année 0 ; s'y ajoute ensuite l'épargne de chaque année (``flows``, années
+    0 à l'horizon : versements du profil ou épargne libre du budget), et s'en
+    retranchent les projets. Une épargne négative se retranche comme un
+    projet. L'épargne existante saisie à part reste dans ses placements
+    jusqu'à l'horizon.
 
     Raises:
-        ValueError: projets non financés (capital négatif), ou entrées refusées
-            par les modules appelés.
+        ValueError: projets non financés (capital négatif), épargne existante
+            sur un placement écarté, ou entrées refusées par les modules appelés.
     """
-    if annual_savings is None:
-        flows = contribution_flows(time_series, horizon)
-    else:
-        flows = np.asarray(annual_savings, dtype=float)
-        if flows.shape != (horizon + 1,):
-            raise ValueError(
-                f"{flows.size} montants d'épargne pour un horizon de {horizon} ans : il en "
-                f"faut un par année, de 0 à {horizon}."
-            )
+    values = np.asarray(flows, dtype=float)
+    horizon = values.size - 1
     curve = capital_curve(
-        projects, horizon, float(available_savings) + float(flows[0]), flows[1:].tolist()
+        projects, horizon, float(available_savings) + float(values[0]), values[1:].tolist()
     )
     tranches = split_into_tranches(curve)
-    horizons = required_horizons(tranches)
-    if not horizons:
+    if not required_horizons(tranches):
         raise ValueError(
             "Aucun capital à placer pour au moins un an : augmentez l'épargne ou "
             "décalez les projets."
@@ -589,10 +585,18 @@ def plan_tranches(
     gross, excluded = without_unpriced_placements(
         build_gross_placements(scenarios, catalog), catalog, marginal_income_tax_rate
     )
+    unknown = [h.placement_id for h in holdings if h.placement_id not in gross.columns]
+    if unknown:
+        raise ValueError(
+            f"Épargne existante sur des placements que le calcul ne peut pas projeter : "
+            f"{unknown}. Saisissez le budget du foyer (tranche marginale) ou retirez "
+            "cette épargne de la page Épargne."
+        )
     profile = TaxProfile(
         invested_amount=largest, couple=couple, wrapper_seniority=seniority,
         marginal_income_tax_rate=marginal_income_tax_rate,
     )
+    horizons = plan_horizons(tranches)
     net = build_net_returns(gross, catalog, profile, horizons)
     constraints = placement_constraints(
         catalog, list(gross.columns), total_contributions=largest, n_periods=horizon,
@@ -601,8 +605,17 @@ def plan_tranches(
     weights = optimize_by_horizon(
         net, constraints, horizons, risk_aversion=risk_aversion, n_batches=n_batches
     )
+    simulation = simulate_tranche_plan(gross, catalog, profile, tranches, weights, holdings)
+    without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
+    waterfall = tranche_waterfall(
+        gross, without_fees, catalog, profile, tranches, weights, holdings
+    )
+    rates = internal_rates_of_return(simulation, tranches, holdings)
+    defined = rates[~np.isnan(rates)]
     allocation = assemble_allocation(tranches, weights)
-    return {
+    results: dict[str, Any] = {
+        'horizon': horizon,
+        'placement_catalog': catalog.id,
         'capital': curve.tolist(),
         'tranches': [
             {'amount': t.amount, 'start_year': t.start_year,
@@ -612,9 +625,24 @@ def plan_tranches(
         'weights_by_horizon': weights,
         'amounts': allocation.amounts,
         'unplaced': allocation.unplaced,
-        'known_gaps': TRANCHE_PLAN_GAPS,
+        'statistics': simulation.statistics(),
+        'value_paths': simulation.value_paths,
+        'internal_rate_of_return': {
+            'median': float(np.median(defined)) if defined.size else None,
+            'undefined_scenarios': int(rates.size - defined.size),
+        },
+        'waterfall': waterfall,
+        'constraints_explanation': constraints.explanation,
+        'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS],
         'excluded_placements': excluded,
     }
+    if holdings:
+        results['existing_holdings'] = [
+            {'placement': h.placement_id, 'value': h.value,
+             'contributions': h.contributions, 'years_held': h.years_held}
+            for h in holdings
+        ]
+    return results
 
 
 def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
@@ -665,79 +693,51 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _contribution_series(
-    time_series: pd.DataFrame, savings: Sequence[float] | None, horizon: int
-) -> tuple[pd.DataFrame, str, str | None]:
-    """
-    Versements du calcul principal : avec un budget du foyer, son épargne libre
-    de chaque année (années 0 à ``horizon``) ; sinon ceux du profil.
-
-    Le calcul par placement ne modélise pas encore les retraits. Si l'épargne
-    libre est négative une année avant l'horizon (achat d'un bien, loyer
-    supérieur à l'épargne…), elle ne peut pas servir : une épargne négative ne
-    doit pas devenir un versement nul. Les versements du profil servent alors,
-    et la raison est rendue pour être affichée.
-
-    Returns:
-        La série de versements, sa source (``'budget'`` ou ``'profile'``) et,
-        quand le budget n'a pas pu servir, la raison, sinon ``None``.
-    """
-    if savings is None:
-        return time_series, 'profile', None
-    flows = np.asarray(savings, dtype=float)
-    negative = np.flatnonzero(flows[:horizon] < 0).tolist()
-    if negative:
-        logger.warning("Épargne libre négative aux années %s : versements du profil.", negative)
-        return time_series, 'profile', (
-            f"l'épargne libre du budget est négative aux années {negative} (le foyer "
-            "puise alors dans son capital), et la projection ne modélise pas encore ces "
-            "retraits. Le résultat principal utilise donc l'épargne mensuelle du profil ; "
-            "le plan par tranches, lui, suit le budget année par année."
-        )
-    return (pd.DataFrame({'net_flow': flows}, index=pd.RangeIndex(len(flows), name='year')),
-            'budget', None)
-
-
 def run_projection(
     profile_config: dict[str, Any],
     *,
     num_scenarios: int,
     catalog_id: str,
     risk_aversion: float,
-    risk_free_placement: str | None,
     couple: bool = False,
     projects: Sequence[Project] = (),
     available_savings: float | None = None,
     budget: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
-    Projeter le profil sur les placements du catalogue choisi.
+    Projeter le profil sur les placements du catalogue choisi, par le plan par
+    tranches (ADR 0003), seule méthode de projection de l'application.
 
     L'horizon est celui du profil (``investment_preferences.time_horizon``) ;
     les scénarios sont générés sur cette durée, graine 42. ``couple`` vaut pour
     l'imposition à la sortie (abattement de l'assurance-vie).
 
     Avec des ``projects``, ``available_savings`` est requis : c'est l'épargne
-    déjà disponible pour les financer, saisie par l'utilisateur.
+    déjà disponible pour les financer, saisie par l'utilisateur. Sans projet,
+    elle vaut 0 si elle n'est pas saisie.
 
     Avec un ``budget`` (voir :func:`build_budget`), le budget du foyer est
-    calculé, et son épargne libre remplace les versements du profil, dans le
-    calcul principal comme dans le plan par tranches. ``contributions_source``
-    dit lesquels ont servi : ``'profile'`` ou ``'budget'`` ; si le budget n'a pas
-    pu servir (épargne libre négative avant l'horizon, voir
-    :func:`_contribution_series`), ``contributions_reason`` dit pourquoi.
+    calculé, et son épargne libre de chaque année remplace les versements du
+    profil ; une année d'épargne négative est retirée du capital, comme un
+    projet. ``contributions_source`` dit lesquels ont servi : ``'profile'`` ou
+    ``'budget'``.
 
     Returns:
-        ``scenarios``, ``profile``, ``catalog`` (identifiant), ``optimization``
-        (sortie de :func:`plan_placements`) et ``wealth_bands`` (voir
-        :func:`wealth_bands`) ; avec des projets, ``tranche_plan``
-        (sortie de :func:`plan_tranches`).
+        ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
+        de :func:`plan_tranches`), ``wealth_bands`` (voir :func:`wealth_bands`),
+        ``paid_in`` (voir :func:`paid_in`), ``capital_timeline`` et, avec un
+        budget, ``budget``.
     """
     horizon = int(profile_config['user_profile']['investment_preferences']['time_horizon'])
     if horizon < 1:
         raise ValueError(
             f"Horizon de {horizon} an(s) : l'âge de départ à la retraite doit être "
             "postérieur à l'âge actuel."
+        )
+    if projects and available_savings is None:
+        raise ValueError(
+            "Projets saisis sans épargne disponible : indiquez l'épargne déjà "
+            "disponible pour les financer (0 si aucune)."
         )
     scenario_results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
         'num_scenarios': num_scenarios,
@@ -748,47 +748,20 @@ def run_projection(
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
     marginal = None if budget is None else budget_marginal_rate(budget, catalog=catalog)
-    budget_results: dict[str, Any] | None = None
-    savings: list[float] | None = None
+    flows = contribution_flows(profile_results['investment_time_series'], horizon)
+    results: dict[str, Any] = {
+        'scenarios': scenario_results,
+        'profile': profile_results,
+        'catalog': catalog.id,
+        'contributions_source': 'profile',
+    }
     if budget is not None:
-        flows = contribution_flows(profile_results['investment_time_series'], horizon)
         table = build_budget(budget, catalog=catalog, horizon=horizon,
                              annual_savings_now=float(flows[0]))
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
                 + (RENTAL_GAPS if budget.get('properties') else []))
-        budget_results = {'table': table, 'known_gaps': gaps,
-                          'indicators': budget_indicators(table)}
-        savings = table['free_savings'].tolist()
-    contributions, source, source_reason = _contribution_series(
-        profile_results['investment_time_series'], savings, horizon
-    )
-    optimization = plan_placements(
-        scenario_results['scenarios'],
-        catalog,
-        contributions,
-        horizon=horizon,
-        objective='mean_variance',
-        risk_aversion=risk_aversion,
-        risk_free_placement=risk_free_placement,
-        max_equity=profile_results['validated_profile']['constraints']['max_equity_allocation'],
-        min_bond=profile_results['validated_profile']['constraints']['min_bond_allocation'],
-        holdings=profile_holdings(profile_results['validated_profile']),
-        couple=couple,
-        marginal_income_tax_rate=marginal,
-        reference_wrapper='cto',
-    )
-    results = {
-        'wealth_bands': wealth_bands(optimization['simulation_results']['wealth_paths']),
-        'paid_in': paid_in(contributions,
-                           profile_holdings(profile_results['validated_profile']), horizon),
-        'scenarios': scenario_results,
-        'profile': profile_results,
-        'catalog': catalog.id,
-        'optimization': optimization,
-        'contributions_source': source,
-        'contributions_reason': source_reason,
-    }
-    if budget is not None and budget_results is not None:
+        budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
+                                          'indicators': budget_indicators(table)}
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
                 budget, scenario_results['scenarios'], horizon
@@ -799,28 +772,32 @@ def run_projection(
                 home, scenario_results['scenarios'], horizon
             )
         results['budget'] = budget_results
-    if projects:
-        if available_savings is None:
-            raise ValueError(
-                "Projets saisis sans épargne disponible : indiquez l'épargne déjà "
-                "disponible pour les financer (0 si aucune)."
-            )
-        constraints = profile_results['validated_profile']['constraints']
-        results['tranche_plan'] = plan_tranches(
-            scenario_results['scenarios'], catalog,
-            profile_results['investment_time_series'], horizon=horizon,
-            projects=projects, available_savings=available_savings,
-            risk_aversion=risk_aversion, couple=couple,
-            max_equity=constraints['max_equity_allocation'],
-            min_bond=constraints['min_bond_allocation'],
-            holdings=profile_holdings(profile_results['validated_profile']),
-            annual_savings=savings, marginal_income_tax_rate=marginal,
+        results['contributions_source'] = 'budget'
+        flows = table['free_savings'].to_numpy(dtype=float)
+    timeline = capital_timeline(
+        flows.tolist(), projects=projects, available_savings=available_savings,
+    )
+    capital = timeline['capital']
+    if (capital < 0).any():
+        missing = f"{-float(capital.min()):,.0f}".replace(',', '\u202f')
+        raise ValueError(
+            f"Le capital constitué devient négatif aux années "
+            f"{capital.index[capital < 0].tolist()} (jusqu'à {missing} € manquants) : "
+            "les projets, apports ou années d'épargne négative du budget ne sont pas "
+            "financés. Indiquez l'épargne déjà disponible pour les financer (page "
+            "Projets), ou réduisez ces dépenses."
         )
-    flows_now: list[float] = (
-        contribution_flows(profile_results['investment_time_series'], horizon).tolist()
-        if savings is None else savings
+    holdings = profile_holdings(profile_results['validated_profile'])
+    constraints = profile_results['validated_profile']['constraints']
+    plan = plan_tranches(
+        scenario_results['scenarios'], catalog, flows, projects=projects,
+        available_savings=available_savings or 0.0, risk_aversion=risk_aversion,
+        couple=couple, max_equity=constraints['max_equity_allocation'],
+        min_bond=constraints['min_bond_allocation'], holdings=holdings,
+        marginal_income_tax_rate=marginal,
     )
-    results['capital_timeline'] = capital_timeline(
-        flows_now, projects=projects, available_savings=available_savings,
-    )
+    results['plan'] = plan
+    results['wealth_bands'] = wealth_bands(plan['value_paths'])
+    results['paid_in'] = paid_in(plan['capital'], holdings)
+    results['capital_timeline'] = timeline
     return results
