@@ -1,0 +1,156 @@
+"""
+Indicateurs d'un plan par tranches : cascade du patrimoine et rendement interne.
+
+Ils remplacent, pour la projection par tranches (ADR 0003), la cascade de
+:func:`wealth_simulation.wealth_waterfall` et le rendement annualisé d'une
+allocation unique, qui supposent une seule répartition et aucun retrait.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import brentq
+
+from investment_calculator.modules.capital_tranches import Tranche
+from investment_calculator.modules.net_returns import TaxProfile
+from investment_calculator.modules.tranche_simulation import (
+    TranchePlanSimulation,
+    simulate_tranche_plan,
+)
+from investment_calculator.modules.wealth_simulation import Holding
+from investment_calculator.placement_catalog import PlacementCatalog
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["TrancheWaterfall", "internal_rates_of_return", "tranche_waterfall"]
+
+
+@dataclass(frozen=True)
+class TrancheWaterfall:
+    """
+    Du capital de départ au patrimoine net d'un plan par tranches, en moyenne
+    sur les scénarios, en euros.
+
+    Les étapes s'additionnent exactement :
+    ``existing_savings + contributions - projects + market_gains - fees
+    - income_tax - exit_tax == net_wealth``. Chaque coût est l'écart entre deux
+    projections des mêmes scénarios, l'une avec ce coût et l'autre sans ; il
+    compte donc aussi ce que l'argent prélevé aurait rapporté jusqu'à l'horizon.
+    L'impôt de sortie comprend celui des retraits avant l'horizon.
+    """
+
+    existing_savings: float
+    contributions: float  # euros versés dans le plan
+    projects: float  # euros retirés pour les projets et les dépenses du foyer
+    market_gains: float
+    fees: float
+    income_tax: float
+    exit_tax: float
+    net_wealth: float
+
+    def as_steps(self) -> list[tuple[str, float]]:
+        """Étapes de la cascade, sorties en négatif, pour un graphique."""
+        return [
+            ("Épargne existante", self.existing_savings),
+            ("Versements", self.contributions),
+            ("Projets payés", -self.projects),
+            ("Gains des marchés", self.market_gains),
+            ("Frais", -self.fees),
+            ("Impôt annuel", -self.income_tax),
+            ("Impôt de sortie", -self.exit_tax),
+        ]
+
+
+def tranche_waterfall(
+    gross: pd.DataFrame,
+    gross_without_fees: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    tranches: Sequence[Tranche],
+    weights_by_horizon: pd.DataFrame,
+    holdings: tuple[Holding, ...] = (),
+) -> TrancheWaterfall:
+    """
+    Décomposer le patrimoine net d'un plan par tranches.
+
+    Quatre projections des mêmes scénarios, du plus brut au plus net : sans
+    frais ni impôt (``gross_without_fees``), avec les frais, avec l'impôt
+    annuel, puis la projection réelle avec l'impôt de sortie.
+
+    Args:
+        gross: GSE+ (:func:`~investment_calculator.modules.placements.build_gross_placements`).
+        gross_without_fees: le même GSE+, construit avec ``with_fees=False``.
+        catalog, profile, tranches, weights_by_horizon, holdings: comme
+            :func:`tranche_simulation.simulate_tranche_plan`.
+    """
+    args = (catalog, profile, tranches, weights_by_horizon, holdings)
+    raw = simulate_tranche_plan(
+        gross_without_fees, *args, entry_fees=False, annual_income_tax=False, exit_tax=False
+    )
+    with_fees = simulate_tranche_plan(gross, *args, annual_income_tax=False, exit_tax=False)
+    pre_exit = simulate_tranche_plan(gross, *args, exit_tax=False)
+    actual = simulate_tranche_plan(gross, *args)
+    existing = float(sum(h.value for h in holdings))
+    projects = float(sum(w.amount for w in actual.withdrawals))
+    raw_net = float(raw.net_terminal.mean())
+    fee_net = float(with_fees.net_terminal.mean())
+    pre_exit_net = float(pre_exit.net_terminal.mean())
+    net = float(actual.net_terminal.mean())
+    return TrancheWaterfall(
+        existing_savings=existing,
+        contributions=actual.contributions,
+        projects=projects,
+        market_gains=raw_net - existing - actual.contributions + projects,
+        fees=raw_net - fee_net,
+        income_tax=fee_net - pre_exit_net,
+        exit_tax=pre_exit_net - net,
+        net_wealth=net,
+    )
+
+
+def internal_rates_of_return(
+    simulation: TranchePlanSimulation,
+    tranches: Sequence[Tranche],
+    holdings: tuple[Holding, ...] = (),
+) -> np.ndarray:
+    """
+    Taux de rendement interne du plan, par scénario.
+
+    Flux du foyer : chaque tranche et l'épargne existante sont versées (sorties),
+    chaque retrait rend son montant (le projet payé), et le patrimoine net est
+    récupéré à l'horizon. Le surplus d'un retrait, réinvesti, n'est pas un flux.
+
+    Returns:
+        Un taux annuel par scénario, ``nan`` quand l'équation n'a pas de racine
+        entre −99 % et +100 % par an (patrimoine nul, par exemple).
+    """
+    horizon = tranches[0].horizon
+    flows = np.zeros(horizon + 1)
+    for tranche in tranches:
+        flows[tranche.start_year] -= tranche.amount
+    flows[0] -= sum(h.value for h in holdings)
+    for withdrawal in simulation.withdrawals:
+        flows[withdrawal.year] += withdrawal.amount
+    years = np.arange(horizon + 1)
+    rates = np.full(len(simulation.net_terminal), np.nan)
+    for k, terminal in enumerate(simulation.net_terminal):
+        cash = flows.copy()
+        cash[horizon] += terminal
+
+        def npv(rate: float, cash: np.ndarray = cash) -> float:
+            return float((cash / (1.0 + rate) ** years).sum())
+
+        low, high = -0.99, 1.0
+        if npv(low) * npv(high) > 0:
+            continue
+        rates[k] = brentq(npv, low, high, xtol=1e-10)
+    missing = int(np.isnan(rates).sum())
+    if missing:
+        logger.warning("Rendement interne non défini pour %d scénario(s).", missing)
+    return rates
+

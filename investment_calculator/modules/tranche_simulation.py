@@ -153,6 +153,7 @@ def simulate_tranche_plan(
     *,
     entry_fees: bool = True,
     annual_income_tax: bool = True,
+    exit_tax: bool = True,
 ) -> TranchePlanSimulation:
     """
     Projeter un plan par tranches jusqu'à son horizon.
@@ -165,8 +166,10 @@ def simulate_tranche_plan(
         weights_by_horizon: poids par placement (lignes) et par durée (colonnes),
             pour toutes les durées de :func:`plan_horizons`.
         holdings: épargne existante, laissée dans ses placements jusqu'à l'horizon.
-        entry_fees, annual_income_tax: comme :func:`wealth_simulation.simulate_wealth`,
-            pour décomposer le patrimoine seulement.
+        entry_fees, annual_income_tax, exit_tax: ``False`` retire les frais
+            d'entrée, l'impôt annuel ou l'impôt de sortie (aux retraits comme à
+            l'horizon). Sert uniquement à décomposer le patrimoine
+            (:func:`tranche_metrics.tranche_waterfall`), jamais à une projection.
 
     Raises:
         ValueError: aucune tranche, horizons différents, durée sans répartition,
@@ -191,10 +194,10 @@ def simulate_tranche_plan(
         projection = project_positions(
             gross, catalog, profile, _paid(group, weights_by_horizon, year), year, (), **options
         )
-        net, _, _, exit_tax = liquidate_books(projection, catalog, profile, year)
+        net, _, _, taxes = _liquidate(projection, catalog, profile, year, exit_tax)
         withdrawals.append(TrancheWithdrawal(
             year=year, amount=float(sum(t.amount for t in group)), net_value=net,
-            tax=sum(exit_tax.values(), np.zeros_like(net)),
+            tax=sum(taxes.values(), np.zeros_like(net)),
         ))
         paths = _add_paths(paths, projection.paths[:, :year], horizon)
 
@@ -215,7 +218,7 @@ def simulate_tranche_plan(
             annual_income_tax,
         )
         paths[:, withdrawal.year:] += reinvested
-    net_terminal, _, income_tax, exit_tax = liquidate_books(final, catalog, profile, horizon)
+    net_terminal, _, income_tax, exit_taxes = _liquidate(final, catalog, profile, horizon, exit_tax)
     unplaced = float(sum(t.amount for t in tranches if t.duration == 0))
     paths[:, horizon] += unplaced + cash_at_horizon
     net_terminal = net_terminal + unplaced + cash_at_horizon
@@ -226,8 +229,26 @@ def simulate_tranche_plan(
     return TranchePlanSimulation(
         scenario_ids=final.scenario_ids, value_paths=paths, net_terminal=net_terminal,
         contributions=float(sum(t.amount for t in tranches)), unplaced=unplaced,
-        withdrawals=withdrawals, income_tax=income_tax, exit_tax=exit_tax,
+        withdrawals=withdrawals, income_tax=income_tax, exit_tax=exit_taxes,
     )
+
+
+def _liquidate(
+    projection: PositionProjection, catalog: PlacementCatalog, profile: TaxProfile,
+    year: int, exit_tax: bool,
+) -> tuple[np.ndarray, dict[str, np.ndarray], dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """Liquidation de :func:`liquidate_books`, ou valeur avant impôt sans ``exit_tax``."""
+    if exit_tax:
+        return liquidate_books(projection, catalog, profile, year)
+    n_scenarios = len(projection.scenario_ids)
+    books = projection.books
+    value = sum((b.value for b in books.values()), np.zeros(n_scenarios))
+    zero = {w: np.zeros(n_scenarios) for w in books}
+    paid = {
+        w: np.broadcast_to(np.asarray(b.paid, dtype=float), (n_scenarios,))
+        for w, b in books.items()
+    }
+    return value, paid, {w: b.taxed for w, b in books.items()}, zero
 
 
 def _check_plan(tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame) -> int:
