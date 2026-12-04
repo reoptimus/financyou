@@ -54,6 +54,37 @@ def test_same_budget_as_r_for_a_couple_without_children(follow: bool) -> None:
     assert ours["free_savings"].iloc[0] == pytest.approx(9_000.0)
 
 
+@pytest.mark.parametrize("follow", [False, True])
+def test_l_epargne_decoule_des_depenses_saisies(follow: bool) -> None:
+    # Saisir les dépenses ou l'épargne qui leur correspond donne le même budget :
+    # l'épargne n'est que la conséquence des revenus et des dépenses.
+    loan = Loan("résidence", 11_000.0, 0.02, 14)
+    kwargs = dict(horizon=HORIZON, rent=0.0, loans=[loan], expenses_follow_income=follow)
+    from_savings = household_budget(FR, _couple(), current_savings=9_000.0, **kwargs)
+    expenses_0 = float(from_savings["expenses"].iloc[0])
+    from_expenses = household_budget(FR, _couple(), current_expenses=expenses_0, **kwargs)
+    np.testing.assert_allclose(from_expenses.to_numpy(), from_savings.to_numpy())
+    # À la main : revenus moins impôt, annuité et dépenses de l'année 0.
+    row = from_expenses.iloc[0]
+    assert row["free_savings"] == pytest.approx(
+        row["salaries"] + row["pensions"] - row["income_tax"] - 11_000.0 - expenses_0
+    )
+
+
+def test_des_depenses_superieures_aux_revenus_donnent_une_epargne_negative() -> None:
+    table = household_budget(FR, _couple(), horizon=3, current_expenses=80_000.0, rent=0.0,
+                             expenses_follow_income=False)
+    assert (table["free_savings"] < 0).all()
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"current_savings": 1.0, "current_expenses": 1.0},
+                                    {"current_expenses": -1.0}])
+def test_depenses_ou_epargne_actuelles_une_et_une_seule(kwargs: dict) -> None:
+    with pytest.raises(ValueError, match="dépenses courantes|Dépenses courantes"):
+        household_budget(FR, _couple(), horizon=3, rent=0.0, expenses_follow_income=False,
+                         **kwargs)
+
+
 def test_retirement_by_hand() -> None:
     salary, pension = earner_income(Earner(40_000.0, 0.02, 2, 0.5), 3)
     np.testing.assert_allclose(salary, [40_000.0, 40_800.0, 0.0, 0.0])

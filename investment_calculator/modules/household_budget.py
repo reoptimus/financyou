@@ -214,7 +214,8 @@ def household_budget(
     earners: Sequence[Earner],
     *,
     horizon: int,
-    current_savings: float,
+    current_savings: float | None = None,
+    current_expenses: float | None = None,
     rent: float,
     loans: Sequence[Loan] = (),
     dependent_years: Sequence[int] = (),
@@ -233,8 +234,11 @@ def household_budget(
     Args:
         regime: régime fiscal (barème, parts).
         earners: un ou deux adultes.
-        current_savings: épargne de l'année 0, en euros par an : c'est elle qui
-            fixe les dépenses courantes.
+        current_expenses: dépenses courantes de l'année 0, en euros par an,
+            hors impôt, loyer et crédits. L'épargne en découle.
+        current_savings: à la place de ``current_expenses``, l'épargne de
+            l'année 0, en euros par an : les dépenses courantes s'en déduisent.
+            Il faut l'une ou l'autre, pas les deux.
         rent: loyer annuel versé, constant.
         loans: crédits en cours.
         dependent_years: pour chaque personne à charge, nombre d'années à charge.
@@ -264,13 +268,24 @@ def household_budget(
         ``rental_social_tax``, ``down_payments`` et ``free_savings``.
 
     Raises:
-        ValueError: nombre d'adultes autre que 1 ou 2, ou épargne actuelle
-            supérieure à ce qui reste des revenus (dépenses négatives).
+        ValueError: nombre d'adultes autre que 1 ou 2, ni ou à la fois dépenses
+            et épargne actuelles, dépenses négatives, ou épargne actuelle
+            supérieure à ce qui reste des revenus.
     """
     if len(earners) not in (1, 2):
         raise ValueError(f"{len(earners)} adulte(s) : un foyer fiscal en compte 1 ou 2.")
     if horizon < 1:
         raise ValueError(f"Horizon de {horizon} an(s) : il faut au moins un an.")
+    if (current_savings is None) == (current_expenses is None):
+        raise ValueError(
+            "Donnez soit les dépenses courantes actuelles (current_expenses), soit "
+            "l'épargne actuelle (current_savings), dont les dépenses se déduisent."
+        )
+    if current_expenses is not None and current_expenses < 0:
+        raise ValueError(
+            f"Dépenses courantes de {current_expenses:,.0f} € par an : saisissez un "
+            "montant positif ou nul."
+        )
     incomes = [earner_income(e, horizon) for e in earners]
     salaries = sum(s for s, _ in incomes)
     pensions = sum(p for _, p in incomes)
@@ -301,15 +316,18 @@ def household_budget(
     declared_tax_0 = income_tax_by_year(regime, [float(declared_taxable[0])], declared_shares)[0]
     # Les enfants déjà nés ouvrent leurs avantages dès l'année 0.
     declared_tax_0 = max(declared_tax_0 - reduction[0], 0.0) - credit[0]
-    expenses_0 = (declared_taxable[0] - declared_tax_0 - rent_paid[0] - payments[0]
-                  - current_savings)
-    if expenses_0 < 0:
-        raise ValueError(
-            f"Épargne de {current_savings:,.0f} € par an pour "
-            f"{declared_taxable[0] - declared_tax_0:,.0f} € de "
-            f"revenus après impôt, {rent_paid[0] + payments[0]:,.0f} € de loyer et "
-            "d'annuités : les dépenses seraient négatives. Vérifiez l'épargne et les revenus."
-        )
+    if current_expenses is not None:
+        expenses_0 = float(current_expenses)
+    else:
+        expenses_0 = (declared_taxable[0] - declared_tax_0 - rent_paid[0] - payments[0]
+                      - current_savings)
+        if expenses_0 < 0:
+            raise ValueError(
+                f"Épargne de {current_savings:,.0f} € par an pour "
+                f"{declared_taxable[0] - declared_tax_0:,.0f} € de "
+                f"revenus après impôt, {rent_paid[0] + payments[0]:,.0f} € de loyer et "
+                "d'annuités : les dépenses seraient négatives. Vérifiez l'épargne et les revenus."
+            )
     if expenses_follow_income:
         if declared_taxable[0] <= 0:
             raise ValueError(

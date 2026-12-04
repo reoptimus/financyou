@@ -105,6 +105,7 @@ def test_logement_saisi_dans_l_application() -> None:
         app.number_input(key=key).set_value(value)
     app.number_input(key='inc0').set_value(60_000.0)
     app.number_input(key='gro0').set_value(0.0)
+    app.number_input(key='expenses').set_value(20_000.0)
     next(b for b in app.button if 'Enregistrer le budget' in b.label).click().run()
     assert not app.exception and not app.error
     assert app.session_state['budget']['home'] == _budget(OWNER)['home']

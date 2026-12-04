@@ -232,8 +232,10 @@ def page_profile():
         with col1:
             monthly_amount = st.number_input(
                 "Épargne mensuelle (€)", 0.0, None, saved.get('monthly_amount'), 50.0,
-                help="Somme que vous épargnez en moyenne chaque mois, hors remboursement "
-                     "de crédits immobiliers.",
+                help="Estimation rapide : somme que vous épargnez en moyenne chaque mois, "
+                     "hors remboursement de crédits immobiliers. Si vous saisissez le budget "
+                     "du foyer, elle n'est plus utilisée : l'épargne découle alors de vos "
+                     "revenus et de vos dépenses.",
             )
         with col2:
             increase = saved.get('annual_increase')
@@ -484,7 +486,7 @@ def _as_percent(value):
 
 
 def page_budget():
-    """Budget du foyer, facultatif : son épargne libre remplace les versements du profil."""
+    """Budget du foyer : revenus et dépenses, dont l'épargne de chaque année découle."""
     page_header("Budget du foyer", eyebrow="Facultatif", page='Budget',
                 lead="Revenus, impôt, loyer et crédits, année par année.")
     form = st.session_state.form
@@ -492,9 +494,9 @@ def page_budget():
         st.warning("Enregistrez d'abord votre profil : l'épargne actuelle en vient.")
         return
     explain(
-        "Les dépenses courantes se déduisent de votre épargne actuelle (profil). "
-        "L'épargne libre de chaque année remplace alors l'épargne mensuelle du profil : "
-        "elle alimente la projection et le plan par tranches de vos projets."
+        "Saisissez vos revenus et vos dépenses : votre épargne de chaque année en "
+        "découle. Elle remplace l'épargne mensuelle du profil et alimente la projection "
+        "et le plan par tranches de vos projets."
     )
     loans = st.session_state.loans
     if loans:
@@ -584,6 +586,13 @@ def page_budget():
             "plus, 0,3 pour un enfant de moins de 14 ans. Un enfant coûte donc davantage "
             "en grandissant, et plus rien une fois sorti de votre charge."
         )
+        expenses = st.number_input(
+            "Dépenses courantes annuelles du foyer (€)", 0.0, None,
+            saved.get('current_expenses'), 1000.0, key="expenses",
+            help="Tout ce que le foyer dépense en un an, hors impôt sur le revenu, loyer "
+                 "et remboursements de crédits. Votre épargne en découle : revenus, moins "
+                 "impôt, loyer, crédits et dépenses.",
+        )
         follow = st.checkbox(
             "Les dépenses suivent les revenus (sinon constantes)",
             help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
@@ -593,6 +602,10 @@ def page_budget():
     if submitted:
         if any(e['taxable_income'] is None or e['annual_growth'] is None for e in earners):
             st.error("Renseignez le revenu et son évolution pour chaque adulte.")
+            return
+        if expenses is None:
+            st.error("Renseignez les dépenses courantes annuelles du foyer : votre épargne "
+                     "en découle.")
             return
         try:
             rent, home = build_home(home_answers)
@@ -619,7 +632,7 @@ def page_budget():
             'earners': earners, 'rent': rent, 'home': home, 'dependent_years': years,
             'children_ages': ages, 'children_end_age': end_age,
             'future_children': coming, 'childcare_cost': childcare,
-            'expenses_follow_income': follow,
+            'expenses_follow_income': follow, 'current_expenses': expenses,
         }
         st.session_state.results = None
         st.success("Budget enregistré.")
