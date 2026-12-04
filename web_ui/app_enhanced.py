@@ -232,8 +232,10 @@ def page_profile():
         with col1:
             monthly_amount = st.number_input(
                 "Épargne mensuelle (€)", 0.0, None, saved.get('monthly_amount'), 50.0,
-                help="Somme que vous épargnez en moyenne chaque mois, hors remboursement "
-                     "de crédits immobiliers.",
+                help="Estimation rapide : somme que vous épargnez en moyenne chaque mois, "
+                     "hors remboursement de crédits immobiliers. Si vous saisissez le budget "
+                     "du foyer, elle n'est plus utilisée : l'épargne découle alors de vos "
+                     "revenus et de vos dépenses.",
             )
         with col2:
             increase = saved.get('annual_increase')
