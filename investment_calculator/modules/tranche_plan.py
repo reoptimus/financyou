@@ -48,7 +48,7 @@ from investment_calculator.placement_catalog import PlacementCatalog
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["TRANCHE_PLAN_GAPS", "plan_tranches"]
+__all__ = ["TRANCHE_PLAN_GAPS", "plan_tranches", "report_inputs"]
 
 # Limites du plan par tranches, affichées avec lui.
 TRANCHE_PLAN_GAPS = [
@@ -151,6 +151,8 @@ def plan_tranches(
         'unplaced': allocation.unplaced,
         'statistics': simulation.statistics(),
         'value_paths': simulation.value_paths,
+        'scenario_ids': simulation.scenario_ids,
+        'net_terminal': simulation.net_terminal,
         'internal_rate_of_return': {
             'median': float(np.median(defined)) if defined.size else None,
             'undefined_scenarios': int(rates.size - defined.size),
@@ -167,3 +169,48 @@ def plan_tranches(
             for h in holdings
         ]
     return results
+
+
+def report_inputs(plan: dict[str, Any]) -> dict[str, Any]:
+    """
+    Résultats d'un plan par tranches sous la forme que lit
+    :class:`~investment_calculator.modules.reporting.ReportGenerator`
+    (``optimization_results``).
+
+    La répartition rendue est celle des euros placés l'année 0, toutes
+    tranches confondues : le plan a une répartition par durée, pas une seule.
+    Rendement attendu, volatilité et ratio de Sharpe d'une répartition unique
+    n'existent pas ici et ne sont pas rendus.
+
+    Args:
+        plan: sortie de :func:`plan_tranches`.
+    """
+    horizon = int(plan['horizon'])
+    years = [str(t) for t in range(horizon + 1)]
+    wealth_paths = pd.DataFrame(plan['value_paths'], columns=years)
+    wealth_paths.insert(0, 'scenario_id', plan['scenario_ids'])
+    first_year = plan['amounts'].iloc[0]
+    total = float(first_year.sum())
+    weights = (
+        {str(p): float(v) / total for p, v in first_year.items() if v > 1e-6 * total}
+        if total > 0 else {}
+    )
+    return {
+        'optimal_portfolio': {
+            'weights': weights,
+            'weights_label': "Répartition des euros placés l'année 0, toutes tranches confondues",
+            'horizon': horizon,
+            'placement_catalog': plan['placement_catalog'],
+        },
+        'simulation_results': {
+            'wealth_paths': wealth_paths,
+            'wealth_paths_label': "avant impôt de sortie, projets payés",
+            'terminal_wealth': pd.DataFrame(
+                {'scenario_id': plan['scenario_ids'], 'wealth': plan['net_terminal']}
+            ),
+            'statistics': plan['statistics'],
+        },
+        'wealth_waterfall': plan['waterfall'],
+        'constraints_explanation': plan['constraints_explanation'],
+        'known_gaps': plan['known_gaps'],
+    }

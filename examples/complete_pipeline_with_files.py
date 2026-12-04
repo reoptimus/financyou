@@ -40,7 +40,9 @@ from investment_calculator.modules import (
     user_profile,
     reporting
 )
-from investment_calculator.modules.placement_plan import plan_placements, profile_holdings
+from investment_calculator.modules.placement_plan import profile_holdings
+from investment_calculator.modules.tranche_plan import plan_tranches, report_inputs
+from investment_calculator.modules.wealth_simulation import contribution_flows
 from investment_calculator.modules.placements import build_gross_placements
 from investment_calculator.placement_catalog import load_placement_catalog
 
@@ -225,49 +227,57 @@ def main():
               f"(length of the scenarios)")
 
     params = optimization_config['optimization_params']
-    print(f"\nOptimizing with objective: {optimization_config['optimization_objective']} "
-          f"at horizon {horizon} years")
+    # Le plan par tranches (ADR 0003) optimise chaque durée en moyenne-variance.
+    if optimization_config['optimization_objective'] != 'mean_variance':
+        raise ValueError(
+            f"Objectif {optimization_config['optimization_objective']!r} : le plan par "
+            "tranches optimise chaque durée en 'mean_variance' (aversion au risque λ). "
+            "Choisissez 'mean_variance' dans optimization_config.json."
+        )
+    print(f"\nPlan par tranches, mean_variance (λ = {params['risk_aversion']}), "
+          f"horizon {horizon} years")
 
-    optimization_results = plan_placements(
+    plan = plan_tranches(
         scenarios_df,
         catalog,
-        profile_results['investment_time_series'],
-        horizon=horizon,
-        objective=optimization_config['optimization_objective'],
-        risk_aversion=params.get('risk_aversion'),
-        target_return=params.get('target_return'),
-        risk_free_placement=optimization_config.get('risk_free_placement'),
-        goal_amount=optimization_config['goal_amount'],
+        contribution_flows(profile_results['investment_time_series'], horizon),
+        projects=[],
+        available_savings=0.0,
+        risk_aversion=params['risk_aversion'],
         max_equity=validated['constraints']['max_equity_allocation'],
         min_bond=validated['constraints']['min_bond_allocation'],
         holdings=profile_holdings(validated),
-        reference_wrapper='cto',
     )
-
-    optimal = optimization_results['optimal_portfolio']
-    sim_stats = optimization_results['simulation_results']['statistics']
-    goal_analysis = optimization_results['goal_analysis']
+    optimization_results = report_inputs(plan)
+    sim_stats = plan['statistics']
+    goal_amount = float(optimization_config['goal_amount'])
+    goal_analysis = {
+        'goal_amount': goal_amount,
+        'probability_of_achieving': float((plan['net_terminal'] >= goal_amount).mean()),
+    }
+    optimization_results['goal_analysis'] = goal_analysis
+    optimal = {
+        **optimization_results['optimal_portfolio'],
+        'weights_by_horizon': {
+            str(h): {str(p): float(w) for p, w in col.items()}
+            for h, col in plan['weights_by_horizon'].items()
+        },
+        'statistics': {k: v for k, v in sim_stats.items() if k != 'withdrawals'},
+        'internal_rate_of_return': plan['internal_rate_of_return'],
+        'goal_analysis': goal_analysis,
+    }
 
     print(f"✓ Optimization complete")
 
-    print(f"\nOptimal Portfolio:")
+    print(f"\nAllocation of year-0 savings (all tranches):")
     for placement_id, weight in optimal['weights'].items():
         print(f"  {placement_id}: {weight:.1%}")
-    if optimization_results['constraints_explanation']:
-        print(f"\nConstraints: {optimization_results['constraints_explanation']}")
+    if plan['constraints_explanation']:
+        print(f"\nConstraints: {plan['constraints_explanation']}")
 
-    sharpe = optimal['sharpe_ratio']
-    print(f"\nExpected Performance (net of fees and taxes, annualized over {horizon} years):")
-    print(f"  Expected return: {optimal['expected_return']:.2%}")
-    print(f"  Expected volatility: {optimal['expected_volatility']:.2%}")
-    print(f"  Sharpe ratio: {sharpe:.2f}" if sharpe is not None else "  Sharpe ratio: not computed")
-    print(f"  Max drawdown: {optimal['max_drawdown']:.1%}")
-    envelope = optimal['envelope_value']
-    if envelope['value'] is not None:
-        print(f"  Envelope value V_H (certainty equivalent vs {envelope['reference_wrapper']} "
-              f"only): {envelope['value'] * 1e4:.0f} bp/year")
-    else:
-        print(f"  Envelope value V_H: not computed ({envelope['reason']})")
+    irr = plan['internal_rate_of_return']['median']
+    print(f"\nMedian internal rate of return (net of fees and taxes): "
+          + (f"{irr:.2%}" if irr is not None else "not defined"))
 
     print(f"\nMonte Carlo Simulation ({scenario_config['num_scenarios']} scenarios, "
           f"after exit tax):")
@@ -301,7 +311,6 @@ def main():
             'format': 'html',
             'charts': [
                 'wealth_trajectories',
-                'efficient_frontier',
                 'allocation_pie',
                 'monte_carlo_histogram'
             ]

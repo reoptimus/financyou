@@ -118,7 +118,6 @@ jobs:
           outputs/optimal_portfolio.json
           outputs/investment_report.html
           outputs/allocation_pie_chart.png
-          outputs/efficient_frontier.png
           outputs/monte_carlo_histogram.png
           outputs/wealth_trajectories.png
           "

@@ -20,7 +20,8 @@ from investment_calculator.modules import (
     user_profile,
     reporting
 )
-from investment_calculator.modules.placement_plan import plan_placements
+from investment_calculator.modules.tranche_plan import plan_tranches, report_inputs
+from investment_calculator.modules.wealth_simulation import contribution_flows
 from investment_calculator.modules.placements import build_gross_placements
 from investment_calculator.placement_catalog import load_placement_catalog
 
@@ -191,28 +192,32 @@ def main():
     print(f"\nObjective: mean_variance (risk aversion 5.0), horizon {horizon} years")
     print(f"Goal amount: {goal_amount:,}")
 
-    optimization_results = plan_placements(
+    # Plan par tranches (ADR 0003) : chaque versement reçoit la répartition
+    # de sa durée jusqu'à l'horizon.
+    plan = plan_tranches(
         scenarios_df,
         catalog,
-        profile_results['investment_time_series'],
-        horizon=horizon,
-        objective='mean_variance',
+        contribution_flows(profile_results['investment_time_series'], horizon),
+        projects=[],
+        available_savings=0.0,
         risk_aversion=5.0,
-        risk_free_placement='livret_a',
-        goal_amount=goal_amount,
     )
+    optimization_results = report_inputs(plan)
+    terminal = plan['net_terminal']
+    optimization_results['goal_analysis'] = {
+        'goal_amount': float(goal_amount),
+        'probability_of_achieving': float((terminal >= goal_amount).mean()),
+        'expected_surplus': float((terminal - goal_amount).mean()),
+    }
 
     print(f"\n✓ Optimization complete")
-    print(f"\nOptimal allocation between placements:")
+    print(f"\nAllocation of year-0 savings (all tranches):")
     for placement_id, weight in optimization_results['optimal_portfolio']['weights'].items():
         print(f"  {placement_id}: {weight:.1%}")
 
-    portfolio_stats = optimization_results['optimal_portfolio']
-    print(f"\nExpected Performance (net of fees and taxes, annualized over {horizon} years):")
-    print(f"  Expected return: {portfolio_stats['expected_return']:.2%}")
-    print(f"  Expected volatility: {portfolio_stats['expected_volatility']:.2%}")
-    print(f"  Sharpe ratio: {portfolio_stats['sharpe_ratio']:.2f}")
-    print(f"  Max drawdown: {portfolio_stats['max_drawdown']:.1%}")
+    irr = plan['internal_rate_of_return']['median']
+    print(f"\nMedian internal rate of return (net of fees and taxes): "
+          + (f"{irr:.2%}" if irr is not None else "not defined"))
 
     # Simulation results
     sim_stats = optimization_results['simulation_results']['statistics']
@@ -257,7 +262,6 @@ def main():
             'format': 'html',
             'charts': [
                 'wealth_trajectories',
-                'efficient_frontier',
                 'allocation_pie',
                 'monte_carlo_histogram'
             ],
