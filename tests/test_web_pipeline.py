@@ -432,15 +432,14 @@ def test_budget_saisi_dans_l_application() -> None:
     app.session_state['page'] = 'Budget'
     app.run()
     assert not app.exception
-    app.text_input[0].set_value('résidence')
-    loan_fields = app.number_input[:3]
-    for field, value in zip(loan_fields, (9_000.0, 1.5, 10), strict=True):
-        field.set_value(value)
+    app.text_input(key='loan_name').set_value('résidence')
+    for key, value in (('loan_payment', 9_000.0), ('loan_rate', 1.5), ('loan_years', 10)):
+        app.number_input(key=key).set_value(value)
     _click(app, 'Ajouter le crédit')
     assert app.session_state['loans'] == BUDGET['loans']
     app.radio(key='home_status').set_value('tenant').run()
     app.number_input(key='home_rent').set_value(0.0)
-    # Un champ par enfant : leur nombre se choisit d'abord, hors du formulaire.
+    # Un champ par enfant : leur nombre se choisit d'abord.
     app.number_input(key='n_children').set_value(1)
     app.number_input(key='n_coming').set_value(1).run()
     values = {'inc0': 40_000.0, 'gro0': 1.0, 'ret0': 12, 'rep0': 60.0,
