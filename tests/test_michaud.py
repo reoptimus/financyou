@@ -15,7 +15,6 @@ import pytest
 
 from investment_calculator.modules.net_returns import NetReturns
 from investment_calculator.modules.placement_optimizer import (
-    optimize_by_horizon,
     optimize_horizon,
     optimize_horizon_resampled,
     placement_constraints,
@@ -52,12 +51,43 @@ R_RETURNS = np.asarray(R_CASE["returns"], dtype=float)
 
 @pytest.mark.parametrize("case", R_CASE["cases"][:2], ids=["aversion 8", "aversion 1"])
 def test_same_weights_as_r_without_profile_constraints(case: dict[str, Any]) -> None:
+    """
+    Seul écart voulu avec le R (ADR 0004) : la pénalité porte sur la variance
+    du rendement cumulé, λ·H fois la variance annualisée. Le R pénalisait la
+    variance annualisée avec λ : on le retrouve avec λ/H à chaque durée H.
+    """
     net = _net_from_annual(R_RETURNS)
     expected = np.asarray(case["output"], dtype=float)
-    ours = optimize_by_horizon(
-        net, _free(net), risk_aversion=case["aversion"], n_batches=case["nbboots"]
-    )
-    np.testing.assert_allclose(ours.to_numpy(), expected, atol=2e-4)
+    ours = np.column_stack([
+        optimize_horizon_resampled(
+            net, h, _free(net), n_batches=case["nbboots"], risk_aversion=case["aversion"] / h
+        ).weights.to_numpy()
+        for h in net.horizons
+    ])
+    np.testing.assert_allclose(ours, expected, atol=2e-4)
+
+
+def test_meme_aversion_meme_position_quelle_que_soit_la_duree() -> None:
+    """
+    Avant l'ADR 0004, λ pénalisait la variance annualisée, qui baisse avec la
+    durée : à λ fixe, la part risquée montait avec H. Des rendements i.i.d.
+    donnent maintenant à peu près la même répartition à toutes les durées.
+    """
+    rng = np.random.default_rng(0)
+    yearly = np.stack([rng.normal(0.06, 0.15, (4000, 20)), rng.normal(0.02, 0.01, (4000, 20)),
+                       np.full((4000, 20), 0.015)], axis=2)
+    multiples = np.cumprod(1.0 + yearly, axis=1)
+    net = NetReturns(multiples=multiples, scenario_ids=[f"s{i}" for i in range(4000)],
+                     horizons=list(range(1, 21)), placement_ids=PLACEMENTS)
+    def equity(h: int, aversion: float) -> float:
+        return float(optimize_horizon(net, h, _free(net), risk_aversion=aversion)
+                     .weights["cto_actions"])
+
+    ours = [equity(h, 3.0) for h in (1, 5, 10, 20)]
+    before = [equity(h, 3.0 / h) for h in (1, 5, 10, 20)]  # pénalité de l'ancien calcul
+    assert 0.1 < ours[0] < 0.9
+    assert max(ours) - min(ours) < 0.2  # reste l'effet de l'annualisation géométrique
+    assert before[-1] > 0.95  # avant : tout en actions à 20 ans
 
 
 def test_r_translation_agrees_on_the_same_case() -> None:
