@@ -14,7 +14,6 @@ from streamlit.testing.v1 import AppTest
 from web_ui.app_enhanced import (
     EURO_FORMAT,
     catalog_label,
-    fr_table_style,
     free_savings_chart,
 )
 
@@ -60,12 +59,3 @@ def test_l_exemple_ne_montre_aucun_identifiant_technique() -> None:
     assert "livret_a" not in texts
 
 
-def test_les_tableaux_de_saisie_sont_au_format_francais() -> None:
-    table = pd.DataFrame({"Crédit": ["Auto"], "Annuité (€)": [12_500.0], "Taux": [0.035],
-                          "Revente (€)": [None], "Années": [6.0]})
-    html = fr_table_style(table, euros=["Annuité (€)", "Revente (€)"],
-                          percents=["Taux"]).to_html()
-    assert "12\u202f500" in html
-    assert "3,5\u202f%" in html
-    assert "nan" not in html and "None" not in html
-    assert ">6<" in html and "6.0" not in html

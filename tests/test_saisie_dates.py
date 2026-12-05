@@ -56,6 +56,6 @@ def test_les_annees_des_projets_se_lisent_en_annee_et_en_age() -> None:
     app.session_state['page'] = 'Projects'
     app.run()
     assert not app.exception
-    table = app.dataframe[0].value
-    assert list(table['Début']) == [f"{YEAR + 3}, à 43 ans"]
+    texts = " ".join(c.value for c in app.caption)
+    assert f"Début {YEAR + 3}, à 43 ans" in texts
     assert any(f"0 = {YEAR}, à 40 ans" in c.value for c in app.caption)

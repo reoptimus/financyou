@@ -94,14 +94,6 @@ RISK_AVERSION_STEPS = [step / 2 for step in range(1, 41)]
 # Saisie d'exemple : une personne fictive, pour voir un résultat sans rien saisir.
 EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
 
-RENTAL_LABELS = {
-    'name': 'Bien', 'price': 'Coût total (€)', 'down_payment': 'Apport (€)',
-    'loan_rate': 'Taux', 'loan_years': 'Durée', 'gross_yield': 'Rendement brut',
-    'collected_share': 'Part encaissée', 'annual_charges': 'Charges (€)',
-    'rent_growth': 'Évolution du loyer', 'purchase_year': 'Achat',
-    'market_value': 'Valeur hors frais (€)', 'landlord_status': 'Bailleur privé',
-    'housing_type': 'Logement',
-}
 LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
                      'social': "Loyer social", 'very_social': "Loyer très social"}
 HOUSING_TYPES = {'new': "Neuf", 'renovated_old': "Ancien rénové (travaux ≥ 30 %)"}
@@ -113,7 +105,7 @@ def init_session_state():
         'form': None, 'holdings': [], 'projects': [], 'available_savings': None,
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
-        'example': False,
+        'example': False, 'editing': None,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -272,6 +264,7 @@ def replace_inputs(inputs, example=False):
         del st.session_state[key]
     st.session_state.update(inputs)
     st.session_state.results = None
+    st.session_state.editing = None
     st.session_state.example = example
 
 
@@ -412,41 +405,44 @@ def page_holdings():
 
     holdings = st.session_state.holdings
     if holdings:
-        table = pd.DataFrame(holdings).rename(columns={
-            'placement': 'Placement', 'value': 'Valeur (€)',
-            'contributions': 'Versements (€)', 'years_held': 'Ancienneté (ans)',
-        })
-        table['Placement'] = table['Placement'].map(lambda p: labels.get(p, p))
-        show_table(table, euros=['Valeur (€)', 'Versements (€)'])
-        to_remove = st.selectbox(
-            "Retirer un avoir", range(len(holdings)),
-            format_func=lambda k: f"{labels.get(holdings[k]['placement'])} "
-                                  f"({fr_euros(holdings[k]['value'])})",
+        render_cards(
+            'holdings', holdings, lambda h: labels.get(h['placement'], h['placement']),
+            lambda h: _join([f"Valeur {fr_euros(h['value'])}",
+                             f"versements {fr_euros(h['contributions'])}",
+                             f"{fr_amount(h['years_held'], 0)} an(s) d'ancienneté"]),
         )
-        if st.button("Retirer"):
-            holdings.pop(to_remove)
-            st.rerun()
     else:
         st.info("Aucune épargne existante saisie.")
 
+    edited = editing('holdings', holdings) or {}
+    edit_banner('holdings', holdings,
+                lambda h: labels.get(h['placement'], h['placement']))
     with st.form("add_holding"):
-        st.markdown("### Ajouter un avoir")
+        st.markdown("### Modifier l'avoir" if edited else "### Ajouter un avoir")
         placement = st.selectbox(
-            "Placement", catalog.placement_ids, format_func=lambda p: labels[p]
+            "Placement", catalog.placement_ids, format_func=lambda p: labels[p],
+            index=(catalog.placement_ids.index(edited['placement'])
+                   if edited.get('placement') in catalog.placement_ids else 0),
+            key=edit_key("holding_placement"),
         )
-        value = st.number_input("Valeur actuelle (€)", 0.0, None, None, 1000.0, format=EURO_FORMAT)
-        contributions = st.number_input("Versements cumulés (€)", 0.0, None, None, 1000.0,
-                                        format=EURO_FORMAT)
+        value = st.number_input("Valeur actuelle (€)", 0.0, None, edited.get('value'),
+                                1000.0, format=EURO_FORMAT, key=edit_key("holding_value"))
+        contributions = st.number_input(
+            "Versements cumulés (€)", 0.0, None, edited.get('contributions'), 1000.0,
+            format=EURO_FORMAT, key=edit_key("holding_contributions"),
+        )
         years_held = st.number_input(
-            "Ancienneté de l'enveloppe (années)", 0.0, 100.0, None, 1.0
+            "Ancienneté de l'enveloppe (années)", 0.0, 100.0, edited.get('years_held'), 1.0,
+            key=edit_key("holding_years"),
         )
-        if st.form_submit_button("Ajouter", type="primary"):
+        if st.form_submit_button("Enregistrer" if edited else "Ajouter", type="primary"):
             if None in (value, contributions, years_held):
                 st.error("Renseignez la valeur, les versements et l'ancienneté.")
             else:
-                holdings.append({'placement': placement, 'value': value,
-                                 'contributions': contributions, 'years_held': years_held})
-                st.rerun()
+                save_item('holdings', holdings, {
+                    'placement': placement, 'value': value,
+                    'contributions': contributions, 'years_held': years_held,
+                })
 
 
 def page_projects():
@@ -463,22 +459,7 @@ def page_projects():
     )
     projects = st.session_state.projects
     if projects:
-        table = pd.DataFrame(projects)
-        table.insert(1, 'Début', table['start_year'].map(when))
-        table = table.drop(columns='start_year').rename(columns={
-            'name': 'Projet',
-            'initial_payment': 'Versement initial (€)', 'annual_payment': 'Versement annuel (€)',
-            'duration_years': 'Durée (ans)', 'resale': 'Revente (€)',
-        })
-        show_table(table, euros=['Versement initial (€)', 'Versement annuel (€)',
-                                 'Revente (€)'])
-        to_remove = st.selectbox(
-            "Retirer un projet", range(len(projects)),
-            format_func=lambda k: projects[k]['name'],
-        )
-        if st.button("Retirer le projet"):
-            projects.pop(to_remove)
-            st.rerun()
+        render_cards('projects', projects, lambda p: p['name'], project_summary)
     else:
         st.info("Aucun projet saisi : la projection place tout jusqu'à la retraite.")
 
@@ -492,40 +473,91 @@ def page_projects():
 
     render_work_changes()
 
-    st.markdown("### Ajouter un projet")
+    edited = editing('projects', projects)
+    template_id, answers = project_answers(edited) if edited else (None, {})
+    st.markdown("### Modifier le projet" if edited else "### Ajouter un projet")
+    edit_banner('projects', projects, lambda p: p['name'])
+    template_ids = list(TEMPLATES)
     template_id = st.selectbox(
-        "Type de projet", list(TEMPLATES), format_func=lambda t: TEMPLATES[t].label,
-        key="project_template",
+        "Type de projet", template_ids, format_func=lambda t: TEMPLATES[t].label,
+        index=template_ids.index(template_id) if template_id else 0,
+        key=edit_key("project_template"),
     )
     template = TEMPLATES[template_id]
     st.caption(template.description)
     st.caption("Pour un bien acheté pour être loué, utilisez la page Locatif.")
     years_hint()
     with st.form("add_project"):
-        name = st.text_input("Nom du projet")
+        name = st.text_input("Nom du projet", edited['name'] if edited else "",
+                             key=edit_key("project_name"))
         values = {}
         columns = st.columns(2)
         first_column = (len(template.fields) + 1) // 2
         for k, field in enumerate(template.fields):
             low, high, step, whole = FIELD_KINDS[field.kind]
+            default = answers.get(field.key)
+            if default is not None and whole:
+                default = int(default)
             with columns[0 if k < first_column else 1]:
                 values[field.key] = st.number_input(
                     field.label,
                     int(low) if whole else low,
                     None if high is None else (int(high) if whole else high),
-                    None, int(step) if whole else step,
-                    key=f"project_{template_id}_{field.key}",
+                    default, int(step) if whole else step,
+                    key=edit_key(f"project_{template_id}_{field.key}"),
                     format=EURO_FORMAT if field.kind == 'amount' else None,
                 )
-        if st.form_submit_button("Ajouter le projet", type="primary"):
+        submit = "Enregistrer le projet" if edited else "Ajouter le projet"
+        if st.form_submit_button(submit, type="primary"):
             try:
                 row = project_row(template_id, name, values)
                 build_projects([row])
             except ValueError as error:
                 st.error(str(error))
                 return
-            projects.append(row)
-            st.rerun()
+            # Le modèle et les réponses servent à rouvrir le projet pour le modifier.
+            save_item('projects', projects,
+                      {**row, 'template': template_id, 'answers': values})
+
+
+def project_answers(row):
+    """
+    Modèle et réponses d'un projet saisi, pour rouvrir son formulaire. Un projet
+    enregistré sans eux (fichier plus ancien) s'ouvre en projet libre, avec ses
+    versements.
+    """
+    if row.get('template') in TEMPLATES and isinstance(row.get('answers'), dict):
+        return row['template'], row['answers']
+    if row['annual_payment'] < 0 and not row['resale']:
+        # Une recette annuelle : le projet libre n'accepte pas de versement négatif.
+        return 'income_investment', {
+            'start': row['start_year'], 'cost': row['initial_payment'],
+            'income': -row['annual_payment'], 'years': row['duration_years'],
+        }
+    return 'custom', {
+        'start': row['start_year'], 'initial': row['initial_payment'],
+        'annual': row['annual_payment'], 'years': row['duration_years'],
+        'resale': row['resale'],
+    }
+
+
+def project_summary(row):
+    """Un projet en une ligne : date, versements, revente."""
+    annual = row['annual_payment']
+    years = row['duration_years']
+    if annual > 0 and years:
+        yearly = f"{fr_euros(annual)} par an pendant {years} an(s)"
+    elif annual < 0 and years:
+        yearly = f"recette de {fr_euros(-annual)} par an pendant {years} an(s)"
+    else:
+        yearly = None
+    return _join([
+        f"Début {when(row['start_year'])}",
+        f"versement initial {fr_euros(row['initial_payment'])}"
+        if row['initial_payment'] else None,
+        yearly,
+        f"revente {fr_euros(row['resale'])}" if row['resale'] else None,
+    ])
 
 
 def render_work_changes():
@@ -537,35 +569,38 @@ def render_work_changes():
     )
     changes = st.session_state.work_changes
     if changes:
-        show_table(pd.DataFrame(changes).assign(
-            earner=lambda t: t['earner'] + 1, start_year=lambda t: t['start_year'].map(when),
-        ).rename(columns={
-            'name': 'Projet', 'earner': 'Adulte', 'start_year': 'Début',
-            'years': 'Durée (ans)', 'worked_share': 'Part travaillée',
-        }), percents=['Part travaillée'])
-        if st.button("Retirer le dernier temps partiel ou congé"):
-            changes.pop()
-            st.rerun()
+        render_cards('work_changes', changes, lambda c: c['name'], lambda c: _join([
+            f"Adulte {c['earner'] + 1}", f"début {when(c['start_year'])}",
+            f"{c['years']} an(s)", f"{fr_percent(c['worked_share'], 0)} travaillé",
+        ]))
     if st.session_state.budget is None:
         st.info("Un temps partiel ou un congé agit sur les revenus : remplissez d'abord "
                 "la page Budget.")
         return
     adults = len(st.session_state.budget['earners'])
+    edited = editing('work_changes', changes) or {}
+    edit_banner('work_changes', changes, lambda c: c['name'])
     years_hint()
     with st.form("add_work_change"):
         name = st.text_input("Nom (temps partiel, congé parental, année sabbatique…)",
-                             key="work_name")
+                             edited.get('name', ""), key=edit_key("work_name"))
         col1, col2 = st.columns(2)
         earner = col1.selectbox("Adulte concerné", range(adults),
-                                format_func=lambda k: f"Adulte {k + 1}", key="work_earner")
-        start = col1.number_input("Début, dans combien d'années", 0, 100, None, 1,
-                                  key="work_start")
-        years = col2.number_input("Durée (ans)", 1, 100, None, 1, key="work_years")
+                                index=min(edited.get('earner', 0), adults - 1),
+                                format_func=lambda k: f"Adulte {k + 1}",
+                                key=edit_key("work_earner"))
+        start = col1.number_input("Début, dans combien d'années", 0, 100,
+                                  edited.get('start_year'), 1, key=edit_key("work_start"))
+        years = col2.number_input("Durée (ans)", 1, 100, edited.get('years'), 1,
+                                  key=edit_key("work_years"))
         share = col2.number_input(
-            "Part travaillée (%)", 0.0, 100.0, None, 10.0, key="work_share",
+            "Part travaillée (%)", 0.0, 100.0, _as_percent(edited.get('worked_share')), 10.0,
+            key=edit_key("work_share"),
             help="80 pour un temps partiel à 80 %, 0 pour un congé sans solde.",
         )
-        if st.form_submit_button("Ajouter le temps partiel ou le congé", type="primary"):
+        submit = ("Enregistrer le temps partiel ou le congé" if edited
+                  else "Ajouter le temps partiel ou le congé")
+        if st.form_submit_button(submit, type="primary"):
             if not name.strip() or None in (start, years, share):
                 st.error("Renseignez le nom, le début, la durée et la part travaillée.")
                 return
@@ -576,8 +611,7 @@ def render_work_changes():
             except ValueError as error:
                 st.error(str(error))
                 return
-            changes.append(row)
-            st.rerun()
+            save_item('work_changes', changes, row)
 
 
 def _percent(value):
@@ -585,7 +619,8 @@ def _percent(value):
 
 
 def _as_percent(value):
-    return None if value is None else value * 100
+    # Arrondi : 0,035 × 100 donne sinon 3,5000000000000004 dans le champ.
+    return None if value is None else round(value * 100, 10)
 
 
 def page_budget():
@@ -605,28 +640,30 @@ def page_budget():
         "projection et le plan par tranches de vos projets."
     )
     loans = st.session_state.loans
+    st.markdown("### Autres crédits en cours")
+    st.caption("Le crédit de votre résidence principale se saisit dans « Votre logement ».")
     if loans:
-        show_table(pd.DataFrame(loans).rename(columns={
-            'name': 'Crédit', 'annual_payment': 'Annuité (€)', 'rate': 'Taux',
-            'years_left': 'Années restantes',
-        }), euros=['Annuité (€)'], percents=['Taux'])
-        if st.button("Retirer le dernier crédit"):
-            loans.pop()
-            st.rerun()
+        render_cards('loans', loans, lambda c: c['name'], lambda c: _join([
+            f"Annuité {fr_euros(c['annual_payment'])}", f"taux {fr_percent(c['rate'])}",
+            f"{c['years_left']} annuité(s) restante(s)",
+        ]))
+    edited = editing('loans', loans) or {}
+    edit_banner('loans', loans, lambda c: c['name'])
     with st.form("add_loan"):
-        st.markdown("### Autres crédits en cours")
-        st.caption("Le crédit de votre résidence principale se saisit dans « Votre logement ».")
-        name = st.text_input("Nom du crédit")
-        payment = st.number_input("Annuité (€)", 0.0, None, None, 500.0, format=EURO_FORMAT)
-        rate = st.number_input("Taux annuel (%)", 0.0, 30.0, None, 0.1)
-        years_left = st.number_input("Annuités restantes", 0, 50, None, 1)
-        if st.form_submit_button("Ajouter le crédit", type="primary"):
+        name = st.text_input("Nom du crédit", edited.get('name', ""), key=edit_key("loan_name"))
+        payment = st.number_input("Annuité (€)", 0.0, None, edited.get('annual_payment'),
+                                  500.0, format=EURO_FORMAT, key=edit_key("loan_payment"))
+        rate = st.number_input("Taux annuel (%)", 0.0, 30.0, _as_percent(edited.get('rate')),
+                               0.1, key=edit_key("loan_rate"))
+        years_left = st.number_input("Annuités restantes", 0, 50, edited.get('years_left'), 1,
+                                     key=edit_key("loan_years"))
+        submit = "Enregistrer le crédit" if edited else "Ajouter le crédit"
+        if st.form_submit_button(submit, type="primary"):
             if not name.strip() or None in (payment, rate, years_left):
                 st.error("Renseignez le nom, l'annuité, le taux et la durée restante.")
             else:
-                loans.append({'name': name.strip(), 'annual_payment': payment,
-                              'rate': rate / 100, 'years_left': int(years_left)})
-                st.rerun()
+                save_item('loans', loans, {'name': name.strip(), 'annual_payment': payment,
+                                           'rate': rate / 100, 'years_left': int(years_left)})
 
     saved = st.session_state.budget or {}
     home_answers = render_home_questions(saved.get('home'), saved.get('rent'))
@@ -842,51 +879,58 @@ def page_rentals():
         st.session_state.rental_regime = chosen
     properties = st.session_state.properties
     if properties:
-        table = pd.DataFrame(properties).assign(
-            landlord_status=lambda t: t['landlord_status'].map(LANDLORD_STATUSES),
-            purchase_year=lambda t: t['purchase_year'].map(when),
-            housing_type=lambda t: t['housing_type'].map(HOUSING_TYPES),
-        ).rename(columns=RENTAL_LABELS)
-        show_table(table, euros=['Coût total (€)', 'Apport (€)', 'Charges (€)',
-                                 'Valeur hors frais (€)'],
-                   percents=['Taux', 'Rendement brut', 'Part encaissée', 'Évolution du loyer'])
-        if st.button("Retirer le dernier bien"):
-            properties.pop()
-            st.rerun()
+        render_cards('properties', properties, lambda b: b['name'], property_summary)
+    edited = editing('properties', properties) or {}
+    edit_banner('properties', properties, lambda b: b['name'])
     years_hint()
+
+    def number(label, low, high, field, step, percent=False, euros=False):
+        """Champ du bien, prérempli avec sa valeur pendant une modification."""
+        value = edited.get(field)
+        if value is not None:
+            value = _as_percent(value) if percent else value
+            if isinstance(low, int):
+                value = int(value)
+        return st.number_input(label, low, high, value, step, key=edit_key(f"rental_{field}"),
+                               format=EURO_FORMAT if euros else None)
+
     with st.form("add_property"):
-        name = st.text_input("Nom du bien")
+        name = st.text_input("Nom du bien", edited.get('name', ""), key=edit_key("rental_name"))
         col1, col2 = st.columns(2)
         with col1:
-            price = st.number_input("Coût total de l'achat, frais compris (€)", 0.0, None,
-                                    None, 5000.0, format=EURO_FORMAT)
-            market_value = st.number_input("Valeur du bien hors frais (€)", 0.0, None, None,
-                                           5000.0, format=EURO_FORMAT)
-            down = st.number_input("Apport (€)", 0.0, None, None, 5000.0, format=EURO_FORMAT)
-            rate = st.number_input("Taux du crédit (%)", 0.0, 30.0, None, 0.1)
-            years = st.number_input("Durée du crédit (années)", 0, 40, None, 1)
-            purchase = st.number_input("Achat dans (années, 0 = cette année)", 0, 60, None, 1)
+            price = number("Coût total de l'achat, frais compris (€)", 0.0, None, 'price',
+                           5000.0, euros=True)
+            market_value = number("Valeur du bien hors frais (€)", 0.0, None, 'market_value',
+                                  5000.0, euros=True)
+            down = number("Apport (€)", 0.0, None, 'down_payment', 5000.0, euros=True)
+            rate = number("Taux du crédit (%)", 0.0, 30.0, 'loan_rate', 0.1, percent=True)
+            years = number("Durée du crédit (années)", 0, 40, 'loan_years', 1)
+            purchase = number("Achat dans (années, 0 = cette année)", 0, 60, 'purchase_year', 1)
         with col2:
-            gross_yield = st.number_input("Loyer annuel hors charges / coût total (%)",
-                                          0.0, 30.0, None, 0.1)
-            collected = st.number_input("Part du loyer encaissée (vacance, impayés) (%)",
-                                        0.0, 100.0, None, 1.0)
-            charges = st.number_input("Charges annuelles du propriétaire (€)", 0.0, None,
-                                      None, 100.0, format=EURO_FORMAT)
-            rent_growth = st.number_input("Évolution du loyer et des charges (%/an)",
-                                          -20.0, 20.0, None, 0.1)
+            gross_yield = number("Loyer annuel hors charges / coût total (%)", 0.0, 30.0,
+                                 'gross_yield', 0.1, percent=True)
+            collected = number("Part du loyer encaissée (vacance, impayés) (%)", 0.0, 100.0,
+                               'collected_share', 1.0, percent=True)
+            charges = number("Charges annuelles du propriétaire (€)", 0.0, None,
+                             'annual_charges', 100.0, euros=True)
+            rent_growth = number("Évolution du loyer et des charges (%/an)", -20.0, 20.0,
+                                 'rent_growth', 0.1, percent=True)
+        statuses, housings = list(LANDLORD_STATUSES), list(HOUSING_TYPES)
         status = col1.selectbox(
-            "Statut du bailleur privé (dispositif Jeanbrun)", list(LANDLORD_STATUSES),
-            format_func=LANDLORD_STATUSES.get, key="landlord_status",
+            "Statut du bailleur privé (dispositif Jeanbrun)", statuses,
+            index=statuses.index(edited.get('landlord_status')),
+            format_func=LANDLORD_STATUSES.get, key=edit_key("landlord_status"),
             help="Location nue à loyer encadré, 9 ans, achat jusqu'en 2028 : une part du "
                  "prix s'amortit chaque année, au régime réel. Les plafonds de loyers et de "
                  "ressources des locataires ne sont pas vérifiés ici.",
         )
         housing = col2.selectbox(
-            "Type de logement", list(HOUSING_TYPES), key="housing_type",
+            "Type de logement", housings, key=edit_key("housing_type"),
+            index=housings.index(edited.get('housing_type', housings[0])),
             format_func=HOUSING_TYPES.get,
         )
-        submitted = st.form_submit_button("Ajouter le bien", type="primary")
+        submitted = st.form_submit_button(
+            "Enregistrer le bien" if edited else "Ajouter le bien", type="primary")
     if submitted:
         values = (price, market_value, down, rate, years, purchase, gross_yield, collected,
                   charges, rent_growth)
@@ -906,8 +950,22 @@ def page_rentals():
         except ValueError as exc:
             st.error(str(exc))
             return
-        properties.append(row)
-        st.rerun()
+        save_item('properties', properties, row)
+
+
+def property_summary(row):
+    """Un bien locatif en une ligne : achat, coût, crédit, loyer, statut."""
+    return _join([
+        f"Achat {when(row['purchase_year'])}",
+        f"coût {fr_euros(row['price'])}, apport {fr_euros(row['down_payment'])}",
+        f"crédit à {fr_percent(row['loan_rate'])} sur {row['loan_years']} an(s)",
+        f"loyer brut {fr_percent(row['gross_yield'])} du coût, "
+        f"{fr_percent(row['collected_share'], 0)} encaissé",
+        f"charges {fr_euros(row['annual_charges'])} par an",
+        LANDLORD_STATUSES.get(row.get('landlord_status')) if row.get('landlord_status')
+        else None,
+        HOUSING_TYPES.get(row.get('housing_type')),
+    ])
 
 
 def page_projection():
@@ -1417,6 +1475,81 @@ def horizon_weights_chart(weights):
     return fig
 
 
+def render_cards(kind, items, title, details):
+    """
+    Une carte par élément saisi : son nom, ses valeurs en une ligne, et les
+    boutons Modifier (le formulaire d'ajout se remplit avec ses valeurs) et
+    Supprimer.
+    """
+    for k, item in enumerate(items):
+        with st.container(border=True, key=f"fy_card_{kind}_{k}"):
+            st.markdown(f"**{title(item)}**")
+            st.caption(details(item))
+            with st.container(horizontal=True):
+                edit = st.button("Modifier", key=f"edit_{kind}_{k}")
+                remove = st.button("Supprimer", key=f"remove_{kind}_{k}")
+        if edit:
+            st.session_state.editing = {'kind': kind, 'index': k}
+            st.session_state.edit_seq = st.session_state.get('edit_seq', 0) + 1
+            st.rerun()
+        if remove:
+            items.pop(k)
+            st.session_state.editing = None
+            st.rerun()
+
+
+def editing(kind, items):
+    """L'élément en cours de modification pour cette liste, ou ``None``."""
+    current = st.session_state.get('editing')
+    if not current or current['kind'] != kind or current['index'] >= len(items):
+        return None
+    return items[current['index']]
+
+
+def edit_key(base):
+    """
+    Clé d'un champ de formulaire : elle change à chaque « Modifier », pour que le
+    champ reprenne la valeur de l'élément modifié au lieu de la saisie précédente.
+    """
+    seq = st.session_state.get('edit_seq', 0)
+    return f"{base}_e{seq}" if seq else base
+
+
+def save_item(kind, items, row):
+    """Ajouter ``row``, ou remplacer l'élément en cours de modification."""
+    if editing(kind, items) is None:
+        items.append(row)
+    else:
+        items[st.session_state.editing['index']] = row
+        st.session_state.editing = None
+    st.rerun()
+
+
+def edit_banner(kind, items, label):
+    """Titre du formulaire : ajout, ou modification avec un bouton pour l'annuler."""
+    item = editing(kind, items)
+    if item is None:
+        return
+    with st.container(key="fy_edit_banner"):
+        st.info(f"Modification de « {label(item)} » : changez les champs ci-dessous, "
+                "puis enregistrez.")
+    # Le formulaire est sous la liste, parfois loin : on l'amène à l'écran. Le
+    # numéro de la modification relance le script à chaque « Modifier ».
+    components.html(
+        "<script>const e = window.parent.document.querySelector('.st-key-fy_edit_banner');"
+        "if (e) e.scrollIntoView({block: 'start', behavior: 'smooth'});</script>"
+        f"<!-- {st.session_state.get('edit_seq', 0)} -->",
+        height=0,
+    )
+    if st.button("Annuler la modification", key=f"cancel_{kind}"):
+        st.session_state.editing = None
+        st.rerun()
+
+
+def _join(parts):
+    return " · ".join(part for part in parts if part)
+
+
 def when(years_from_now, age=None):
     """
     Une année comptée depuis aujourd'hui, traduite en année civile et, si l'âge
@@ -1431,31 +1564,6 @@ def when(years_from_now, age=None):
 def years_hint():
     """Rappel sous un formulaire : à quoi correspond l'année 0 des champs « dans n ans »."""
     st.caption(f"Les années se comptent depuis aujourd'hui : 0 = {when(0)}, 5 = {when(5)}.")
-
-
-def show_table(table, euros=(), percents=()):
-    """Tableau d'une saisie, au format français et sans l'index de pandas."""
-    st.dataframe(fr_table_style(table, euros, percents), use_container_width=True,
-                 hide_index=True)
-
-
-def fr_table_style(table, euros=(), percents=()):
-    """Montants en euros et taux au format français. Une case vide reste vide."""
-    def money(value):
-        return "" if pd.isna(value) else fr_amount(value)
-
-    def rate(value):
-        return "" if pd.isna(value) else fr_percent(value, 1)
-
-    def plain(value):
-        if isinstance(value, str) or pd.isna(value):
-            return "" if pd.isna(value) else value
-        return fr_amount(value, 0 if float(value).is_integer() else 1)
-
-    return (table.style
-            .format(plain)
-            .format(money, subset=[c for c in euros if c in table])
-            .format(rate, subset=[c for c in percents if c in table]))
 
 
 def _budget_with_loans():
