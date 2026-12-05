@@ -6,6 +6,8 @@ existante) et affiche le résultat de ``web_ui.pipeline.run_projection``. Aucun
 champ n'a de valeur par défaut : ce qui n'est pas saisi n'est pas supposé.
 """
 
+import copy
+import json
 import sys
 from pathlib import Path
 
@@ -75,6 +77,9 @@ PAGES = {
 
 # Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
 EURO_FORMAT = "%.0f"
+
+# Réglages du panneau qui changent le résultat, au même titre que la saisie.
+CALC_SETTINGS = ('catalog_id', 'risk_aversion', 'num_scenarios')
 
 # Valeurs proposées pour l'aversion au risque : celles de l'ancien curseur, 0,5 à 20.
 RISK_AVERSION_STEPS = [step / 2 for step in range(1, 41)]
@@ -336,7 +341,6 @@ def page_profile():
             'max_equity': max_equity / 100 if cap_equity else None,
             'min_bond': min_bond / 100 if floor_bond else None,
         }
-        st.session_state.results = None
         st.session_state.example = False
         st.success("Profil enregistré.")
 
@@ -370,7 +374,6 @@ def page_holdings():
         )
         if st.button("Retirer"):
             holdings.pop(to_remove)
-            st.session_state.results = None
             st.rerun()
     else:
         st.info("Aucune épargne existante saisie.")
@@ -392,7 +395,6 @@ def page_holdings():
             else:
                 holdings.append({'placement': placement, 'value': value,
                                  'contributions': contributions, 'years_held': years_held})
-                st.session_state.results = None
                 st.rerun()
 
 
@@ -423,7 +425,6 @@ def page_projects():
         )
         if st.button("Retirer le projet"):
             projects.pop(to_remove)
-            st.session_state.results = None
             st.rerun()
     else:
         st.info("Aucun projet saisi : la projection place tout jusqu'à la retraite.")
@@ -435,7 +436,6 @@ def page_projects():
     )
     if available != st.session_state.available_savings:
         st.session_state.available_savings = available
-        st.session_state.results = None
 
     render_work_changes()
 
@@ -471,7 +471,6 @@ def page_projects():
                 st.error(str(error))
                 return
             projects.append(row)
-            st.session_state.results = None
             st.rerun()
 
 
@@ -490,7 +489,6 @@ def render_work_changes():
         }), percents=['Part travaillée'])
         if st.button("Retirer le dernier temps partiel ou congé"):
             changes.pop()
-            st.session_state.results = None
             st.rerun()
     if st.session_state.budget is None:
         st.info("Un temps partiel ou un congé agit sur les revenus : remplissez d'abord "
@@ -522,7 +520,6 @@ def render_work_changes():
                 st.error(str(error))
                 return
             changes.append(row)
-            st.session_state.results = None
             st.rerun()
 
 
@@ -555,7 +552,6 @@ def page_budget():
         }), euros=['Annuité (€)'], percents=['Taux'])
         if st.button("Retirer le dernier crédit"):
             loans.pop()
-            st.session_state.results = None
             st.rerun()
     with st.form("add_loan"):
         st.markdown("### Autres crédits en cours")
@@ -570,7 +566,6 @@ def page_budget():
             else:
                 loans.append({'name': name.strip(), 'annual_payment': payment,
                               'rate': rate / 100, 'years_left': int(years_left)})
-                st.session_state.results = None
                 st.rerun()
 
     saved = st.session_state.budget or {}
@@ -685,11 +680,9 @@ def page_budget():
             'future_children': coming, 'childcare_cost': childcare,
             'expenses_follow_income': follow, 'current_expenses': expenses,
         }
-        st.session_state.results = None
         st.success("Budget enregistré.")
     if st.session_state.budget and st.button("Ne plus utiliser le budget"):
         st.session_state.budget = None
-        st.session_state.results = None
         st.rerun()
 
 
@@ -774,7 +767,6 @@ def page_rentals():
     )
     if chosen != st.session_state.rental_regime:
         st.session_state.rental_regime = chosen
-        st.session_state.results = None
     properties = st.session_state.properties
     if properties:
         table = pd.DataFrame(properties).assign(
@@ -786,7 +778,6 @@ def page_rentals():
                    percents=['Taux', 'Rendement brut', 'Part encaissée', 'Évolution du loyer'])
         if st.button("Retirer le dernier bien"):
             properties.pop()
-            st.session_state.results = None
             st.rerun()
     with st.form("add_property"):
         name = st.text_input("Nom du bien")
@@ -841,7 +832,6 @@ def page_rentals():
             st.error(str(exc))
             return
         properties.append(row)
-        st.session_state.results = None
         st.rerun()
 
 
@@ -866,13 +856,34 @@ def page_projection():
     if st.session_state.get('example'):
         st.info(describe_example(st.session_state))
 
-    label = "Relancer la projection" if st.session_state.results else "Lancer la projection"
-    if st.button(label, type="primary"):
+    # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
+    banner = st.empty()
+    if st.button(button_label(st.session_state.results), type="primary"):
         with st.spinner("Calcul en cours..."):
             st.session_state.results = run_analysis(form)
+        if st.session_state.results is not None:
+            st.rerun()  # le libellé du bouton suit le nouveau résultat
+    results = st.session_state.results
+    stale = is_stale(results)
+    if stale:
+        banner.warning("Votre saisie a changé depuis ce calcul : les résultats ci-dessous "
+                       "portent encore sur l'ancienne. Recalculez pour les mettre à jour.")
+    if results:
+        # Grisés tant qu'ils ne portent pas sur la saisie en cours.
+        with st.container(key="fy_stale_results" if stale else "fy_results"):
+            display_results(results)
 
-    if st.session_state.results:
-        display_results(st.session_state.results)
+
+def is_stale(results):
+    """Vrai si un résultat existe et que la saisie ou les réglages ont changé depuis."""
+    return results is not None and results['inputs']['fingerprint'] != inputs_fingerprint()
+
+
+def button_label(results):
+    """« Recalculer » quand le résultat affiché ne porte plus sur la saisie en cours."""
+    if results is None:
+        return "Lancer la projection"
+    return "Recalculer" if is_stale(results) else "Relancer la projection"
 
 
 def display_results(results):
@@ -883,7 +894,7 @@ def display_results(results):
     plan = results['plan']
     statistics = plan['statistics']
     horizon = plan['horizon']
-    age = int(st.session_state.form['age'])
+    age = int(results['inputs']['form']['age'])
     text = headline(statistics, age=age, horizon=horizon)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
@@ -926,7 +937,7 @@ def display_results(results):
             display_funding(funding)
             if 'capital_timeline' in results:
                 display_capital_timeline(results['capital_timeline'],
-                                         st.session_state.available_savings)
+                                         results['inputs']['available_savings'])
     if 'budget' in results:
         with tabs["Budget année par année"]:
             display_budget(results['budget'])
@@ -945,7 +956,7 @@ def facts_html(results):
     if results.get('contributions_source') == 'budget':
         facts.append("Épargne <b>tirée de votre budget</b>")
     else:
-        monthly = (st.session_state.form or {}).get('monthly_amount')
+        monthly = results['inputs']['form'].get('monthly_amount')
         if monthly is not None:
             facts.append(f"Épargne <b>{fr_euros(monthly)}</b> par mois")
     facts.append(f"<b>{catalog_label(plan['placement_catalog'])}</b>")
@@ -979,7 +990,7 @@ def display_method(results, show_timeline):
                    "médiane.")
     if show_timeline and 'capital_timeline' in results:
         display_capital_timeline(results['capital_timeline'],
-                                 st.session_state.available_savings)
+                                 results['inputs']['available_savings'])
     st.markdown("#### Limites connues du calcul")
     for gap in plan['known_gaps']:
         st.markdown(f"- {gap}")
@@ -991,8 +1002,7 @@ def contributions_source_text(results, total_contributions):
     if results.get('contributions_source') == 'budget':
         return (f"Épargne : épargne libre du budget du foyer, année par année ; {total} "
                 "placés au total dans le plan.")
-    form = st.session_state.form or {}
-    monthly = form.get('monthly_amount')
+    monthly = results['inputs']['form'].get('monthly_amount')
     detail = "" if monthly is None else f" ({fr_euros(monthly)} par mois)"
     return f"Épargne : épargne mensuelle du profil{detail} ; {total} placés au total dans le plan."
 
@@ -1294,8 +1304,26 @@ def _budget_with_loans():
             'rental_regime': st.session_state.rental_regime}
 
 
+def inputs_fingerprint():
+    """
+    Empreinte de tout ce qui entre dans le calcul : la saisie, telle qu'on la
+    télécharge, et les réglages du panneau. Un résultat garde celle de sa saisie.
+    """
+    settings = {key: st.session_state.get(key) for key in CALC_SETTINGS}
+    return dump_inputs(st.session_state) + json.dumps(settings, sort_keys=True)
+
+
 def run_analysis(form):
-    """Lancer le calcul pour la saisie enregistrée ; afficher l'erreur s'il échoue."""
+    """
+    Lancer le calcul pour la saisie enregistrée ; afficher l'erreur s'il échoue.
+    Le résultat garde la saisie qui l'a produit : affiché après une
+    modification, il se lit avec ses propres hypothèses, pas avec les nouvelles.
+    """
+    inputs = {
+        'fingerprint': inputs_fingerprint(),
+        'form': copy.deepcopy(form),
+        'available_savings': st.session_state.available_savings,
+    }
     profile_config = build_profile_config({**form, 'holdings': st.session_state.holdings})
     try:
         return run_projection(
@@ -1307,7 +1335,7 @@ def run_analysis(form):
             projects=build_projects(st.session_state.projects),
             available_savings=st.session_state.available_savings,
             budget=_budget_with_loans(),
-        )
+        ) | {'inputs': inputs}
     except (ValueError, NotImplementedError) as error:
         st.error(f"Calcul impossible : {error}")
         return None
