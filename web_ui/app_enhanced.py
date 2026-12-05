@@ -9,6 +9,7 @@ champ n'a de valeur par défaut : ce qui n'est pas saisi n'est pas supposé.
 import copy
 import json
 import sys
+import textwrap
 from pathlib import Path
 
 import pandas as pd
@@ -43,6 +44,7 @@ from web_ui.theme import (
     LINE_STRONG,
     NEGATIVE,
     PAGE_STYLE,
+    PLACEMENT_COLORS,
     PLOTLY_CONFIG,
     POSITIVE,
     PRIMARY,
@@ -1280,18 +1282,43 @@ def display_funding(funding):
     )
 
 
+def placement_colors(catalog):
+    """Couleur de chaque placement, par son libellé, dans l'ordre du catalogue."""
+    return {catalog.placement(pid)['label']: PLACEMENT_COLORS[k % len(PLACEMENT_COLORS)]
+            for k, pid in enumerate(catalog.placement_ids)}
+
+
 def display_tranche_plan(plan, catalog):
-    """Afficher le plan par tranches : euros par placement, poids par durée."""
-    st.markdown("### Où va votre épargne, année par année")
+    """
+    Afficher le plan par tranches : d'abord où placer l'épargne cette année,
+    puis son évolution année par année, enfin les poids par durée.
+    """
     labels = {pid: catalog.placement(pid)['label'] for pid in catalog.placement_ids}
+    colors = placement_colors(catalog)
     amounts = plan['amounts'].rename(columns=labels)
-    # Seuls les placements qui reçoivent de l'argent figurent dans la légende.
-    amounts = amounts.loc[:, (amounts > 0).any()]
+    # Seuls les placements qui reçoivent de l'argent figurent dans les graphiques :
+    # au moins un euro une année, pour écarter les restes numériques de l'optimiseur.
+    amounts = amounts.loc[:, (amounts >= 1.0).any()]
+
+    st.markdown("### Où placer votre épargne aujourd'hui")
+    today = amounts.iloc[0]
+    today = today[today >= 1.0].sort_values()
+    if today.empty:
+        st.caption("Rien n'est placé cette année : votre épargne n'arrive qu'à l'horizon.")
+    else:
+        st.plotly_chart(today_allocation_chart(today, colors), use_container_width=True,
+                        config=PLOTLY_CONFIG)
+        st.caption(f"Répartition de l'année 0, {fr_euros(today.sum())} placés. Elle change "
+                   "chaque année à mesure que vos projets et la retraite se rapprochent.")
+    if plan['constraints_explanation']:
+        st.caption(f"Plafonds pris en compte : {plan['constraints_explanation'].strip()}")
+
+    st.markdown("### Où va votre épargne, année par année")
     long_form = amounts.reset_index().melt(
         id_vars='year', var_name='Placement', value_name='Montant (€)'
     )
     fig = px.area(long_form, x='year', y='Montant (€)', color='Placement',
-                  labels={'year': 'Année', 'Placement': ''})
+                  color_discrete_map=colors, labels={'year': 'Année', 'Placement': ''})
     fig.update_layout(legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.2, 'x': 0})
     fig.update_yaxes(title=None, ticksuffix=" €", tickformat=",.0f")
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
@@ -1306,10 +1333,47 @@ def display_tranche_plan(plan, catalog):
         f"{fr_euros(capital[low])} l'année {low}."
     )
     with st.expander("Répartition selon la durée de placement"):
-        st.caption("Une colonne par durée, en années, jusqu'au projet ou à la retraite.")
         weights = plan['weights_by_horizon'].rename(index=labels)
-        st.dataframe(weights.style.format(lambda v: fr_percent(v, 1)), use_container_width=True)
-        st.caption(plan['constraints_explanation'])
+        weights = weights.loc[(weights >= 0.005).any(axis=1)]
+        st.caption("Chaque euro est placé selon la durée qui le sépare de son retrait, "
+                   "projet ou retraite : une ligne par durée, en années.")
+        st.plotly_chart(horizon_weights_chart(weights), use_container_width=True,
+                        config=PLOTLY_CONFIG)
+
+
+def today_allocation_chart(today, colors):
+    """Barres horizontales : part et montant de chaque placement retenu cette année."""
+    total = float(today.sum())
+    fig = go.Figure(go.Bar(
+        orientation='h', y=list(today.index), x=list(today.values),
+        marker={'color': [colors.get(label, PRIMARY) for label in today.index]},
+        text=[f"{fr_percent(v / total, 0)} · {fr_euros(v)}" for v in today.values],
+        textposition='auto', hovertemplate="%{y} : %{x:,.0f} €<extra></extra>",
+    ))
+    fig.update_layout(showlegend=False, height=60 + 44 * len(today), margin={'t': 8})
+    fig.update_xaxes(visible=False)
+    return fig
+
+
+def horizon_weights_chart(weights):
+    """
+    Carte de chaleur des poids : une ligne par durée, une colonne par placement.
+    Peu de colonnes, donc des cases lisibles sur un téléphone, même avec vingt durées.
+    """
+    table = weights.T
+    columns = [textwrap.fill(label, 14).replace("\n", "<br>") for label in table.columns]
+    fig = go.Figure(go.Heatmap(
+        z=table.to_numpy() * 100, x=columns, y=[str(d) for d in table.index],
+        zmin=0, zmax=100, colorscale=[[0, "#FFFFFF"], [1, PRIMARY]], showscale=False,
+        text=[[fr_percent(v, 0) if v >= 0.005 else "" for v in row]
+              for row in table.to_numpy()],
+        texttemplate="%{text}", textfont={'size': 11},
+        hovertemplate="Durée %{y} ans : %{text}<extra></extra>", xgap=2, ygap=2,
+    ))
+    fig.update_layout(height=120 + 24 * len(table), margin={'t': 8})
+    fig.update_xaxes(side='top', tickfont={'size': 10})
+    fig.update_yaxes(title="Durée de placement (années)", type='category', autorange='reversed')
+    return fig
 
 
 def show_table(table, euros=(), percents=()):

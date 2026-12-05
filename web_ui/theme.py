@@ -27,6 +27,10 @@ NEGATIVE = "#E5484D"
 
 # Séries catégorielles : indigo, bleus, puis tons neutres.
 SERIES = ["#3B4FD8", "#7C8CF0", "#B4BEF7", "#1F9D6B", "#98A2B3", "#F5A524", "#DDE1FB"]
+# Une teinte franche par placement, dans l'ordre du catalogue : un placement
+# garde sa couleur d'un graphique à l'autre, et deux voisins ne se confondent pas.
+PLACEMENT_COLORS = ["#3B4FD8", "#1F9D6B", "#F5A524", "#8B5CF6", "#0EA5E9", "#D9468F",
+                    "#84A98C", "#98A2B3", "#B45309", "#14B8A6"]
 
 # Bandes de probabilité : bornes extrêmes claires, médiane indigo.
 BAND_COLORS = {"5 %": "#C9CFF9", "10 %": "#8E9BF2", "Médiane": PRIMARY,
