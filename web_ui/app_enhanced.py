@@ -649,6 +649,88 @@ def page_budget():
         "vos temps partiels, vos loyers encaissés et votre retraite, et alimente la "
         "projection et le plan par tranches de vos projets."
     )
+    saved = st.session_state.budget or {}
+    adults = 2 if form['couple'] else 1
+    earners = []
+    for k in range(adults):
+        st.markdown(f"### Revenus : adulte {k + 1}" if adults > 1 else "### Revenus")
+        prev = (saved.get('earners') or [{}] * adults)[k]
+        col1, col2 = st.columns(2)
+        with col1:
+            income = st.number_input("Revenu imposable annuel (€)", 0.0, None,
+                                     prev.get('taxable_income'), 1000.0, key=f"inc{k}",
+                                     format=EURO_FORMAT)
+            growth = st.number_input("Évolution annuelle (%)", -20.0, 20.0,
+                                     _as_percent(prev.get('annual_growth')), 0.5,
+                                     key=f"gro{k}")
+        with col2:
+            retire = st.number_input("Retraite dans (années), vide si après l'horizon",
+                                     0, 60, prev.get('retirement_year'), 1,
+                                     key=f"ret{k}",
+                                     help="Nombre d'années avant la retraite à taux plein.")
+            replacement = st.number_input(
+                "Taux de remplacement (%)", 0.0, 150.0,
+                _as_percent(prev.get('replacement_rate')), 5.0, key=f"rep{k}",
+                help="Pension de retraite rapportée au dernier revenu d'activité. "
+                     "Votre relevé de carrière (info-retraite.fr) permet de l'estimer.",
+            )
+        earners.append({'taxable_income': income, 'annual_growth': _percent(growth),
+                        'retirement_year': retire, 'replacement_rate': _percent(replacement)})
+    st.markdown("### Enfants")
+    col1, col2 = st.columns(2)
+    n_children = col1.number_input(
+        "Enfants à charge aujourd'hui", 0, 10, len(saved.get('children_ages', [])), 1,
+        key="n_children",
+    )
+    n_coming = col2.number_input(
+        "Naissances ou adoptions à venir", 0, 10, len(saved.get('future_children', [])), 1,
+        key="n_coming",
+        help="Chaque enfant à venir compte une part fiscale de plus et augmente les "
+             "dépenses, de son arrivée jusqu'à l'âge de fin de charge.",
+    )
+    this_year = date.today().year
+    years_hint()
+    col1, col2 = st.columns(2)
+    saved_ages = saved.get('children_ages', [])
+    ages_input = [
+        col1.number_input(
+            f"Âge de l'enfant {k + 1}", 0, 40,
+            saved_ages[k] if k < len(saved_ages) else None, 1, key=f"child_age{k}",
+            help="Les enfants à charge au titre de votre impôt : ils donnent les "
+                 "parts du quotient familial.",
+        )
+        for k in range(n_children)
+    ]
+    saved_coming = [c['arrival_year'] for c in saved.get('future_children', [])]
+    arrivals_input = [
+        col1.number_input(
+            f"Arrivée de l'enfant à venir {k + 1}, dans combien d'années "
+            f"(0 = {this_year})", 0, 40,
+            saved_coming[k] if k < len(saved_coming) else None, 1, key=f"arrival{k}",
+        )
+        for k in range(n_coming)
+    ]
+    if not n_children and not n_coming:
+        col1.caption("Aucun enfant à charge ni à venir.")
+    end_age = col2.number_input(
+        "Âge auquel ils cesseront d'être à votre charge", 0, 40,
+        saved.get('children_end_age'), 1,
+        help="Il dépend de votre foyer : études, rattachement au foyer fiscal.",
+    )
+    childcare = col2.number_input(
+        "Frais de garde annuels d'un enfant de moins de 6 ans (€, vide si aucun)",
+        0.0, None, saved.get('childcare_cost'), 100.0,
+        help="Crèche, assistante maternelle, garderie : ils ouvrent un crédit d'impôt "
+             "pour chaque enfant de moins de 6 ans, aujourd'hui ou à venir.",
+        format=EURO_FORMAT,
+    )
+    col2.caption(
+        "Les dépenses suivent la composition du foyer, selon l'échelle de l'Insee : "
+        "1 unité pour le premier adulte, 0,5 pour toute autre personne de 14 ans ou "
+        "plus, 0,3 pour un enfant de moins de 14 ans. Un enfant coûte donc davantage "
+        "en grandissant, et plus rien une fois sorti de votre charge."
+    )
+    home_answers = render_home_questions(saved.get('home'), saved.get('rent'))
     loans = st.session_state.loans
     st.markdown("### Autres crédits en cours")
     st.caption("Le crédit de votre résidence principale se saisit dans « Votre logement ».")
@@ -675,104 +757,21 @@ def page_budget():
                 save_item('loans', loans, {'name': name.strip(), 'annual_payment': payment,
                                            'rate': rate / 100, 'years_left': int(years_left)})
 
-    saved = st.session_state.budget or {}
-    home_answers = render_home_questions(saved.get('home'), saved.get('rent'))
-    adults = 2 if form['couple'] else 1
-    # Hors du formulaire : le nombre d'enfants fixe le nombre de champs qui suivent.
-    st.markdown("### Enfants")
-    col1, col2 = st.columns(2)
-    n_children = col1.number_input(
-        "Enfants à charge aujourd'hui", 0, 10, len(saved.get('children_ages', [])), 1,
-        key="n_children",
+    st.markdown("### Dépenses courantes")
+    expenses = st.number_input(
+        "Dépenses courantes annuelles du foyer (€)", 0.0, None,
+        saved.get('current_expenses'), 1000.0, key="expenses",
+        help="Tout ce que le foyer dépense en un an, hors impôt sur le revenu, loyer "
+             "et remboursements de crédits. Votre épargne en découle : revenus, moins "
+             "impôt, loyer, crédits et dépenses.", format=EURO_FORMAT,
     )
-    n_coming = col2.number_input(
-        "Naissances ou adoptions à venir", 0, 10, len(saved.get('future_children', [])), 1,
-        key="n_coming",
-        help="Chaque enfant à venir compte une part fiscale de plus et augmente les "
-             "dépenses, de son arrivée jusqu'à l'âge de fin de charge.",
+    follow = st.checkbox(
+        "Les dépenses suivent les revenus (sinon constantes)",
+        value=bool(saved.get('expenses_follow_income', False)), key="expenses_follow",
+        help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
+             "de vos revenus ?",
     )
-    this_year = date.today().year
-    years_hint()
-    with st.form("budget_form"):
-        earners = []
-        for k in range(adults):
-            st.markdown(f"### Adulte {k + 1}")
-            prev = (saved.get('earners') or [{}] * adults)[k]
-            col1, col2 = st.columns(2)
-            with col1:
-                income = st.number_input("Revenu imposable annuel (€)", 0.0, None,
-                                         prev.get('taxable_income'), 1000.0, key=f"inc{k}",
-                                         format=EURO_FORMAT)
-                growth = st.number_input("Évolution annuelle (%)", -20.0, 20.0,
-                                         _as_percent(prev.get('annual_growth')), 0.5,
-                                         key=f"gro{k}")
-            with col2:
-                retire = st.number_input("Retraite dans (années), vide si après l'horizon",
-                                         0, 60, prev.get('retirement_year'), 1,
-                                         key=f"ret{k}",
-                                         help="Nombre d'années avant la retraite à taux plein.")
-                replacement = st.number_input(
-                    "Taux de remplacement (%)", 0.0, 150.0,
-                    _as_percent(prev.get('replacement_rate')), 5.0, key=f"rep{k}",
-                    help="Pension de retraite rapportée au dernier revenu d'activité. "
-                         "Votre relevé de carrière (info-retraite.fr) permet de l'estimer.",
-                )
-            earners.append({'taxable_income': income, 'annual_growth': _percent(growth),
-                            'retirement_year': retire, 'replacement_rate': _percent(replacement)})
-        st.markdown("### Foyer")
-        col1, col2 = st.columns(2)
-        saved_ages = saved.get('children_ages', [])
-        ages_input = [
-            col1.number_input(
-                f"Âge de l'enfant {k + 1}", 0, 40,
-                saved_ages[k] if k < len(saved_ages) else None, 1, key=f"child_age{k}",
-                help="Les enfants à charge au titre de votre impôt : ils donnent les "
-                     "parts du quotient familial.",
-            )
-            for k in range(n_children)
-        ]
-        saved_coming = [c['arrival_year'] for c in saved.get('future_children', [])]
-        arrivals_input = [
-            col1.number_input(
-                f"Arrivée de l'enfant à venir {k + 1}, dans combien d'années "
-                f"(0 = {this_year})", 0, 40,
-                saved_coming[k] if k < len(saved_coming) else None, 1, key=f"arrival{k}",
-            )
-            for k in range(n_coming)
-        ]
-        if not n_children and not n_coming:
-            col1.caption("Aucun enfant : indiquez-en le nombre au-dessus du formulaire.")
-        end_age = col2.number_input(
-            "Âge auquel ils cesseront d'être à votre charge", 0, 40,
-            saved.get('children_end_age'), 1,
-            help="Il dépend de votre foyer : études, rattachement au foyer fiscal.",
-        )
-        childcare = col2.number_input(
-            "Frais de garde annuels d'un enfant de moins de 6 ans (€, vide si aucun)",
-            0.0, None, saved.get('childcare_cost'), 100.0,
-            help="Crèche, assistante maternelle, garderie : ils ouvrent un crédit d'impôt "
-                 "pour chaque enfant de moins de 6 ans, aujourd'hui ou à venir.",
-            format=EURO_FORMAT,
-        )
-        col2.caption(
-            "Les dépenses suivent la composition du foyer, selon l'échelle de l'Insee : "
-            "1 unité pour le premier adulte, 0,5 pour toute autre personne de 14 ans ou "
-            "plus, 0,3 pour un enfant de moins de 14 ans. Un enfant coûte donc davantage "
-            "en grandissant, et plus rien une fois sorti de votre charge."
-        )
-        expenses = st.number_input(
-            "Dépenses courantes annuelles du foyer (€)", 0.0, None,
-            saved.get('current_expenses'), 1000.0, key="expenses",
-            help="Tout ce que le foyer dépense en un an, hors impôt sur le revenu, loyer "
-                 "et remboursements de crédits. Votre épargne en découle : revenus, moins "
-                 "impôt, loyer, crédits et dépenses.", format=EURO_FORMAT,
-        )
-        follow = st.checkbox(
-            "Les dépenses suivent les revenus (sinon constantes)",
-            help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
-                 "de vos revenus ?",
-        )
-        submitted = st.form_submit_button("Enregistrer le budget", type="primary")
+    submitted = st.button("Enregistrer le budget", type="primary", key="save_budget")
     if submitted:
         if any(e['taxable_income'] is None or e['annual_growth'] is None for e in earners):
             st.error("Renseignez le revenu et son évolution pour chaque adulte.")
@@ -788,7 +787,7 @@ def page_budget():
             return
         if None in ages_input or None in arrivals_input:
             st.error("Renseignez l'âge de chaque enfant et l'arrivée de chaque enfant à "
-                     "venir, ou réduisez leur nombre au-dessus du formulaire.")
+                     "venir, ou réduisez leur nombre dans « Enfants ».")
             return
         ages = [int(a) for a in ages_input]
         try:
