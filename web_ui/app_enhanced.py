@@ -1005,6 +1005,7 @@ def page_projection():
             st.rerun()
         return
 
+    st.caption(inputs_summary())
     # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
     banner = st.empty()
     if st.button(button_label(st.session_state.results), type="primary"):
@@ -1048,10 +1049,15 @@ def display_results(results):
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
     st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
-    if not is_stale(results):
-        st.download_button("Télécharger le bilan (PDF)", data=report_bytes(results),
-                           file_name="financyou-bilan.pdf", mime="application/pdf",
-                           key="report_pdf")
+    with st.container(horizontal=True):
+        if not is_stale(results):
+            st.download_button("Télécharger le bilan (PDF)", data=report_bytes(results),
+                               file_name="financyou-bilan.pdf", mime="application/pdf",
+                               key="report_pdf")
+        # Aussi dans le panneau latéral, que rien ne signale sur téléphone.
+        st.download_button("Télécharger ma saisie", dump_inputs(st.session_state),
+                           file_name="financyou-saisie.json", mime="application/json",
+                           key="projection_inputs_download")
 
     st.markdown("### Comment il évolue")
     st.caption(
@@ -1101,6 +1107,26 @@ def display_results(results):
             display_what_if(results)
     with tabs["Méthode et limites"]:
         display_method(results, show_timeline=not has_projects)
+
+
+def _count(n, singular, plural):
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def inputs_summary():
+    """Ce que le calcul va utiliser, en une ligne, au-dessus du bouton qui le lance."""
+    state = st.session_state
+    parts = ["votre profil", "votre budget"]
+    for items, singular, plural in (
+        (state.holdings, "avoir", "avoirs"),
+        (state.projects, "projet", "projets"),
+        (state.work_changes, "temps partiel ou congé", "temps partiels ou congés"),
+        (state.loans, "crédit", "crédits"),
+        (state.properties, "bien locatif", "biens locatifs"),
+    ):
+        if items:
+            parts.append(_count(len(items), singular, plural))
+    return "Le calcul utilisera " + ", ".join(parts[:-1]) + " et " + parts[-1] + "."
 
 
 def report_bytes(results):
