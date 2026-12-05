@@ -61,11 +61,15 @@ def describe_example(inputs: Mapping[str, Any]) -> str:
     pour ne jamais décrire autre chose que ce qui est projeté.
     """
     form = inputs['form']
+    budget = inputs['budget']
+    income = sum(float(e['taxable_income']) for e in budget['earners'])
     parts = [
         f"{form['age']} ans, retraite à {form['retirement_age']} ans",
-        f"{fr_euros(form['annual_income'])} de revenu annuel",
-        f"{fr_euros(form['monthly_amount'])} épargnés par mois",
+        f"{fr_euros(income)} de revenus imposables",
+        f"{fr_euros(budget['current_expenses'])} de dépenses courantes par an",
     ]
+    if budget.get('rent'):
+        parts.append(f"un loyer de {fr_euros(float(budget['rent']) / 12)} par mois")
     placed = sum(float(h['value']) for h in inputs.get('holdings') or [])
     if placed:
         parts.append(f"{fr_euros(placed)} déjà placés")
@@ -74,4 +78,4 @@ def describe_example(inputs: Mapping[str, Any]) -> str:
                      f"dans {project['start_year']} ans")
     household = "couple imposé ensemble" if form.get('couple') else "personne seule"
     return (f"Exemple fictif : {household}, " + ", ".join(parts)
-            + ". Saisissez votre profil pour remplacer l'exemple.")
+            + ". L'épargne en découle. Saisissez votre profil pour remplacer l'exemple.")

@@ -564,10 +564,12 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
 
     Seules les valeurs saisies sont transmises : rien n'est complété à la place
     de l'utilisateur. Les clés attendues sont ``age``, ``retirement_age``,
-    ``annual_income``, ``monthly_amount``, ``annual_increase`` et ``holdings``
-    (liste de dictionnaires ``placement``, ``value``, ``contributions``,
-    ``years_held``) ; ``annual_expenses``, ``max_equity`` et ``min_bond`` sont
-    facultatives (``None`` si non renseignées).
+    ``annual_income`` et ``holdings`` (liste de dictionnaires ``placement``,
+    ``value``, ``contributions``, ``years_held``) ; ``annual_expenses``,
+    ``max_equity`` et ``min_bond`` sont facultatives (``None`` si non
+    renseignées). ``monthly_amount`` et ``annual_increase`` donnent des
+    versements fixes ; sans eux, le profil n'en porte aucun et l'épargne vient
+    du budget du foyer (voir :func:`run_projection`).
 
     Raises:
         KeyError: une saisie obligatoire manque.
@@ -596,7 +598,7 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
             'investment_preferences': {'time_horizon': horizon},
             'constraints': constraints,
         },
-        'contribution_schedule': [{
+        'contribution_schedule': [] if form.get('monthly_amount') is None else [{
             'start_year': 0,
             'end_year': horizon,
             'monthly_amount': float(form['monthly_amount']),
@@ -669,8 +671,11 @@ def run_projection(
         'contributions_source': 'profile',
     }
     if budget is not None:
+        # Sans versements au profil, aucune épargne actuelle n'est connue : le
+        # budget exige alors ses dépenses courantes.
+        has_schedule = bool(profile_config.get('contribution_schedule'))
         table = build_budget(budget, catalog=catalog, horizon=horizon,
-                             annual_savings_now=float(flows[0]))
+                             annual_savings_now=float(flows[0]) if has_schedule else None)
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
                 + (RENTAL_GAPS if budget.get('properties') else []))
         budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
