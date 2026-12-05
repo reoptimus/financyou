@@ -22,6 +22,11 @@ from plotly.colors import sample_colorscale
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from investment_calculator.modules.net_returns import net_return_moments
+from investment_calculator.modules.placement_optimizer import (
+    OptimizationError,
+    efficient_frontier,
+)
 from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
@@ -44,6 +49,7 @@ from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
     BAND_COLORS,
     LINE_STRONG,
+    MUTED,
     NEGATIVE,
     PAGE_STYLE,
     PLACEMENT_COLORS,
@@ -1142,6 +1148,100 @@ def display_method(results, show_timeline):
     st.markdown("#### Limites connues du calcul")
     for gap in plan['known_gaps']:
         st.markdown(f"- {gap}")
+    display_expert(plan)
+
+
+FRONTIER_POINTS = 20
+
+
+def display_expert(plan):
+    """
+    Mode expert : pour une durée choisie, la frontière efficiente des rendements
+    nets et la répartition retenue. Tout vient des entrées de l'optimisation du
+    plan ; rien n'est recalculé autrement.
+    """
+    net = plan.get('net_returns')
+    constraints = plan.get('weight_constraints')
+    if net is None or constraints is None:
+        return
+    with st.expander("Mode expert : frontière efficiente par durée"):
+        durations = [int(h) for h in plan['weights_by_horizon'].columns]
+        duration = st.select_slider(
+            "Durée de placement", durations, durations[len(durations) // 2],
+            format_func=lambda h: f"{h} an" + ("s" if h > 1 else ""), key="expert_duration",
+        )
+        catalog = load_placement_catalog(plan['placement_catalog'])
+        weights = plan['weights_by_horizon'][duration]
+        try:
+            frontier = efficient_frontier(net, duration, constraints, n_points=FRONTIER_POINTS)
+        except OptimizationError as error:
+            st.warning(f"Frontière non calculée pour {duration} ans : {error}")
+            return
+        chosen = portfolio_point(net, duration, weights)
+        st.plotly_chart(frontier_chart(frontier, chosen, placement_points(net, duration, catalog)),
+                        use_container_width=True, config=PLOTLY_CONFIG)
+        st.caption(
+            f"Votre répartition à {duration} an(s) : rendement net attendu "
+            f"{fr_percent(chosen[0])} par an, volatilité {fr_percent(chosen[1])} par an. "
+            "Rendements nets de frais et d'impôts, annualisés sur la durée ; volatilité : "
+            "écart-type de ce rendement entre les scénarios du calcul. Un placement seul "
+            "peut se trouver au-dessus de la frontière : la frontière respecte les plafonds "
+            "des enveloppes, un placement seul les ignorerait."
+        )
+        omitted = FRONTIER_POINTS - len(frontier)
+        if omitted > 0:
+            st.caption(f"{omitted} point(s) de la frontière omis : le solveur ne les atteint "
+                       "pas sous les plafonds des enveloppes.")
+        st.caption(
+            "La répartition retenue est la moyenne des optimisations de plusieurs paquets de "
+            "scénarios : elle peut se trouver un peu sous la frontière, estimée sur tous "
+            "les scénarios. Elle renonce à un optimum fragile pour une répartition stable."
+        )
+
+
+def portfolio_point(net, horizon, weights):
+    """Rendement net annualisé attendu et volatilité d'une répartition."""
+    mean, cov = net_return_moments(net, horizon)
+    w = weights.reindex(mean.index).fillna(0.0).to_numpy()
+    variance = float(w @ cov.to_numpy() @ w)
+    return float(w @ mean.to_numpy()), max(variance, 0.0) ** 0.5
+
+
+def placement_points(net, horizon, catalog):
+    """Rendement attendu et volatilité de chaque placement seul, par libellé."""
+    mean, cov = net_return_moments(net, horizon)
+    return pd.DataFrame({
+        'label': [catalog.placement(pid)['label'] for pid in mean.index],
+        'return': mean.to_numpy(),
+        'volatility': [max(float(cov.loc[pid, pid]), 0.0) ** 0.5 for pid in mean.index],
+    })
+
+
+def frontier_chart(frontier, chosen, placements):
+    """Frontière, placements seuls et répartition retenue, en % par an."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=frontier['volatility'] * 100, y=frontier['return'] * 100, mode='lines',
+        name="Frontière efficiente", line={'color': LINE_STRONG, 'width': 2},
+        hovertemplate="Volatilité %{x:.1f} %<br>Rendement %{y:.2f} %<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter(
+        x=placements['volatility'] * 100, y=placements['return'] * 100, mode='markers',
+        name="Placements seuls", text=placements['label'],
+        marker={'color': MUTED, 'size': 7},
+        hovertemplate="%{text}<br>Volatilité %{x:.1f} %<br>Rendement %{y:.2f} %<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter(
+        x=[chosen[1] * 100], y=[chosen[0] * 100], mode='markers', name="Votre répartition",
+        marker={'color': PRIMARY, 'size': 14, 'symbol': 'star'},
+        hovertemplate="Votre répartition<br>Volatilité %{x:.1f} %<br>"
+                      "Rendement %{y:.2f} %<extra></extra>",
+    ))
+    fig.update_xaxes(title="Volatilité (% par an)", ticksuffix=" %")
+    fig.update_yaxes(title="Rendement net (% par an)", ticksuffix=" %")
+    fig.update_layout(legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.25, 'x': 0},
+                      margin={'t': 8}, height=420)
+    return fig
 
 
 def contributions_source_text(total_contributions):

@@ -161,6 +161,9 @@ def plan_tranches(
         'constraints_explanation': constraints.explanation,
         'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS],
         'excluded_placements': excluded,
+        # Entrées de l'optimisation, pour tracer la frontière de chaque durée.
+        'net_returns': net,
+        'weight_constraints': constraints,
     }
     if holdings:
         results['existing_holdings'] = [
