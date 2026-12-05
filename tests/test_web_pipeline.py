@@ -272,7 +272,9 @@ def test_projets_saisis_dans_l_application() -> None:
     for field, value in zip(fields, (3, 15_000.0, 0.0, 0, 0.0), strict=True):
         field.set_value(value)
     _click(app, 'Ajouter le projet')
-    assert app.session_state['projects'] == [PROJECT_ROWS[0]]
+    (row,) = app.session_state['projects']
+    assert {k: row[k] for k in PROJECT_ROWS[0]} == PROJECT_ROWS[0]
+    assert row['template'] == 'custom'
     assert app.session_state['available_savings'] == 20_000.0
     app.session_state['budget'] = APP_BUDGET
     app.session_state['page'] = 'Projection'
