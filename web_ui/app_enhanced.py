@@ -26,6 +26,8 @@ from investment_calculator.modules.net_returns import net_return_moments
 from investment_calculator.modules.placement_optimizer import (
     OptimizationError,
     efficient_frontier,
+    optimize_horizon,
+    optimize_horizon_resampled,
 )
 from investment_calculator.placement_catalog import (
     list_placement_catalogs,
@@ -39,6 +41,7 @@ from web_ui.pipeline import (
     build_property,
     dependent_years_from_ages,
     future_children,
+    resampling_batches,
     run_projection,
     tranche_label,
     work_changes_by_earner,
@@ -1148,17 +1151,18 @@ def display_method(results, show_timeline):
     st.markdown("#### Limites connues du calcul")
     for gap in plan['known_gaps']:
         st.markdown(f"- {gap}")
-    display_expert(plan)
+    display_expert(plan, results['inputs'].get('risk_aversion'))
 
 
 FRONTIER_POINTS = 20
 
 
-def display_expert(plan):
+def display_expert(plan, risk_aversion):
     """
-    Mode expert : pour une durée choisie, la frontière efficiente des rendements
-    nets et la répartition retenue. Tout vient des entrées de l'optimisation du
-    plan ; rien n'est recalculé autrement.
+    Mode expert : pour une durée et une aversion au risque choisies, la
+    frontière efficiente des rendements nets et la répartition. Tout vient des
+    entrées de l'optimisation du plan ; une autre aversion relance la même
+    optimisation (rééchantillonnée de la même façon) sur cette seule durée.
     """
     net = plan.get('net_returns')
     constraints = plan.get('weight_constraints')
@@ -1166,23 +1170,43 @@ def display_expert(plan):
         return
     with st.expander("Mode expert : frontière efficiente par durée"):
         durations = [int(h) for h in plan['weights_by_horizon'].columns]
-        duration = st.select_slider(
+        col1, col2 = st.columns(2)
+        duration = col1.select_slider(
             "Durée de placement", durations, durations[len(durations) // 2],
             format_func=lambda h: f"{h} an" + ("s" if h > 1 else ""), key="expert_duration",
         )
+        steps = RISK_AVERSION_STEPS
+        default = risk_aversion if risk_aversion in steps else steps[len(steps) // 2]
+        aversion = col2.select_slider(
+            "Aversion au risque", steps, default, key="expert_aversion",
+            format_func=lambda value: fr_amount(value, 1),
+            help="Pour voir où une autre aversion placerait la répartition sur la "
+                 "frontière. Le résultat de la projection garde l'aversion du panneau.",
+        )
         catalog = load_placement_catalog(plan['placement_catalog'])
-        weights = plan['weights_by_horizon'][duration]
         try:
             frontier = efficient_frontier(net, duration, constraints, n_points=FRONTIER_POINTS)
+            other = None
+            if aversion != risk_aversion:
+                other = portfolio_point(net, duration, allocation_for(
+                    net, duration, constraints, aversion))
         except OptimizationError as error:
-            st.warning(f"Frontière non calculée pour {duration} ans : {error}")
+            st.warning(f"Calcul impossible pour {duration} ans : {error}")
             return
-        chosen = portfolio_point(net, duration, weights)
-        st.plotly_chart(frontier_chart(frontier, chosen, placement_points(net, duration, catalog)),
-                        use_container_width=True, config=PLOTLY_CONFIG)
+        chosen = portfolio_point(net, duration, plan['weights_by_horizon'][duration])
+        st.plotly_chart(
+            frontier_chart(frontier, chosen, placement_points(net, duration, catalog),
+                           other=other, other_label=f"Aversion {fr_amount(aversion, 1)}"),
+            use_container_width=True, config=PLOTLY_CONFIG,
+        )
         st.caption(
             f"Votre répartition à {duration} an(s) : rendement net attendu "
-            f"{fr_percent(chosen[0])} par an, volatilité {fr_percent(chosen[1])} par an. "
+            f"{fr_percent(chosen[0])} par an, volatilité {fr_percent(chosen[1])} par an."
+            + ("" if other is None else
+               f" Avec une aversion de {fr_amount(aversion, 1)} : {fr_percent(other[0])} "
+               f"par an, volatilité {fr_percent(other[1])}.")
+        )
+        st.caption(
             "Rendements nets de frais et d'impôts, annualisés sur la durée ; volatilité : "
             "écart-type de ce rendement entre les scénarios du calcul. Un placement seul "
             "peut se trouver au-dessus de la frontière : la frontière respecte les plafonds "
@@ -1193,10 +1217,21 @@ def display_expert(plan):
             st.caption(f"{omitted} point(s) de la frontière omis : le solveur ne les atteint "
                        "pas sous les plafonds des enveloppes.")
         st.caption(
-            "La répartition retenue est la moyenne des optimisations de plusieurs paquets de "
+            "Chaque répartition est la moyenne des optimisations de plusieurs paquets de "
             "scénarios : elle peut se trouver un peu sous la frontière, estimée sur tous "
             "les scénarios. Elle renonce à un optimum fragile pour une répartition stable."
         )
+
+
+def allocation_for(net, horizon, constraints, risk_aversion):
+    """Répartition d'une durée pour une aversion donnée, rééchantillonnée comme le plan."""
+    n_batches = resampling_batches(len(net.scenario_ids))
+    if n_batches is None:
+        allocation = optimize_horizon(net, horizon, constraints, risk_aversion=risk_aversion)
+    else:
+        allocation = optimize_horizon_resampled(
+            net, horizon, constraints, n_batches=n_batches, risk_aversion=risk_aversion)
+    return allocation.weights
 
 
 def portfolio_point(net, horizon, weights):
@@ -1217,8 +1252,11 @@ def placement_points(net, horizon, catalog):
     })
 
 
-def frontier_chart(frontier, chosen, placements):
-    """Frontière, placements seuls et répartition retenue, en % par an."""
+def frontier_chart(frontier, chosen, placements, other=None, other_label=None):
+    """
+    Frontière, placements seuls et répartition retenue, en % par an ; ``other``
+    marque la répartition d'une autre aversion au risque.
+    """
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=frontier['volatility'] * 100, y=frontier['return'] * 100, mode='lines',
@@ -1237,6 +1275,13 @@ def frontier_chart(frontier, chosen, placements):
         hovertemplate="Votre répartition<br>Volatilité %{x:.1f} %<br>"
                       "Rendement %{y:.2f} %<extra></extra>",
     ))
+    if other is not None:
+        fig.add_trace(go.Scatter(
+            x=[other[1] * 100], y=[other[0] * 100], mode='markers', name=other_label,
+            marker={'color': TIMELINE_LINE, 'size': 13, 'symbol': 'diamond'},
+            hovertemplate=f"{other_label}<br>Volatilité %{{x:.1f}} %<br>"
+                          "Rendement %{y:.2f} %<extra></extra>",
+        ))
     fig.update_xaxes(title="Volatilité (% par an)", ticksuffix=" %")
     fig.update_yaxes(title="Rendement net (% par an)", ticksuffix=" %")
     fig.update_layout(legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.25, 'x': 0},
@@ -1694,6 +1739,7 @@ def run_analysis(form):
     inputs = {
         'fingerprint': inputs_fingerprint(),
         'form': copy.deepcopy(form),
+        'risk_aversion': st.session_state.risk_aversion,
         'available_savings': st.session_state.available_savings,
     }
     budget = _budget_with_loans()

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -82,3 +83,31 @@ def test_la_frontiere_va_jusqu_au_rendement_de_votre_repartition(plan) -> None:
         frontier = efficient_frontier(net, int(horizon), constraints, n_points=20)
         chosen, _ = portfolio_point(net, int(horizon), plan["weights_by_horizon"][horizon])
         assert frontier["return"].max() >= chosen - 1e-9
+
+
+def test_une_autre_aversion_se_marque_a_cote_de_votre_repartition(plan) -> None:
+    from web_ui.app_enhanced import allocation_for
+
+    net, constraints = plan["net_returns"], plan["weight_constraints"]
+    horizon = int(plan["weights_by_horizon"].columns[-1])
+    prudent = portfolio_point(net, horizon, allocation_for(net, horizon, constraints, 20.0))
+    hardi = portfolio_point(net, horizon, allocation_for(net, horizon, constraints, 0.5))
+    assert prudent[1] < hardi[1] and prudent[0] < hardi[0]
+    # Même aversion que le plan : même répartition que le plan.
+    same = allocation_for(net, horizon, constraints, 5.0)
+    assert np.allclose(same.to_numpy(), plan["weights_by_horizon"][horizon].to_numpy(),
+                       atol=1e-6)
+    fig = frontier_chart(pd.DataFrame({"return": [0.02], "volatility": [0.01]}), prudent,
+                         pd.DataFrame({"label": [], "return": [], "volatility": []}),
+                         other=hardi, other_label="Aversion 0,5")
+    assert fig.data[-1].name == "Aversion 0,5"
+
+
+def test_le_curseur_d_aversion_part_de_celle_du_calcul() -> None:
+    app = AppTest.from_file(APP, default_timeout=300).run()
+    next(b for b in app.button if b.label == "Essayer avec un exemple").click().run()
+    slider = app.select_slider(key="expert_aversion")
+    assert slider.value == 5.0
+    slider.set_value(20.0).run()
+    assert not app.exception
+    assert any("Avec une aversion de 20" in c.value for c in app.caption)
