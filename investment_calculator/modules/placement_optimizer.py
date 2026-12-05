@@ -252,8 +252,12 @@ def optimize_horizon(
 
     Objectifs :
 
-    - ``mean_variance`` : maximise ``w·μ − (λ/2) w'Σw`` (``risk_aversion`` = λ),
-      comme ``gen_alpha_optim.R`` ;
+    - ``mean_variance`` : maximise ``w·μ − (λH/2) w'Σw`` (``risk_aversion`` = λ),
+      où μ et Σ sont les moments du rendement net annualisé. ``H·w'Σw`` est la
+      variance du rendement cumulé sur H années : une même aversion place le
+      portefeuille au même endroit de chaque frontière (ADR 0004). Le R
+      (``gen_alpha_optim.R``) pénalisait la variance annualisée, qui baisse
+      avec H : l'aversion cessait de jouer sur les longues durées ;
     - ``min_volatility`` : variance minimale ;
     - ``target_return`` : variance minimale à rendement net ``target_return`` ;
     - ``max_sharpe`` : ratio de Sharpe maximal au-dessus de ``risk_free_rate``.
@@ -280,7 +284,7 @@ def optimize_horizon(
 
     label = f"{objective} (H={horizon})"
     if objective == "mean_variance":
-        lam = _required_param(risk_aversion, "risk_aversion", objective)
+        lam = _required_param(risk_aversion, "risk_aversion", objective) * horizon
         weights = _solve(lambda w: -(float(w @ mu) - 0.5 * lam * variance(w)), constraints, label)
     elif objective == "min_volatility":
         weights = _solve(variance, constraints, label)
@@ -322,7 +326,9 @@ def _required_param(value: float | None, name: str, objective: str) -> float:
 
 
 def _certainty_equivalent(allocation: HorizonAllocation, risk_aversion: float) -> float:
-    return allocation.expected_return - 0.5 * risk_aversion * allocation.volatility**2
+    """Équivalent certain annualisé, avec la pénalité de :func:`optimize_horizon` (ADR 0004)."""
+    penalty = risk_aversion * allocation.horizon
+    return allocation.expected_return - 0.5 * penalty * allocation.volatility**2
 
 
 def envelope_value(
