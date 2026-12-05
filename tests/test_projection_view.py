@@ -98,4 +98,5 @@ def test_essayer_avec_un_exemple_affiche_la_reponse() -> None:
     assert "À 60 ans, votre patrimoine net serait d'environ" in html
     assert any(i.value.startswith("Exemple fictif") for i in app.info)
     assert [t.label for t in app.tabs] == [
-        "Vos placements", "Vos projets", "Budget année par année", "Méthode et limites"]
+        "Vos placements", "Vos projets", "Budget année par année", "Et si…",
+        "Méthode et limites"]

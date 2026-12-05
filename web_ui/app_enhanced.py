@@ -1073,6 +1073,8 @@ def display_results(results):
         labels.append("Vos projets")
     if 'budget' in results:
         labels.append("Budget année par année")
+    if 'budget' in results['inputs']:
+        labels.append("Et si…")
     labels.append("Méthode et limites")
     tabs = dict(zip(labels, st.tabs(labels), strict=True))
     catalog = load_placement_catalog(plan['placement_catalog'])
@@ -1090,6 +1092,9 @@ def display_results(results):
     if 'budget' in results:
         with tabs["Budget année par année"]:
             display_budget(results['budget'])
+    if "Et si…" in tabs:
+        with tabs["Et si…"]:
+            display_what_if(results)
     with tabs["Méthode et limites"]:
         display_method(results, show_timeline=not has_projects)
 
@@ -1741,26 +1746,147 @@ def run_analysis(form):
         'form': copy.deepcopy(form),
         'risk_aversion': st.session_state.risk_aversion,
         'available_savings': st.session_state.available_savings,
+        'budget': copy.deepcopy(_budget_with_loans()),
     }
-    budget = _budget_with_loans()
+    try:
+        return project(form, inputs['budget'], st.session_state.risk_aversion) | {
+            'inputs': inputs}
+    except (ValueError, NotImplementedError) as error:
+        st.error(f"Calcul impossible : {error}")
+        return None
+
+
+def project(form, budget, risk_aversion):
+    """La projection d'un profil, d'un budget et d'une aversion, avec le reste de la saisie."""
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
     profile_config = build_profile_config({**form, 'annual_income': income,
                                            'holdings': st.session_state.holdings})
-    try:
-        return run_projection(
-            profile_config,
-            num_scenarios=st.session_state.num_scenarios,
-            catalog_id=st.session_state.catalog_id,
-            risk_aversion=st.session_state.risk_aversion,
-            couple=form['couple'],
-            projects=build_projects(st.session_state.projects),
-            available_savings=st.session_state.available_savings,
-            budget=budget,
-        ) | {'inputs': inputs}
-    except (ValueError, NotImplementedError) as error:
-        st.error(f"Calcul impossible : {error}")
-        return None
+    return run_projection(
+        profile_config,
+        num_scenarios=st.session_state.num_scenarios,
+        catalog_id=st.session_state.catalog_id,
+        risk_aversion=risk_aversion,
+        couple=form['couple'],
+        projects=build_projects(st.session_state.projects),
+        available_savings=st.session_state.available_savings,
+        budget=budget,
+    )
+
+
+# « Et si… » : une hypothèse changée à la fois, sur une copie de la saisie.
+WHAT_IFS = {
+    'spend_less': "Je dépense 100 € de moins par mois",
+    'retire_later': "Je pars à la retraite 2 ans plus tard",
+    'less_risk': "Je prends moins de risque (aversion doublée)",
+    'more_risk': "Je prends plus de risque (aversion divisée par deux)",
+}
+
+
+def apply_what_if(what_if, form, budget, risk_aversion):
+    """
+    Copie de la saisie avec une seule hypothèse changée ; la saisie d'origine
+    n'est pas touchée. Rend ``(form, budget, risk_aversion)``.
+    """
+    form, budget = copy.deepcopy(form), copy.deepcopy(budget)
+    if what_if == 'spend_less':
+        budget['current_expenses'] = max(float(budget['current_expenses']) - 1_200.0, 0.0)
+    elif what_if == 'retire_later':
+        form['retirement_age'] = int(form['retirement_age']) + 2
+        for earner in budget['earners']:
+            if earner.get('retirement_year') is not None:
+                earner['retirement_year'] = int(earner['retirement_year']) + 2
+    elif what_if == 'less_risk':
+        risk_aversion = min(risk_aversion * 2, RISK_AVERSION_STEPS[-1])
+    elif what_if == 'more_risk':
+        risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
+    else:
+        raise ValueError(f"Hypothèse inconnue : {what_if!r}. Choisissez parmi {list(WHAT_IFS)}.")
+    return form, budget, risk_aversion
+
+
+def display_what_if(results):
+    """Comparer le calcul affiché à la même saisie avec une hypothèse changée."""
+    st.caption("Une seule hypothèse change, sur une copie de votre saisie.")
+    what_if = st.radio("Hypothèse", list(WHAT_IFS), format_func=WHAT_IFS.get,
+                       key="what_if_choice", label_visibility="collapsed")
+    if is_stale(results):
+        st.info("Votre saisie a changé depuis ce calcul : recalculez d'abord, puis "
+                "comparez.")
+        return
+    inputs = results['inputs']
+    stored = st.session_state.get('what_if')
+    if stored and (stored['fingerprint'] != inputs['fingerprint']
+                   or stored['what_if'] != what_if):
+        stored = None
+    if stored is None and st.button("Comparer", type="primary", key="what_if_run"):
+        form, budget, aversion = apply_what_if(
+            what_if, inputs['form'], inputs['budget'], inputs['risk_aversion'])
+        try:
+            with st.spinner("Calcul de l'hypothèse en cours..."):
+                other = project(form, budget, aversion)
+        except (ValueError, NotImplementedError) as error:
+            st.error(f"Calcul impossible avec cette hypothèse : {error}")
+            return
+        stored = {'fingerprint': inputs['fingerprint'], 'what_if': what_if,
+                  'results': other, 'age': int(form['age'])}
+        st.session_state.what_if = stored
+    if stored is None:
+        return
+    other = stored['results']
+    age = int(inputs['form']['age'])
+    st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if]), unsafe_allow_html=True)
+    st.plotly_chart(what_if_chart(results['wealth_bands'], other['wealth_bands'], age,
+                                  WHAT_IFS[what_if]),
+                    use_container_width=True, config=PLOTLY_CONFIG)
+    st.caption("Courbes : médiane et 9 scénarios sur 10, avant impôt de sortie. Tableau : "
+               "à l'horizon de chaque calcul, après impôt de sortie.")
+    if other['plan']['horizon'] == results['plan']['horizon']:
+        st.caption("Même horizon, mêmes scénarios économiques (graine fixe) : l'écart vient "
+                   "de l'hypothèse, pas du hasard des tirages.")
+    else:
+        st.caption("L'horizon change : les scénarios économiques sont tirés à nouveau sur la "
+                   "nouvelle durée, et une partie de l'écart vient de ces tirages.")
+
+
+def what_if_table(base, other, age, label):
+    """Médiane, fourchette et rendement des deux calculs, et l'écart de médiane."""
+    def column(results):
+        plan = results['plan']
+        statistics = plan['statistics']
+        irr = plan['internal_rate_of_return']['median']
+        return [f"{age + plan['horizon']} ans", fr_euros(statistics['median_terminal_wealth']),
+                f"{fr_euros(statistics['percentiles']['5'])} à "
+                f"{fr_euros(statistics['percentiles']['95'])}",
+                "" if irr is None else f"{fr_percent(irr)} par an"]
+
+    gap = (other['plan']['statistics']['median_terminal_wealth']
+           - base['plan']['statistics']['median_terminal_wealth'])
+    rows = ["Horizon", "Patrimoine net médian", "9 scénarios sur 10", "Rendement net"]
+    table = pd.DataFrame({"Votre calcul": column(base), label: column(other)}, index=rows)
+    return (table.to_html(classes="fy-compare", border=0)
+            + f"<p><b>Écart de médiane : {'+' if gap >= 0 else '−'}"
+            f"{fr_euros(abs(gap))}</b></p>")
+
+
+def what_if_chart(base, other, age, label):
+    """Médianes et bandes 5–95 % des deux calculs, par âge."""
+    fig = go.Figure()
+    for bands, name, color in ((base, "Votre calcul", PRIMARY), (other, label, TIMELINE_LINE)):
+        ages = bands.index + age
+        fig.add_scatter(x=ages, y=bands['p95'], mode='lines', line={'width': 0},
+                        showlegend=False, hoverinfo='skip')
+        fig.add_scatter(x=ages, y=bands['p5'], mode='lines', line={'width': 0},
+                        fill='tonexty', fillcolor=_with_alpha(color, 0.15), showlegend=False,
+                        hoverinfo='skip')
+        fig.add_scatter(x=ages, y=bands['p50'], mode='lines', name=name,
+                        line={'color': color, 'width': 3},
+                        hovertemplate="%{y:,.0f} €<extra>" + name + "</extra>")
+    fig.update_xaxes(title="Âge")
+    fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode='tozero')
+    fig.update_layout(legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.2, 'x': 0},
+                      margin={'t': 8}, height=380)
+    return fig
 
 
 def main():

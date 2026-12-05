@@ -245,6 +245,11 @@ p.fy-answer b { font-weight: 700; color: %(primary)s; }
 .fy-facts { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; margin: 1rem 0 0.5rem 0;
             font-size: 0.9rem; color: %(muted)s; }
 .fy-facts b { color: %(ink)s; font-weight: 600; }
+.fy-compare { width: 100%%; border-collapse: collapse; font-size: 0.92rem; }
+.fy-compare th, .fy-compare td { padding: 0.45rem 0.5rem; text-align: left;
+    border: none; border-bottom: 1px solid %(line)s; vertical-align: top; }
+.fy-compare thead th { color: %(muted)s; font-weight: 600; }
+.fy-compare tbody th { color: %(muted)s; font-weight: 500; }
 
 /* Téléphone. */
 @media (max-width: 640px) {
