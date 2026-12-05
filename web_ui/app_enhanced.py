@@ -10,6 +10,7 @@ import copy
 import json
 import sys
 import textwrap
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -96,7 +97,7 @@ RENTAL_LABELS = {
     'name': 'Bien', 'price': 'Coût total (€)', 'down_payment': 'Apport (€)',
     'loan_rate': 'Taux', 'loan_years': 'Durée', 'gross_yield': 'Rendement brut',
     'collected_share': 'Part encaissée', 'annual_charges': 'Charges (€)',
-    'rent_growth': 'Évolution du loyer', 'purchase_year': 'Achat (année)',
+    'rent_growth': 'Évolution du loyer', 'purchase_year': 'Achat',
     'market_value': 'Valeur hors frais (€)', 'landlord_status': 'Bailleur privé',
     'housing_type': 'Logement',
 }
@@ -459,8 +460,10 @@ def page_projects():
     )
     projects = st.session_state.projects
     if projects:
-        table = pd.DataFrame(projects).rename(columns={
-            'name': 'Projet', 'start_year': 'Début (dans n ans)',
+        table = pd.DataFrame(projects)
+        table.insert(1, 'Début', table['start_year'].map(when))
+        table = table.drop(columns='start_year').rename(columns={
+            'name': 'Projet',
             'initial_payment': 'Versement initial (€)', 'annual_payment': 'Versement annuel (€)',
             'duration_years': 'Durée (ans)', 'resale': 'Revente (€)',
         })
@@ -494,6 +497,7 @@ def page_projects():
     template = TEMPLATES[template_id]
     st.caption(template.description)
     st.caption("Pour un bien acheté pour être loué, utilisez la page Locatif.")
+    years_hint()
     with st.form("add_project"):
         name = st.text_input("Nom du projet")
         values = {}
@@ -530,8 +534,10 @@ def render_work_changes():
     )
     changes = st.session_state.work_changes
     if changes:
-        show_table(pd.DataFrame(changes).assign(earner=lambda t: t['earner'] + 1).rename(columns={
-            'name': 'Projet', 'earner': 'Adulte', 'start_year': 'Début (dans n ans)',
+        show_table(pd.DataFrame(changes).assign(
+            earner=lambda t: t['earner'] + 1, start_year=lambda t: t['start_year'].map(when),
+        ).rename(columns={
+            'name': 'Projet', 'earner': 'Adulte', 'start_year': 'Début',
             'years': 'Durée (ans)', 'worked_share': 'Part travaillée',
         }), percents=['Part travaillée'])
         if st.button("Retirer le dernier temps partiel ou congé"):
@@ -542,6 +548,7 @@ def render_work_changes():
                 "la page Budget.")
         return
     adults = len(st.session_state.budget['earners'])
+    years_hint()
     with st.form("add_work_change"):
         name = st.text_input("Nom (temps partiel, congé parental, année sabbatique…)",
                              key="work_name")
@@ -621,6 +628,21 @@ def page_budget():
     saved = st.session_state.budget or {}
     home_answers = render_home_questions(saved.get('home'), saved.get('rent'))
     adults = 2 if form['couple'] else 1
+    # Hors du formulaire : le nombre d'enfants fixe le nombre de champs qui suivent.
+    st.markdown("### Enfants")
+    col1, col2 = st.columns(2)
+    n_children = col1.number_input(
+        "Enfants à charge aujourd'hui", 0, 10, len(saved.get('children_ages', [])), 1,
+        key="n_children",
+    )
+    n_coming = col2.number_input(
+        "Naissances ou adoptions à venir", 0, 10, len(saved.get('future_children', [])), 1,
+        key="n_coming",
+        help="Chaque enfant à venir compte une part fiscale de plus et augmente les "
+             "dépenses, de son arrivée jusqu'à l'âge de fin de charge.",
+    )
+    this_year = date.today().year
+    years_hint()
     with st.form("budget_form"):
         earners = []
         for k in range(adults):
@@ -649,25 +671,31 @@ def page_budget():
                             'retirement_year': retire, 'replacement_rate': _percent(replacement)})
         st.markdown("### Foyer")
         col1, col2 = st.columns(2)
-        children = col1.text_input(
-            "Âge de chaque enfant à charge, séparés par des virgules (vide si aucun)",
-            ", ".join(str(a) for a in saved.get('children_ages', [])),
-            help="Les enfants à charge au titre de votre impôt : ils donnent les parts "
-                 "du quotient familial.",
-        )
+        saved_ages = saved.get('children_ages', [])
+        ages_input = [
+            col1.number_input(
+                f"Âge de l'enfant {k + 1}", 0, 40,
+                saved_ages[k] if k < len(saved_ages) else None, 1, key=f"child_age{k}",
+                help="Les enfants à charge au titre de votre impôt : ils donnent les "
+                     "parts du quotient familial.",
+            )
+            for k in range(n_children)
+        ]
+        saved_coming = [c['arrival_year'] for c in saved.get('future_children', [])]
+        arrivals_input = [
+            col1.number_input(
+                f"Arrivée de l'enfant à venir {k + 1}, dans combien d'années "
+                f"(0 = {this_year})", 0, 40,
+                saved_coming[k] if k < len(saved_coming) else None, 1, key=f"arrival{k}",
+            )
+            for k in range(n_coming)
+        ]
+        if not n_children and not n_coming:
+            col1.caption("Aucun enfant : indiquez-en le nombre au-dessus du formulaire.")
         end_age = col2.number_input(
             "Âge auquel ils cesseront d'être à votre charge", 0, 40,
             saved.get('children_end_age'), 1,
             help="Il dépend de votre foyer : études, rattachement au foyer fiscal.",
-        )
-        col1, col2 = st.columns(2)
-        arrivals = col1.text_input(
-            "Naissances ou adoptions à venir : dans combien d'années, séparées par des "
-            "virgules (vide si aucune)",
-            ", ".join(str(c['arrival_year']) for c in saved.get('future_children', [])),
-            help="Chaque enfant à venir compte une part fiscale de plus et augmente les "
-                 "dépenses, de son arrivée jusqu'à l'âge de fin de charge ci-dessus. "
-                 "Un enfant déjà né se saisit par son âge.",
         )
         childcare = col2.number_input(
             "Frais de garde annuels d'un enfant de moins de 6 ans (€, vide si aucun)",
@@ -708,19 +736,14 @@ def page_budget():
         except ValueError as error:
             st.error(str(error))
             return
-        try:
-            ages = [int(x) for x in children.replace(" ", "").split(",") if x]
-        except ValueError:
-            st.error("Âges des enfants : saisissez des nombres entiers séparés par des virgules.")
+        if None in ages_input or None in arrivals_input:
+            st.error("Renseignez l'âge de chaque enfant et l'arrivée de chaque enfant à "
+                     "venir, ou réduisez leur nombre au-dessus du formulaire.")
             return
+        ages = [int(a) for a in ages_input]
         try:
             years = dependent_years_from_ages(ages, end_age)
-            try:
-                arrival_years = [int(x) for x in arrivals.replace(" ", "").split(",") if x]
-            except ValueError:
-                raise ValueError("Enfants à venir : saisissez des nombres d'années entiers "
-                                 "séparés par des virgules.") from None
-            coming = future_children(arrival_years, end_age)
+            coming = future_children([int(a) for a in arrivals_input], end_age)
         except ValueError as error:
             st.error(str(error))
             return
@@ -818,6 +841,7 @@ def page_rentals():
     if properties:
         table = pd.DataFrame(properties).assign(
             landlord_status=lambda t: t['landlord_status'].map(LANDLORD_STATUSES),
+            purchase_year=lambda t: t['purchase_year'].map(when),
             housing_type=lambda t: t['housing_type'].map(HOUSING_TYPES),
         ).rename(columns=RENTAL_LABELS)
         show_table(table, euros=['Coût total (€)', 'Apport (€)', 'Charges (€)',
@@ -826,6 +850,7 @@ def page_rentals():
         if st.button("Retirer le dernier bien"):
             properties.pop()
             st.rerun()
+    years_hint()
     with st.form("add_property"):
         name = st.text_input("Nom du bien")
         col1, col2 = st.columns(2)
@@ -988,7 +1013,7 @@ def display_results(results):
                        "Saisissez le budget du foyer pour le proposer.")
     if has_projects:
         with tabs["Vos projets"]:
-            display_funding(funding)
+            display_funding(funding, age=results['inputs']['form']['age'])
             if 'capital_timeline' in results:
                 display_capital_timeline(results['capital_timeline'],
                                          results['inputs']['available_savings'])
@@ -1264,11 +1289,11 @@ def free_savings_chart(free_savings):
     return fig
 
 
-def display_funding(funding):
+def display_funding(funding, age):
     """Financement de chaque retrait : montant, part des scénarios où il suffit."""
     st.markdown("### Financement de vos projets")
     table = pd.DataFrame({
-        'Année': funding['year'],
+        'Quand': funding['year'].map(lambda n: when(n, age)),
         'Motif': funding['reason'],
         'Montant retiré': funding['amount'].map(fr_euros),
         'Financé dans': funding['funded_share'].map(lambda v: f"{fr_percent(v, 0)} des scénarios"),
@@ -1374,6 +1399,22 @@ def horizon_weights_chart(weights):
     fig.update_xaxes(side='top', tickfont={'size': 10})
     fig.update_yaxes(title="Durée de placement (années)", type='category', autorange='reversed')
     return fig
+
+
+def when(years_from_now, age=None):
+    """
+    Une année comptée depuis aujourd'hui, traduite en année civile et, si l'âge
+    est connu, en âge : 3 donne « 2029, à 43 ans ».
+    """
+    if age is None and st.session_state.get('form'):
+        age = st.session_state.form.get('age')
+    year = date.today().year + int(years_from_now)
+    return str(year) if age is None else f"{year}, à {int(age) + int(years_from_now)} ans"
+
+
+def years_hint():
+    """Rappel sous un formulaire : à quoi correspond l'année 0 des champs « dans n ans »."""
+    st.caption(f"Les années se comptent depuis aujourd'hui : 0 = {when(0)}, 5 = {when(5)}.")
 
 
 def show_table(table, euros=(), percents=()):

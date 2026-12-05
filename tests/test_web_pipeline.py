@@ -438,12 +438,18 @@ def test_budget_saisi_dans_l_application() -> None:
     assert app.session_state['loans'] == BUDGET['loans']
     app.radio(key='home_status').set_value('tenant').run()
     app.number_input(key='home_rent').set_value(0.0)
-    budget_fields = app.number_input[4:]
-    values = (40_000.0, 1.0, 12, 60.0, 25_000.0, 0.0, None, None, 15, 2_000.0, 40_000.0)
-    for field, value in zip(budget_fields, values, strict=True):
-        field.set_value(value)
-    app.text_input[1].set_value('10')
-    app.text_input[2].set_value('3')
+    # Un champ par enfant : leur nombre se choisit d'abord, hors du formulaire.
+    app.number_input(key='n_children').set_value(1)
+    app.number_input(key='n_coming').set_value(1).run()
+    values = {'inc0': 40_000.0, 'gro0': 1.0, 'ret0': 12, 'rep0': 60.0,
+              'inc1': 25_000.0, 'gro1': 0.0, 'ret1': None, 'rep1': None,
+              'child_age0': 10, 'arrival0': 3, 'expenses': 40_000.0}
+    for key, value in values.items():
+        app.number_input(key=key).set_value(value)
+    by_label = {f.label: f for f in app.number_input}
+    by_label["Âge auquel ils cesseront d'être à votre charge"].set_value(15)
+    next(f for label, f in by_label.items() if label.startswith("Frais de garde")).set_value(
+        2_000.0)
     _click(app, 'Enregistrer le budget')
     assert not app.error
     assert app.session_state['budget']['childcare_cost'] == pytest.approx(2_000.0)
