@@ -53,6 +53,6 @@ def test_un_reglage_du_panneau_rend_aussi_le_resultat_perime() -> None:
     app = AppTest.from_file(APP, default_timeout=300)
     app.run()
     _button(app, "Essayer avec un exemple").click().run()
-    app.sidebar.slider[0].set_value(50).run()
+    app.sidebar.slider[0].set_value(500).run()
     assert any("Votre saisie a changé" in w.value for w in app.warning)
     assert _answer_shown(app)
