@@ -48,6 +48,7 @@ from web_ui.pipeline import (
 )
 from web_ui.project_templates import FIELD_KINDS, TEMPLATES, project_row
 from web_ui.projection_view import describe_example, headline
+from web_ui.report_pdf import projection_pdf
 from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
     BAND_COLORS,
@@ -1048,6 +1049,10 @@ def display_results(results):
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
     st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
+    if not is_stale(results):
+        st.download_button("Télécharger le bilan (PDF)", data=report_bytes(results),
+                           file_name="financyou-bilan.pdf", mime="application/pdf",
+                           key="report_pdf")
 
     st.markdown("### Comment il évolue")
     st.caption(
@@ -1097,6 +1102,19 @@ def display_results(results):
             display_what_if(results)
     with tabs["Méthode et limites"]:
         display_method(results, show_timeline=not has_projects)
+
+
+def report_bytes(results):
+    """
+    Le bilan PDF du résultat affiché, construit une fois par résultat : Streamlit
+    réexécute la page à chaque clic, le PDF ne change qu'avec le calcul.
+    """
+    fingerprint = results['inputs']['fingerprint']
+    cached = st.session_state.get('report_pdf_cache')
+    if cached is None or cached[0] != fingerprint or cached[1] is not results:
+        st.session_state.report_pdf_cache = (fingerprint, results,
+                                             projection_pdf(results, catalog_label))
+    return st.session_state.report_pdf_cache[2]
 
 
 def facts_html(results):
