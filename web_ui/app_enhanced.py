@@ -68,9 +68,9 @@ st.set_page_config(
 PAGES = {
     "Accueil": "Home",
     "Profil": "Profile",
+    "Budget": "Budget",
     "Épargne": "Holdings",
     "Projets": "Projects",
-    "Budget": "Budget",
     "Locatif": "Rentals",
     "Projection": "Projection",
 }
@@ -220,7 +220,8 @@ def page_home():
         hero=True,
     )
     steps = [
-        ('Profile', "Profil et versements", "Âge, revenus, épargne mensuelle."),
+        ('Profile', "Profil", "Âge, horizon, foyer."),
+        ('Budget', "Budget", "Revenus et dépenses : votre épargne en découle."),
         ('Holdings', "Épargne existante", "Vos placements actuels."),
         ('Projects', "Projets", "Vos grandes dépenses à venir."),
         ('Projection', "Projection", "Votre répartition et votre patrimoine."),
@@ -251,9 +252,14 @@ def explain(text):
 
 
 def page_profile():
-    """Saisie du profil et des versements."""
-    page_header("Profil et versements", eyebrow="Votre situation", page='Profile',
-                lead="Votre situation et votre épargne. Rien n'est prérempli.")
+    """Saisie du profil : âge, horizon, foyer fiscal et contraintes."""
+    page_header("Profil", eyebrow="Votre situation", page='Profile',
+                lead="Votre âge, votre horizon et votre foyer. Rien n'est prérempli.")
+    explain(
+        "Vos revenus et vos dépenses se saisissent à l'étape suivante, le budget du "
+        "foyer : votre épargne de chaque année en découle, avec l'évolution de vos "
+        "revenus, vos loyers et vos crédits."
+    )
     saved = st.session_state.form or {}
 
     with st.form("profile"):
@@ -261,40 +267,15 @@ def page_profile():
         col1, col2 = st.columns(2)
         with col1:
             age = st.number_input("Âge actuel", 18, 100, saved.get('age'))
+        with col2:
             retirement_age = st.number_input(
                 "Âge de départ à la retraite (horizon de la projection)", 18, 100,
                 saved.get('retirement_age'),
             )
-            couple = st.checkbox(
-                "Imposition en couple (abattement de l'assurance-vie doublé)",
-                saved.get('couple', False),
-            )
-        with col2:
-            annual_income = st.number_input(
-                "Revenu annuel net (€)", 0.0, None, saved.get('annual_income'), 1000.0,
-                format=EURO_FORMAT,
-            )
-            annual_expenses = st.number_input(
-                "Dépenses annuelles (€, facultatif)", 0.0, None,
-                saved.get('annual_expenses'), 1000.0, format=EURO_FORMAT,
-            )
-
-        st.markdown("### Versements")
-        col1, col2 = st.columns(2)
-        with col1:
-            monthly_amount = st.number_input(
-                "Épargne mensuelle (€)", 0.0, None, saved.get('monthly_amount'), 50.0,
-                help="Estimation rapide : somme que vous épargnez en moyenne chaque mois, "
-                     "hors remboursement de crédits immobiliers. Si vous saisissez le budget "
-                     "du foyer, elle n'est plus utilisée : l'épargne découle alors de vos "
-                     "revenus et de vos dépenses.", format=EURO_FORMAT,
-            )
-        with col2:
-            increase = saved.get('annual_increase')
-            annual_increase = st.number_input(
-                "Hausse annuelle des versements (%), 0 pour un versement constant",
-                -20.0, 20.0, None if increase is None else increase * 100, 0.5,
-            )
+        couple = st.checkbox(
+            "Imposition en couple (abattement de l'assurance-vie doublé)",
+            saved.get('couple', False),
+        )
 
         st.markdown("### Contraintes (facultatives)")
         col1, col2 = st.columns(2)
@@ -321,11 +302,7 @@ def page_profile():
         submitted = st.form_submit_button("Enregistrer", type="primary")
 
     if submitted:
-        required = {
-            "âge actuel": age, "âge de départ à la retraite": retirement_age,
-            "revenu annuel": annual_income, "épargne mensuelle": monthly_amount,
-            "hausse annuelle des versements": annual_increase,
-        }
+        required = {"âge actuel": age, "âge de départ à la retraite": retirement_age}
         missing = [name for name, value in required.items() if value is None]
         if missing:
             st.error(f"À renseigner avant d'enregistrer : {', '.join(missing)}.")
@@ -334,15 +311,11 @@ def page_profile():
             'age': age,
             'retirement_age': retirement_age,
             'couple': couple,
-            'annual_income': annual_income,
-            'annual_expenses': annual_expenses,
-            'monthly_amount': monthly_amount,
-            'annual_increase': annual_increase / 100,
             'max_equity': max_equity / 100 if cap_equity else None,
             'min_bond': min_bond / 100 if floor_bond else None,
         }
         st.session_state.example = False
-        st.success("Profil enregistré.")
+        st.success("Profil enregistré. Étape suivante : le budget du foyer.")
 
 
 def page_holdings():
@@ -533,16 +506,19 @@ def _as_percent(value):
 
 def page_budget():
     """Budget du foyer : revenus et dépenses, dont l'épargne de chaque année découle."""
-    page_header("Budget du foyer", eyebrow="Facultatif", page='Budget',
-                lead="Revenus, impôt, loyer et crédits, année par année.")
+    page_header("Budget du foyer", eyebrow="Revenus et dépenses", page='Budget',
+                lead="Votre épargne n'est pas saisie : elle découle de vos revenus et de "
+                     "vos dépenses, année par année.")
     form = st.session_state.form
     if form is None:
-        st.warning("Enregistrez d'abord votre profil : l'épargne actuelle en vient.")
+        st.warning("Enregistrez d'abord votre profil : il dit si le foyer compte un ou "
+                   "deux adultes.")
         return
     explain(
-        "Saisissez vos revenus et vos dépenses : votre épargne de chaque année en "
-        "découle. Elle remplace l'épargne mensuelle du profil et alimente la projection "
-        "et le plan par tranches de vos projets."
+        "Chaque année, votre épargne est ce qui reste de vos revenus après impôt, "
+        "loyer, crédits et dépenses courantes. Elle suit l'évolution de vos revenus, "
+        "vos temps partiels, vos loyers encaissés et votre retraite, et alimente la "
+        "projection et le plan par tranches de vos projets."
     )
     loans = st.session_state.loans
     if loans:
@@ -681,9 +657,6 @@ def page_budget():
             'expenses_follow_income': follow, 'current_expenses': expenses,
         }
         st.success("Budget enregistré.")
-    if st.session_state.budget and st.button("Ne plus utiliser le budget"):
-        st.session_state.budget = None
-        st.rerun()
 
 
 def render_home_questions(home, rent):
@@ -855,6 +828,13 @@ def page_projection():
         return
     if st.session_state.get('example'):
         st.info(describe_example(st.session_state))
+    if st.session_state.budget is None:
+        st.warning("Saisissez le budget du foyer : votre épargne n'est pas saisie, elle "
+                   "découle de vos revenus et de vos dépenses.")
+        if st.button("Aller au budget", type="primary"):
+            st.session_state.page = "Budget"
+            st.rerun()
+        return
 
     # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
     banner = st.empty()
@@ -953,12 +933,7 @@ def facts_html(results):
     if irr is not None:
         facts.append(f"Rendement net de votre épargne <b>{fr_percent(irr)}</b> par an")
     facts.append(f"<b>{len(plan['net_terminal'])}</b> scénarios économiques")
-    if results.get('contributions_source') == 'budget':
-        facts.append("Épargne <b>tirée de votre budget</b>")
-    else:
-        monthly = results['inputs']['form'].get('monthly_amount')
-        if monthly is not None:
-            facts.append(f"Épargne <b>{fr_euros(monthly)}</b> par mois")
+    facts.append("Épargne <b>tirée de votre budget</b>")
     facts.append(f"<b>{catalog_label(plan['placement_catalog'])}</b>")
     return "".join(f"<span>{fact}</span>" for fact in facts)
 
@@ -982,7 +957,7 @@ def display_method(results, show_timeline):
         "retrait, projet ou retraite.\n"
         "- D'où vient ce résultat : chaque coût compte aussi ce que l'argent prélevé "
         "aurait rapporté jusqu'à l'horizon.\n"
-        f"- {contributions_source_text(results, statistics['total_contributions'])}"
+        f"- {contributions_source_text(statistics['total_contributions'])}"
     )
     undefined = plan['internal_rate_of_return']['undefined_scenarios']
     if undefined:
@@ -996,15 +971,11 @@ def display_method(results, show_timeline):
         st.markdown(f"- {gap}")
 
 
-def contributions_source_text(results, total_contributions):
-    """Dire quelle épargne alimente le plan : celle du profil ou celle du budget."""
-    total = fr_euros(total_contributions)
-    if results.get('contributions_source') == 'budget':
-        return (f"Épargne : épargne libre du budget du foyer, année par année ; {total} "
-                "placés au total dans le plan.")
-    monthly = results['inputs']['form'].get('monthly_amount')
-    detail = "" if monthly is None else f" ({fr_euros(monthly)} par mois)"
-    return f"Épargne : épargne mensuelle du profil{detail} ; {total} placés au total dans le plan."
+def contributions_source_text(total_contributions):
+    """Dire d'où vient l'épargne qui alimente le plan : le budget du foyer."""
+    return (f"Épargne : revenus moins impôt, loyer, crédits et dépenses, année par année "
+            f"(budget du foyer) ; {fr_euros(total_contributions)} placés au total dans "
+            "le plan.")
 
 
 def waterfall_chart(waterfall):
@@ -1324,7 +1295,11 @@ def run_analysis(form):
         'form': copy.deepcopy(form),
         'available_savings': st.session_state.available_savings,
     }
-    profile_config = build_profile_config({**form, 'holdings': st.session_state.holdings})
+    budget = _budget_with_loans()
+    # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
+    income = sum(float(e['taxable_income']) for e in budget['earners'])
+    profile_config = build_profile_config({**form, 'annual_income': income,
+                                           'holdings': st.session_state.holdings})
     try:
         return run_projection(
             profile_config,
@@ -1334,7 +1309,7 @@ def run_analysis(form):
             couple=form['couple'],
             projects=build_projects(st.session_state.projects),
             available_savings=st.session_state.available_savings,
-            budget=_budget_with_loans(),
+            budget=budget,
         ) | {'inputs': inputs}
     except (ValueError, NotImplementedError) as error:
         st.error(f"Calcul impossible : {error}")

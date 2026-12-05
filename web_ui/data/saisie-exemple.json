@@ -4,10 +4,6 @@
     "age": 40,
     "retirement_age": 60,
     "couple": true,
-    "annual_income": 50000.0,
-    "annual_expenses": null,
-    "monthly_amount": 300.0,
-    "annual_increase": 0.0,
     "max_equity": null,
     "min_bond": null
   },
@@ -30,7 +26,35 @@
     }
   ],
   "available_savings": 5000.0,
-  "budget": null,
+  "budget": {
+    "earners": [
+      {
+        "taxable_income": 28000.0,
+        "annual_growth": 0.01,
+        "retirement_year": null,
+        "replacement_rate": null
+      },
+      {
+        "taxable_income": 22000.0,
+        "annual_growth": 0.01,
+        "retirement_year": null,
+        "replacement_rate": null
+      }
+    ],
+    "rent": 10800.0,
+    "home": {
+      "owner": false,
+      "value": null,
+      "loan": null
+    },
+    "dependent_years": [],
+    "children_ages": [],
+    "children_end_age": null,
+    "future_children": [],
+    "childcare_cost": null,
+    "expenses_follow_income": false,
+    "current_expenses": 32600.0
+  },
   "loans": [],
   "properties": [],
   "work_changes": [],

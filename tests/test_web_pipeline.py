@@ -132,10 +132,11 @@ def test_parcours_complet_dans_l_application() -> None:
     app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
     app.session_state['page'] = 'Profile'
     app.run()
-    for field, value in zip(app.number_input, (40, 50, 50_000.0, None, 300.0, 0.0), strict=True):
+    for field, value in zip(app.number_input, (40, 50), strict=True):
         field.set_value(value)
     _click(app, 'Enregistrer')
-    assert app.session_state['form']['monthly_amount'] == 300.0
+    # Le profil ne demande plus d'épargne : elle découle du budget.
+    assert 'monthly_amount' not in app.session_state['form']
     app.session_state['page'] = 'Holdings'
     app.run()
     next(s for s in app.selectbox if s.label == 'Placement').set_value('pea_actions')
@@ -146,8 +147,13 @@ def test_parcours_complet_dans_l_application() -> None:
                                               'contributions': 20_000.0, 'years_held': 6.0}]
     app.session_state['page'] = 'Projection'
     app.run()
+    assert any('Saisissez le budget du foyer' in w.value for w in app.warning)
+    assert not any('Lancer' in b.label for b in app.button)
+    app.session_state['budget'] = APP_BUDGET
+    app.run()
     _click(app, 'Lancer')
     assert not app.exception and not app.error
+    assert app.session_state['results']['contributions_source'] == 'budget'
     assert app.session_state['results']['plan']['existing_holdings']
     assert any('votre patrimoine net serait' in m.value for m in app.markdown)
     assert any("D'où vient ce résultat" in m.value for m in app.markdown)
@@ -161,9 +167,10 @@ def test_l_ecran_ne_montre_plus_les_indicateurs_d_une_repartition_unique() -> No
     app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
     app.session_state['page'] = 'Profile'
     app.run()
-    for field, value in zip(app.number_input, (40, 50, 50_000.0, None, 300.0, 0.0), strict=True):
+    for field, value in zip(app.number_input, (40, 50), strict=True):
         field.set_value(value)
     _click(app, 'Enregistrer')
+    app.session_state['budget'] = APP_BUDGET
     app.session_state['page'] = 'Projection'
     app.run()
     _click(app, 'Lancer')
@@ -267,6 +274,7 @@ def test_projets_saisis_dans_l_application() -> None:
     _click(app, 'Ajouter le projet')
     assert app.session_state['projects'] == [PROJECT_ROWS[0]]
     assert app.session_state['available_savings'] == 20_000.0
+    app.session_state['budget'] = APP_BUDGET
     app.session_state['page'] = 'Projection'
     app.run()
     _click(app, 'Lancer')
@@ -406,6 +414,11 @@ def test_un_budget_incoherent_est_refuse() -> None:
     with pytest.raises(ValueError, match="dépenses seraient négatives"):
         run_projection(config, num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0,
                        couple=True, budget=BUDGET)
+
+
+# Budget tel que la page Budget l'enregistre : les crédits viennent à part.
+APP_BUDGET = {**{k: v for k, v in BUDGET.items() if k != 'loans'},
+              'current_expenses': 52_000.0}
 
 
 def test_budget_saisi_dans_l_application() -> None:
