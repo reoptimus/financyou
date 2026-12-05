@@ -19,6 +19,8 @@ PRIMARY_SOFT = "#EEF0FD"
 INK = "#0E1525"
 MUTED = "#667085"
 LINE = "#E7E9F0"
+# Trait plus marqué : contour pointillé des étapes facultatives, connecteurs.
+LINE_STRONG = "#C5CDD8"
 SURFACE = "#F7F8FC"
 POSITIVE = "#1F9D6B"
 NEGATIVE = "#E5484D"

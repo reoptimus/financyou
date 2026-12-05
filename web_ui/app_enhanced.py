@@ -40,6 +40,7 @@ from web_ui.projection_view import describe_example, headline
 from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
     BAND_COLORS,
+    LINE_STRONG,
     NEGATIVE,
     PAGE_STYLE,
     PLOTLY_CONFIG,
@@ -74,6 +75,8 @@ PAGES = {
     "Locatif": "Rentals",
     "Projection": "Projection",
 }
+# Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
+OPTIONAL_PAGES = {'Holdings', 'Projects', 'Rentals'}
 
 # Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
 EURO_FORMAT = "%.0f"
@@ -119,14 +122,78 @@ def render_navigation():
     une seule ligne, qui défile horizontalement sur un écran étroit.
     """
     current = st.session_state.get('page', 'Home')
+    status = step_status(st.session_state)
     with st.container(key="fy_header"):
         st.markdown(brand_html(), unsafe_allow_html=True)
         with st.container(key="fy_nav", horizontal=True):
             for label, page in PAGES.items():
                 if st.button(label, key=f"nav_{page}", icon=f":material/{PAGE_STYLE[page][0]}:",
-                             type="primary" if page == current else "tertiary"):
+                             type="primary" if page == current else "tertiary",
+                             help=step_help(page, status)):
                     st.session_state.page = page
                     st.rerun()
+        # Point vert sur une étape remplie, contour pointillé sur une étape facultative.
+        st.markdown(f"<style>{step_css(status)}</style>", unsafe_allow_html=True)
+
+
+def step_status(state):
+    """
+    Étapes remplies, lues dans la saisie : le Profil et le Budget enregistrés,
+    au moins un avoir, un projet ou un bien, un résultat à jour de la saisie.
+    """
+    results = state.get('results')
+    filled = {
+        'Profile': state.get('form') is not None,
+        'Budget': state.get('budget') is not None,
+        'Holdings': bool(state.get('holdings')),
+        'Projects': bool(state.get('projects')),
+        'Rentals': bool(state.get('properties')),
+        'Projection': results is not None and not is_stale(results),
+    }
+    return {page for page, done in filled.items() if done}
+
+
+def step_help(page, status):
+    """Texte au survol d'une pastille : ce qui la distingue, en mots."""
+    if page in status:
+        return "Étape remplie"
+    if page in OPTIONAL_PAGES:
+        return "Étape facultative"
+    return None
+
+
+def step_css(status):
+    """Règles d'état des pastilles de navigation, une par étape concernée."""
+    rules = [
+        f".st-key-nav_{page} button::after {{ content: ''; width: 7px; height: 7px; "
+        f"border-radius: 50%; background: {POSITIVE}; margin-left: 0.4rem; "
+        "flex: 0 0 auto; }"
+        for page in sorted(status)
+    ]
+    rules += [
+        f'.st-key-nav_{page} button[kind="tertiary"] {{ border: 1px dashed {LINE_STRONG}; }}'
+        for page in sorted(OPTIONAL_PAGES)
+    ]
+    return "\n".join(rules)
+
+
+def render_next_step():
+    """
+    En bas de chaque page de saisie, un bouton vers l'étape suivante, dans
+    l'ordre de la navigation : on peut remplir l'application d'un bout à l'autre.
+    """
+    order = list(PAGES.values())
+    page = st.session_state.get('page', 'Home')
+    if page in ('Home', 'Projection'):
+        return
+    following = order[order.index(page) + 1]
+    label = next(name for name, target in PAGES.items() if target == following)
+    optional = " (facultatif)" if following in OPTIONAL_PAGES else ""
+    st.divider()
+    if st.button(f"Étape suivante : {label}{optional}", key="next_step",
+                 icon=":material/arrow_forward:"):
+        st.session_state.page = following
+        st.rerun()
 
 
 def render_sidebar():
@@ -151,9 +218,13 @@ def render_sidebar():
         render_saved_inputs()
         # Sur un écran étroit, amène la page en cours dans la partie visible de la
         # navigation, qui défile horizontalement.
+        # Une nouvelle page s'ouvre en haut, même quand on y arrive par « Étape
+        # suivante », en bas de la page précédente.
         components.html(
-            "<script>const b = window.parent.document.querySelector("
-            "'.st-key-fy_nav button[kind=\"primary\"]');"
+            "<script>const d = window.parent.document;"
+            "const m = d.querySelector('[data-testid=\"stMain\"]');"
+            "if (m) m.scrollTo(0, 0);"
+            "const b = d.querySelector('.st-key-fy_nav button[kind=\"primary\"]');"
             "if (b) b.scrollIntoView({inline: 'center', block: 'nearest'});</script>"
             # Le nom de la page change le contenu, donc relance le script.
             f"<!-- {st.session_state.get('page', 'Home')} -->",
@@ -222,8 +293,9 @@ def page_home():
     steps = [
         ('Profile', "Profil", "Âge, horizon, foyer."),
         ('Budget', "Budget", "Revenus et dépenses : votre épargne en découle."),
-        ('Holdings', "Épargne existante", "Vos placements actuels."),
-        ('Projects', "Projets", "Vos grandes dépenses à venir."),
+        ('Holdings', "Épargne existante", "Facultatif. Vos placements actuels."),
+        ('Projects', "Projets", "Facultatif. Vos grandes dépenses à venir."),
+        ('Rentals', "Locatif", "Facultatif. Les biens que vous louez ou achèterez."),
         ('Projection', "Projection", "Votre répartition et votre patrimoine."),
     ]
     st.markdown(
@@ -995,7 +1067,7 @@ def waterfall_chart(waterfall):
         increasing={'marker': {'color': POSITIVE}},
         decreasing={'marker': {'color': NEGATIVE}},
         totals={'marker': {'color': PRIMARY}},
-        connector={'line': {'color': "#C5CDD8", 'width': 1}},
+        connector={'line': {'color': LINE_STRONG, 'width': 1}},
         hovertemplate="%{x:,.0f} €<extra></extra>",
     ))
     fig.update_layout(showlegend=False, height=320, margin={'t': 8})
@@ -1337,6 +1409,7 @@ def main():
         page_projection()
     else:
         page_home()
+    render_next_step()
 
 
 if __name__ == "__main__":
