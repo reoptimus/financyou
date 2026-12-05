@@ -27,6 +27,7 @@ from investment_calculator.placement_catalog import (
     load_placement_catalog,
 )
 from web_ui.pipeline import (
+    RESAMPLING_BATCH_SIZE,
     build_home,
     build_profile_config,
     build_projects,
@@ -216,7 +217,9 @@ def render_sidebar():
                  "scénarios, au prix d'un rendement attendu plus faible.",
         )
         st.session_state.num_scenarios = st.slider(
-            "Nombre de scénarios", 10, 500, 100, 10, key="scenarios_slider"
+            "Nombre de scénarios", 100, 2000, 1000, 100, key="scenarios_slider",
+            help="Plus il y a de scénarios, plus la répartition par durée est stable, "
+                 "au prix d'un calcul plus long (environ 4 s pour 1 000).",
         )
         render_saved_inputs()
         # Sur un écran étroit, amène la page en cours dans la partie visible de la
@@ -1037,6 +1040,18 @@ def facts_html(results):
     return "".join(f"<span>{fact}</span>" for fact in facts)
 
 
+def resampling_text(n_batches):
+    """Comment la répartition de chaque durée a été obtenue."""
+    if n_batches is None:
+        return ("Répartition de chaque durée : une seule optimisation sur tous les "
+                "scénarios, sans rééchantillonnage (moins de "
+                f"{2 * RESAMPLING_BATCH_SIZE} scénarios).")
+    return (f"Répartition de chaque durée : moyenne de {n_batches} optimisations, "
+            f"chacune sur un paquet de {RESAMPLING_BATCH_SIZE} scénarios "
+            "(rééchantillonnage de Michaud), pour qu'elle ne dépende pas du hasard "
+            "des tirages.")
+
+
 def display_method(results, show_timeline):
     """Valeurs exactes, définitions et limites connues : ce qui n'a pas sa place en haut."""
     plan = results['plan']
@@ -1054,6 +1069,7 @@ def display_method(results, show_timeline):
         "patrimoine net à l'horizon), médiane des scénarios.\n"
         "- Plan par tranches : chaque euro est placé selon la durée qui le sépare de son "
         "retrait, projet ou retraite.\n"
+        f"- {resampling_text(results.get('resampling_batches'))}\n"
         "- D'où vient ce résultat : chaque coût compte aussi ce que l'argent prélevé "
         "aurait rapporté jusqu'à l'horizon.\n"
         f"- {contributions_source_text(statistics['total_contributions'])}"

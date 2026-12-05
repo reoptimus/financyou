@@ -608,6 +608,23 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+RESAMPLING_BATCH_SIZE = 50
+"""Scénarios par paquet du rééchantillonnage : assez pour estimer une covariance
+entre une dizaine de placements, assez peu pour avoir 20 paquets sur 1 000
+scénarios. Mesure sur la saisie d'exemple : la part d'obligations du
+compte-titres décroît alors régulièrement avec la durée."""
+
+
+def resampling_batches(num_scenarios: int) -> int | None:
+    """
+    Nombre de paquets du rééchantillonnage pour ``num_scenarios`` scénarios :
+    un par tranche entière de :data:`RESAMPLING_BATCH_SIZE`, ``None`` (pas de
+    rééchantillonnage) s'il n'y en a pas au moins deux.
+    """
+    batches = num_scenarios // RESAMPLING_BATCH_SIZE
+    return batches if batches >= 2 else None
+
+
 def run_projection(
     profile_config: dict[str, Any],
     *,
@@ -637,11 +654,17 @@ def run_projection(
     projet. ``contributions_source`` dit lesquels ont servi : ``'profile'`` ou
     ``'budget'``.
 
+    La répartition de chaque durée est rééchantillonnée (Michaud) : moyenne des
+    optima de paquets de :data:`RESAMPLING_BATCH_SIZE` scénarios, voir
+    :func:`resampling_batches`. Sans cela, sur quelques centaines de scénarios,
+    deux placements proches se départagent au hasard d'une durée à l'autre.
+
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
         de :func:`plan_tranches`), ``wealth_bands`` (voir :func:`wealth_bands`),
-        ``paid_in`` (voir :func:`paid_in`), ``capital_timeline`` et, avec un
-        budget, ``budget``.
+        ``paid_in`` (voir :func:`paid_in`), ``capital_timeline``,
+        ``resampling_batches`` (nombre de paquets, ``None`` sans rééchantillonnage)
+        et, avec un budget, ``budget``.
     """
     horizon = int(profile_config['user_profile']['investment_preferences']['time_horizon'])
     if horizon < 1:
@@ -707,14 +730,16 @@ def run_projection(
         )
     holdings = profile_holdings(profile_results['validated_profile'])
     constraints = profile_results['validated_profile']['constraints']
+    n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
         scenario_results['scenarios'], catalog, flows, projects=projects,
         available_savings=available_savings or 0.0, risk_aversion=risk_aversion,
         couple=couple, max_equity=constraints['max_equity_allocation'],
         min_bond=constraints['min_bond_allocation'], holdings=holdings,
-        marginal_income_tax_rate=marginal,
+        marginal_income_tax_rate=marginal, n_batches=n_batches,
     )
     results['plan'] = plan
+    results['resampling_batches'] = n_batches
     results['funding'] = withdrawal_funding(plan['statistics']['withdrawals'], projects, flows)
     results['wealth_bands'] = wealth_bands(plan['value_paths'])
     results['paid_in'] = paid_in(plan['capital'], holdings)
