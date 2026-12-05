@@ -509,23 +509,36 @@ def efficient_frontier(
     atteignable sous les contraintes.
 
     Un point que le solveur n'atteint pas est omis et journalisé, jamais
-    remplacé par une valeur approchée.
+    remplacé par une valeur approchée. Le dernier, au rendement maximal, est
+    celui du programme linéaire qui définit ce maximum quand le solveur bute
+    sur ce coin du domaine.
 
     Returns:
         Un tableau aux colonnes ``return`` et ``volatility``, trié par rendement.
     """
     if n_points < 2:
         raise ValueError(f"La frontière demande au moins 2 points (reçu {n_points}).")
-    mean_s, _ = net_return_moments(net, horizon)
+    mean_s, cov_df = net_return_moments(net, horizon)
+    mu, cov = mean_s.to_numpy(), cov_df.to_numpy()
     low = optimize_horizon(net, horizon, constraints, objective="min_volatility")
-    _, high = constraints.return_range(mean_s.to_numpy())
+    top = constraints.maximize(mu)
+    high = float(mu @ top)
     points = [(low.expected_return, low.volatility)]
-    for target in np.linspace(low.expected_return, high, n_points)[1:]:
+    targets = np.linspace(low.expected_return, high, n_points)[1:]
+    for k, target in enumerate(targets):
         try:
             allocation = optimize_horizon(
                 net, horizon, constraints, objective="target_return", target_return=target
             )
         except OptimizationError as error:
+            if k == len(targets) - 1:
+                # Le rendement maximal est un coin du domaine, où l'égalité visée est
+                # dégénérée pour le solveur : on prend le portefeuille du programme
+                # linéaire qui définit ce maximum.
+                logger.info("Point de rendement maximal tiré du programme linéaire : %s",
+                            error)
+                points.append((high, float(np.sqrt(max(float(top @ cov @ top), 0.0)))))
+                continue
             logger.warning("Point de frontière %.4f omis : %s", target, error)
             continue
         points.append((allocation.expected_return, allocation.volatility))
