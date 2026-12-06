@@ -33,6 +33,7 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
+from web_ui.example_story import example_story
 from web_ui.pipeline import (
     RESAMPLING_BATCH_SIZE,
     build_home,
@@ -103,6 +104,11 @@ RISK_AVERSION_STEPS = [step / 2 for step in range(1, 41)]
 
 # Saisie d'exemple : une personne fictive, pour voir un résultat sans rien saisir.
 EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
+# Second exemple : un foyer à contraintes multiples (études, année sabbatique,
+# résidence secondaire à crédit), expliqué à l'écran par web_ui.example_story.
+COMPLEX_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-foyer-complexe.json"
+EXAMPLES = {'simple': EXAMPLE_INPUTS, 'complex': COMPLEX_EXAMPLE_INPUTS}
+COMPLEX_EXAMPLE_LABEL = "Exemple : un foyer à contraintes multiples"
 
 LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
                      'social': "Loyer social", 'very_social': "Loyer très social"}
@@ -278,12 +284,13 @@ def replace_inputs(inputs, example=False):
     st.session_state.example = example
 
 
-def try_example():
+def try_example(kind='simple'):
     """
-    Charger la saisie d'exemple, la projeter et ouvrir la Projection. Le
-    résultat est celui du moteur sur cette saisie, comme pour toute autre.
+    Charger une saisie d'exemple (``EXAMPLES``), la projeter et ouvrir la
+    Projection. Le résultat est celui du moteur sur cette saisie, comme pour
+    toute autre.
     """
-    replace_inputs(load_inputs(EXAMPLE_INPUTS.read_text(encoding='utf-8')), example=True)
+    replace_inputs(load_inputs(EXAMPLES[kind].read_text(encoding='utf-8')), example=kind)
     st.session_state.page = "Projection"
     with st.spinner("Calcul de l'exemple en cours..."):
         st.session_state.results = run_analysis(st.session_state.form)
@@ -319,11 +326,17 @@ def page_home():
     with st.container(key="fy_start", horizontal=True):
         start = st.button("Commencer", type="primary")
         example = st.button("Essayer avec un exemple")
+        complex_example = st.button(COMPLEX_EXAMPLE_LABEL)
+    st.caption("Le second exemple cumule études des enfants, année sabbatique et "
+               "résidence secondaire à crédit : il montre comment chaque dépense est "
+               "financée à sa date.")
     if start:
         st.session_state.page = "Profile"
         st.rerun()
     if example:
         try_example()
+    if complex_example:
+        try_example('complex')
 
 
 def explain(text):
@@ -989,13 +1002,19 @@ def page_projection():
         with st.container(horizontal=True):
             go_profile = st.button("Aller au profil", type="primary")
             example = st.button("Essayer avec un exemple")
+            complex_example = st.button(COMPLEX_EXAMPLE_LABEL)
         if go_profile:
             st.session_state.page = "Profile"
             st.rerun()
         if example:
             try_example()
+        if complex_example:
+            try_example('complex')
         return
-    if st.session_state.get('example'):
+    if st.session_state.get('example') == 'complex':
+        if st.session_state.results is None:
+            render_example_story(None)
+    elif st.session_state.get('example'):
         st.info(describe_example(st.session_state))
     if st.session_state.budget is None:
         st.warning("Saisissez le budget du foyer : votre épargne n'est pas saisie, elle "
@@ -1022,6 +1041,24 @@ def page_projection():
         # Grisés tant qu'ils ne portent pas sur la saisie en cours.
         with st.container(key="fy_stale_results" if stale else "fy_results"):
             display_results(results)
+
+
+def render_example_story(results):
+    """
+    Explication de l'exemple à contraintes multiples, lue dans la saisie et,
+    s'il existe, dans le résultat du calcul.
+    """
+    with st.container(border=True, key="fy_example_story"):
+        st.markdown("### Cet exemple, expliqué")
+        st.caption(
+            "Un foyer fictif dont les projets se chevauchent. FinancYou suit son "
+            "épargne année par année, finance chaque dépense à sa date et place chaque "
+            "somme selon le temps qu'elle restera placée. Modifiez la saisie pour voir "
+            "ce qui change."
+        )
+        for title, lines in example_story(st.session_state, results, when):
+            st.markdown(f"**{title}**")
+            st.markdown("\n".join(f"- {line}" for line in lines))
 
 
 def is_stale(results):
@@ -1058,6 +1095,9 @@ def display_results(results):
         st.download_button("Télécharger ma saisie", dump_inputs(st.session_state),
                            file_name="financyou-saisie.json", mime="application/json",
                            key="projection_inputs_download")
+
+    if st.session_state.get('example') == 'complex' and not is_stale(results):
+        render_example_story(results)
 
     st.markdown("### Comment il évolue")
     st.caption(
