@@ -82,3 +82,24 @@ def test_achat_trop_tot_refuse_avec_le_montant_manquant() -> None:
 def test_fichier_au_format_de_l_application() -> None:
     payload = json.loads(SAISIE.read_text(encoding='utf-8'))
     assert payload['format'] == 'financyou-saisie/1'
+
+
+def test_le_recit_est_lu_dans_la_saisie_et_le_calcul() -> None:
+    from web_ui.example_story import example_story
+    from web_ui.theme import fr_euros
+
+    inputs = _inputs()
+    results = _project(inputs, num_scenarios=100)
+    sections = dict(example_story(inputs, results, lambda n: f"année {n}"))
+    assert list(sections) == ["La situation", "Ce que cela pèse, année par année",
+                              "Comment FinancYou y répond"]
+    text = "\n".join(line for lines in sections.values() for line in lines)
+    table = results['budget']['table']
+    # Les montants viennent du budget calculé, pas d'un texte écrit à l'avance.
+    sabbatical = inputs['work_changes'][0]['start_year']
+    assert fr_euros(table.loc[sabbatical, 'free_savings']) in text
+    purchase = inputs['properties'][0]['purchase_year']
+    assert fr_euros(table.loc[purchase, 'free_savings']) in text
+    assert f"{len(results['capital_timeline']['tranches'])} tranches" in text
+    # Sans calcul, seule la situation est décrite.
+    assert [title for title, _ in example_story(inputs, None, str)] == ["La situation"]
