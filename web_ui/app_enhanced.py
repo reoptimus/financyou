@@ -48,7 +48,14 @@ from web_ui.pipeline import (
     work_changes_by_earner,
 )
 from web_ui.project_templates import FIELD_KINDS, TEMPLATES, project_row
-from web_ui.projection_view import describe_example, headline
+from web_ui.projection_view import (
+    DEFAULT_UNIT,
+    UNITS,
+    describe_example,
+    headline,
+    in_unit,
+    unit_explanation,
+)
 from web_ui.report_pdf import projection_pdf
 from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
@@ -1079,12 +1086,19 @@ def display_results(results):
     l'éventail par âge et d'où vient le résultat ; le détail dans des onglets.
     """
     plan = results['plan']
-    statistics = plan['statistics']
     horizon = plan['horizon']
     age = int(results['inputs']['form']['age'])
-    text = headline(statistics, age=age, horizon=horizon)
+    unit = display_unit()
+    view = in_unit(results, unit)
+    statistics = view['statistics']
+    text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.segmented_control("Montants", list(UNITS), format_func=UNITS.get,
+                             key="display_unit", label_visibility="collapsed")
+        with st.popover("Pourquoi ?"):
+            st.markdown(unit_explanation(plan, age=age))
     st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
     with st.container(horizontal=True):
         if not is_stale(results):
@@ -1106,13 +1120,14 @@ def display_results(results):
         "ci-dessus."
     )
     st.plotly_chart(
-        wealth_fan_chart(results['wealth_bands'], results.get('paid_in'), start_age=age,
+        wealth_fan_chart(view['wealth_bands'], view['paid_in'], start_age=age,
                          net_median=statistics['median_terminal_wealth']),
         use_container_width=True, config=PLOTLY_CONFIG,
     )
 
     st.markdown("### D'où vient ce résultat")
-    st.caption("Moyenne des scénarios, en euros.")
+    st.caption("Moyenne des scénarios, en euros de l'époque (l'inflation n'est pas "
+               "déduite de cette décomposition).")
     st.plotly_chart(waterfall_chart(plan['waterfall']), use_container_width=True,
                     config=PLOTLY_CONFIG)
 
@@ -1149,6 +1164,17 @@ def display_results(results):
         display_method(results, show_timeline=not has_projects)
 
 
+def display_unit():
+    """
+    Unité choisie pour les montants du résultat : euros d'aujourd'hui par
+    défaut. Le choix est gardé d'un calcul à l'autre ; un clic sur l'unité déjà
+    choisie la désélectionne, ce qui revient à l'unité par défaut.
+    """
+    if st.session_state.get('display_unit') is None:
+        st.session_state.display_unit = DEFAULT_UNIT
+    return st.session_state.display_unit
+
+
 def _count(n, singular, plural):
     return f"{n} {singular if n == 1 else plural}"
 
@@ -1174,11 +1200,11 @@ def report_bytes(results):
     Le bilan PDF du résultat affiché, construit une fois par résultat : Streamlit
     réexécute la page à chaque clic, le PDF ne change qu'avec le calcul.
     """
-    fingerprint = results['inputs']['fingerprint']
+    key = (results['inputs']['fingerprint'], display_unit())
     cached = st.session_state.get('report_pdf_cache')
-    if cached is None or cached[0] != fingerprint or cached[1] is not results:
-        st.session_state.report_pdf_cache = (fingerprint, results,
-                                             projection_pdf(results, catalog_label))
+    if cached is None or cached[0] != key or cached[1] is not results:
+        st.session_state.report_pdf_cache = (
+            key, results, projection_pdf(results, catalog_label, unit=key[1]))
     return st.session_state.report_pdf_cache[2]
 
 
@@ -1188,7 +1214,10 @@ def facts_html(results):
     facts = []
     irr = plan['internal_rate_of_return']['median']
     if irr is not None:
-        facts.append(f"Rendement net de votre épargne <b>{fr_percent(irr)}</b> par an")
+        facts.append(f"Rendement net de votre épargne <b>{fr_percent(irr)}</b> par an, "
+                     "avant inflation")
+    inflation = plan['todays_euros']['median_inflation']
+    facts.append(f"Inflation simulée <b>{fr_percent(inflation, 1)}</b> par an")
     facts.append(f"<b>{len(plan['net_terminal'])}</b> scénarios économiques")
     facts.append("Épargne <b>tirée de votre budget</b>")
     facts.append(f"<b>{catalog_label(plan['placement_catalog'])}</b>")
@@ -1211,12 +1240,20 @@ def display_method(results, show_timeline):
     """Valeurs exactes, définitions et limites connues : ce qui n'a pas sa place en haut."""
     plan = results['plan']
     statistics = plan['statistics']
-    percentiles = statistics['percentiles']
+    lines = []
+    for unit in UNITS:
+        exact = in_unit(results, unit)['statistics']
+        percentiles = exact['percentiles']
+        lines.append(
+            f"- {UNITS[unit]} : patrimoine net médian à l'horizon "
+            f"{fr_euros(exact['median_terminal_wealth'])} (moyenne "
+            f"{fr_euros(exact['mean_terminal_wealth'])}) ; 5 % des scénarios en dessous "
+            f"de {fr_euros(percentiles['5'])}, 5 % au-dessus de {fr_euros(percentiles['95'])}."
+        )
     st.markdown(
-        f"- Patrimoine net médian à l'horizon : {fr_euros(statistics['median_terminal_wealth'])} "
-        f"(moyenne {fr_euros(statistics['mean_terminal_wealth'])}).\n"
-        f"- 5 % des scénarios en dessous de {fr_euros(percentiles['5'])}, 5 % au-dessus "
-        f"de {fr_euros(percentiles['95'])}.\n"
+        "\n".join(lines) + "\n"
+        f"- {unit_explanation(plan, age=int(results['inputs']['form']['age']))}\n"
+        "- Rendement net : en euros de l'époque, avant inflation.\n"
         "- Patrimoine net : après frais, impôts annuels et impôt de sortie, épargne "
         "existante comprise, projets payés.\n"
         "- Rendement net de votre épargne : taux annuel qui égalise ce que vous versez "
@@ -1918,8 +1955,12 @@ def display_what_if(results):
         return
     other = stored['results']
     age = int(inputs['form']['age'])
-    st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if]), unsafe_allow_html=True)
-    st.plotly_chart(what_if_chart(results['wealth_bands'], other['wealth_bands'], age,
+    unit = display_unit()
+    st.caption(f"Montants en {UNITS[unit].lower()}, comme le résultat principal.")
+    st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if], unit),
+                unsafe_allow_html=True)
+    st.plotly_chart(what_if_chart(in_unit(results, unit)['wealth_bands'],
+                                  in_unit(other, unit)['wealth_bands'], age,
                                   WHAT_IFS[what_if]),
                     use_container_width=True, config=PLOTLY_CONFIG)
     st.caption("Courbes : médiane et 9 scénarios sur 10, avant impôt de sortie. Tableau : "
@@ -1932,20 +1973,21 @@ def display_what_if(results):
                    "nouvelle durée, et une partie de l'écart vient de ces tirages.")
 
 
-def what_if_table(base, other, age, label):
+def what_if_table(base, other, age, label, unit=DEFAULT_UNIT):
     """Médiane, fourchette et rendement des deux calculs, et l'écart de médiane."""
     def column(results):
         plan = results['plan']
-        statistics = plan['statistics']
+        statistics = in_unit(results, unit)['statistics']
         irr = plan['internal_rate_of_return']['median']
         return [f"{age + plan['horizon']} ans", fr_euros(statistics['median_terminal_wealth']),
                 f"{fr_euros(statistics['percentiles']['5'])} à "
                 f"{fr_euros(statistics['percentiles']['95'])}",
                 "" if irr is None else f"{fr_percent(irr)} par an"]
 
-    gap = (other['plan']['statistics']['median_terminal_wealth']
-           - base['plan']['statistics']['median_terminal_wealth'])
-    rows = ["Horizon", "Patrimoine net médian", "9 scénarios sur 10", "Rendement net"]
+    gap = (in_unit(other, unit)['statistics']['median_terminal_wealth']
+           - in_unit(base, unit)['statistics']['median_terminal_wealth'])
+    rows = ["Horizon", "Patrimoine net médian", "9 scénarios sur 10",
+            "Rendement net, avant inflation"]
     table = pd.DataFrame({"Votre calcul": column(base), label: column(other)}, index=rows)
     return (table.to_html(classes="fy-compare", border=0)
             + f"<p><b>Écart de médiane : {'+' if gap >= 0 else '−'}"

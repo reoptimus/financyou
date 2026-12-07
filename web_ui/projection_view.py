@@ -13,12 +13,65 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from web_ui.theme import fr_euros
+import numpy as np
 
-__all__ = ["ROUNDING", "describe_example", "headline", "rounded_euros"]
+from web_ui.theme import fr_amount, fr_euros, fr_percent
+
+__all__ = [
+    "DEFAULT_UNIT", "ROUNDING", "UNITS", "describe_example", "headline", "in_unit",
+    "rounded_euros", "unit_explanation",
+]
 
 # Arrondi de lecture des montants de la phrase-réponse, en euros.
 ROUNDING = 1_000
+
+# Unités d'affichage du patrimoine. Les euros de l'époque (euros courants)
+# sont ceux de chaque année future ; les euros d'aujourd'hui (euros constants)
+# ont le pouvoir d'achat d'aujourd'hui.
+UNITS = {'today': "Euros d'aujourd'hui", 'current': "Euros de l'époque"}
+DEFAULT_UNIT = 'today'
+
+# L'unité, dite dans la phrase-réponse à côté du chiffre.
+UNIT_NOTES = {
+    'today': "en euros d'aujourd'hui",
+    'current': "en euros de l'époque",
+}
+
+
+def in_unit(results: Mapping[str, Any], unit: str) -> dict[str, Any]:
+    """
+    Statistiques, bandes et versements du résultat dans l'unité choisie, sans
+    recalcul : les euros d'aujourd'hui sont calculés par le moteur
+    (``plan['todays_euros']``), scénario par scénario.
+
+    Returns:
+        ``statistics`` (patrimoine net à l'horizon), ``wealth_bands``, ``paid_in``.
+    """
+    if unit not in UNITS:
+        raise ValueError(f"Unité inconnue : {unit!r}. Choisissez parmi {list(UNITS)}.")
+    plan = results['plan']
+    if unit == 'current':
+        return {'statistics': plan['statistics'], 'wealth_bands': results['wealth_bands'],
+                'paid_in': results.get('paid_in')}
+    todays = results['todays_euros']
+    return {'statistics': plan['todays_euros']['statistics'],
+            'wealth_bands': todays['wealth_bands'], 'paid_in': todays['paid_in']}
+
+
+def unit_explanation(plan: Mapping[str, Any], *, age: int) -> str:
+    """
+    Ce que veut dire « euros d'aujourd'hui » pour ce calcul, chiffres du
+    moteur à l'appui (indice des prix médian à l'horizon, inflation médiane).
+    """
+    todays = plan['todays_euros']
+    prices = float(np.median(np.asarray(todays['price_index'])[:, -1]))
+    return (
+        f"D'ici vos {age + int(plan['horizon'])} ans, les prix seraient multipliés par "
+        f"{fr_amount(prices, 2)} dans le scénario médian (inflation simulée de "
+        f"{fr_percent(todays['median_inflation'], 1)} par an). En euros d'aujourd'hui, chaque "
+        "scénario est corrigé de sa propre inflation : le montant se compare à ce que "
+        "vous pouvez acheter aujourd'hui. En euros de l'époque, rien n'est corrigé."
+    )
 
 
 def rounded_euros(value: float) -> str:
@@ -26,7 +79,9 @@ def rounded_euros(value: float) -> str:
     return fr_euros(round(value / ROUNDING) * ROUNDING)
 
 
-def headline(statistics: Mapping[str, Any], *, age: int, horizon: int) -> dict[str, str]:
+def headline(
+    statistics: Mapping[str, Any], *, age: int, horizon: int, unit: str = DEFAULT_UNIT
+) -> dict[str, str]:
     """
     Phrase-réponse et fourchette, en HTML court.
 
@@ -35,6 +90,8 @@ def headline(statistics: Mapping[str, Any], *, age: int, horizon: int) -> dict[s
             impôt de sortie).
         age: âge actuel saisi au profil.
         horizon: durée de la projection, en années.
+        unit: unité des montants de ``statistics`` (clé de :data:`UNITS`),
+            dite dans la phrase.
 
     Returns:
         ``answer`` (la médiane) et ``range`` (5 % à 95 % des scénarios, soit
@@ -44,7 +101,7 @@ def headline(statistics: Mapping[str, Any], *, age: int, horizon: int) -> dict[s
     answer = (
         f"À {age + horizon} ans, votre patrimoine net serait d'environ "
         f"<b>{rounded_euros(statistics['median_terminal_wealth'])}</b> "
-        "dans le scénario médian."
+        f"{UNIT_NOTES[unit]}, dans le scénario médian."
     )
     spread = (
         "Dans 9 scénarios sur 10, il serait compris entre "

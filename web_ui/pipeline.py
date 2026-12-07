@@ -662,7 +662,8 @@ def run_projection(
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
         de :func:`plan_tranches`), ``wealth_bands`` (voir :func:`wealth_bands`),
-        ``paid_in`` (voir :func:`paid_in`), ``capital_timeline``,
+        ``paid_in`` (voir :func:`paid_in`), ``todays_euros`` (les mêmes bandes
+        et versements en euros d'aujourd'hui), ``capital_timeline``,
         ``resampling_batches`` (nombre de paquets, ``None`` sans rééchantillonnage)
         et, avec un budget, ``budget``.
     """
@@ -743,5 +744,11 @@ def run_projection(
     results['funding'] = withdrawal_funding(plan['statistics']['withdrawals'], projects, flows)
     results['wealth_bands'] = wealth_bands(plan['value_paths'])
     results['paid_in'] = paid_in(plan['capital'], holdings)
+    todays = plan['todays_euros']
+    results['todays_euros'] = {
+        'wealth_bands': wealth_bands(todays['value_paths']),
+        'paid_in': pd.Series(todays['paid_in'], index=results['paid_in'].index,
+                             name='paid_in'),
+    }
     results['capital_timeline'] = timeline
     return results

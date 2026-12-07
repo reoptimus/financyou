@@ -17,7 +17,13 @@ from streamlit.testing.v1 import AppTest
 
 from web_ui.app_enhanced import EXAMPLE_INPUTS, wealth_fan_chart
 from web_ui.pipeline import build_profile_config, build_projects, run_projection
-from web_ui.projection_view import describe_example, headline, rounded_euros
+from web_ui.projection_view import (
+    describe_example,
+    headline,
+    in_unit,
+    rounded_euros,
+    unit_explanation,
+)
 from web_ui.saved_inputs import load_inputs
 
 APP = str(Path(__file__).parent.parent / "web_ui" / "app_enhanced.py")
@@ -72,6 +78,25 @@ def test_l_eventail_se_lit_en_ages_et_marque_la_mediane_apres_impot(results: dic
     assert fig.layout.xaxis.title.text == "Âge"
 
 
+def test_la_phrase_dit_l_unite_des_montants(results: dict) -> None:
+    today = in_unit(results, 'today')['statistics']
+    current = in_unit(results, 'current')['statistics']
+    assert current is results['plan']['statistics']
+    text = headline(today, age=40, horizon=results['plan']['horizon'], unit='today')
+    assert f"{rounded_euros(today['median_terminal_wealth'])} en euros d'aujourd'hui" in (
+        text['answer'].replace('<b>', '').replace('</b>', ''))
+    text = headline(current, age=40, horizon=results['plan']['horizon'], unit='current')
+    assert "en euros de l'époque" in text['answer']
+    with pytest.raises(ValueError, match="Unité inconnue"):
+        in_unit(results, 'reel')
+
+
+def test_l_explication_de_l_unite_cite_l_inflation_simulee(results: dict) -> None:
+    text = unit_explanation(results['plan'], age=40)
+    assert text.startswith("D'ici vos 60 ans, les prix seraient multipliés par ")
+    assert "sa propre inflation" in text
+
+
 def test_le_resume_de_l_exemple_decrit_la_saisie(example: dict) -> None:
     text = describe_example(example)
     form = example['form']
@@ -96,7 +121,20 @@ def test_essayer_avec_un_exemple_affiche_la_reponse() -> None:
     assert app.session_state.page == "Projection"
     html = " ".join(m.value for m in app.markdown)
     assert "À 60 ans, votre patrimoine net serait d'environ" in html
+    assert "en euros d'aujourd'hui, dans le scénario médian" in html
     assert any(i.value.startswith("Exemple fictif") for i in app.info)
     assert [t.label for t in app.tabs] == [
         "Vos placements", "Vos projets", "Budget année par année", "Et si…",
         "Méthode et limites"]
+
+
+def test_les_euros_de_l_epoque_restent_disponibles() -> None:
+    app = AppTest.from_file(APP, default_timeout=300)
+    app.run()
+    next(b for b in app.button if b.label == "Essayer avec un exemple").click().run()
+    app.session_state.display_unit = 'current'
+    app.run()
+    assert not app.exception
+    html = " ".join(m.value for m in app.markdown)
+    assert "en euros de l'époque, dans le scénario médian" in html
+    assert "Euros d'aujourd'hui : patrimoine net médian" in html
