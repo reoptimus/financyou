@@ -680,9 +680,11 @@ def page_budget():
             income = st.number_input("Revenu imposable annuel (€)", 0.0, None,
                                      prev.get('taxable_income'), 1000.0, key=f"inc{k}",
                                      format=EURO_FORMAT)
-            growth = st.number_input("Évolution annuelle (%)", -20.0, 20.0,
+            growth = st.number_input("Hausse annuelle en plus de l'inflation (%)", -20.0, 20.0,
                                      _as_percent(prev.get('annual_growth')), 0.5,
-                                     key=f"gro{k}")
+                                     key=f"gro{k}",
+                                     help="0 % : le revenu suit seulement l'inflation, "
+                                          "son pouvoir d'achat reste le même.")
         with col2:
             retire = st.number_input("Retraite dans (années), vide si après l'horizon",
                                      0, 60, prev.get('retirement_year'), 1,
@@ -942,8 +944,9 @@ def page_rentals():
                                'collected_share', 1.0, percent=True)
             charges = number("Charges annuelles du propriétaire (€)", 0.0, None,
                              'annual_charges', 100.0, euros=True)
-            rent_growth = number("Évolution du loyer et des charges (%/an)", -20.0, 20.0,
-                                 'rent_growth', 0.1, percent=True)
+            rent_growth = number(
+                "Hausse du loyer et des charges en plus de l'inflation (%/an)", -20.0, 20.0,
+                'rent_growth', 0.1, percent=True)
         statuses, housings = list(LANDLORD_STATUSES), list(HOUSING_TYPES)
         status = col1.selectbox(
             "Statut du bailleur privé (dispositif Jeanbrun)", statuses,
@@ -1600,7 +1603,9 @@ def display_budget(budget):
                     config=PLOTLY_CONFIG)
     st.caption(
         "Épargne libre : ce qui reste chaque année après impôt, loyer, crédits et "
-        "dépenses. Négative, elle est prise sur votre épargne."
+        "dépenses. Négative, elle est prise sur votre épargne. Montants en euros de "
+        "chaque année : vos revenus, dépenses et loyers saisis en euros d'aujourd'hui "
+        "suivent l'inflation des hypothèses ; les annuités de crédit restent fixes."
     )
     if 'property_equity' in budget:
         st.markdown("Valeur nette des biens loués selon les scénarios immobiliers : valeur "

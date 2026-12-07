@@ -35,9 +35,10 @@ PURCHASING_POWER_GAPS = [
     "celle de l'année précédente (sans persistance). Une inflation durablement haute "
     "ou basse n'est donc pas simulée, et l'écart de pouvoir d'achat entre scénarios "
     "à long terme est probablement sous-estimé.",
-    "Euros d'aujourd'hui : revenus, dépenses, loyers et projets saisis ne suivent pas "
-    "encore l'inflation simulée ; ils restent constants en euros courants, ou évoluent "
-    "au taux saisi.",
+    "Revenus, dépenses, loyers et biens saisis suivent l'inflation moyenne des "
+    "hypothèses de marché, la même dans tous les scénarios : dans un scénario "
+    "d'inflation forte, ils montent moins vite que les prix simulés, et l'inverse. "
+    "Les montants des projets ne suivent pas encore l'inflation.",
 ]
 
 

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from investment_calculator.market_assumptions import load_market_assumptions
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.placement_catalog import load_placement_catalog
@@ -316,8 +317,10 @@ def test_le_budget_part_de_l_epargne_du_profil() -> None:
     # Fin du crédit à l'année 10 : l'épargne libre monte de l'annuité.
     assert table['loan_payments'].iloc[9] == pytest.approx(9_000.0)
     assert table['loan_payments'].iloc[10] == 0.0
+    # Dépenses et loyer suivent l'inflation (ADR 0005) : leur hausse se retranche.
     d = table.iloc[10] - table.iloc[9]
-    jump = d['salaries'] + d['pensions'] - d['income_tax'] + 9_000.0
+    jump = (d['salaries'] + d['pensions'] - d['income_tax'] - d['expenses'] - d['rent']
+            + 9_000.0)
     assert d['free_savings'] == pytest.approx(jump)
 
 
@@ -389,14 +392,14 @@ def test_une_epargne_libre_negative_est_retiree_du_capital() -> None:
     # tranches correspondantes au lieu de garder l'épargne du profil.
     config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
     results = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
-                             risk_aversion=5.0, couple=True, available_savings=60_000.0,
+                             risk_aversion=5.0, couple=True, available_savings=70_000.0,
                              budget={**BUDGET, 'work_changes': [LEAVE]})
     savings = results['budget']['table']['free_savings'].to_numpy()
     negative = np.flatnonzero(savings < 0).tolist()
     assert negative
     assert results['contributions_source'] == 'budget'
     plan = results['plan']
-    np.testing.assert_allclose(plan['capital'], 60_000.0 + np.cumsum(savings))
+    np.testing.assert_allclose(plan['capital'], 70_000.0 + np.cumsum(savings))
     withdrawals = plan['statistics']['withdrawals']
     assert [w['year'] for w in withdrawals] == negative
     assert [w['amount'] for w in withdrawals] == pytest.approx(-savings[negative])
@@ -550,13 +553,16 @@ def test_un_bien_loue_entre_dans_le_budget() -> None:
     table = with_flat['table']
     # Avant l'achat, rien ne change ; l'année d'achat, l'apport sort de l'épargne.
     np.testing.assert_allclose(table['free_savings'][:2], without['table']['free_savings'][:2])
-    assert table['down_payments'][2] == 30_000.0
+    # Saisis en euros d'aujourd'hui, apport et valeur suivent l'inflation des
+    # hypothèses jusqu'à l'achat (ADR 0005) ; l'emprunt est fixé à l'achat.
+    prices = (1 + load_market_assumptions().inflation_mean) ** 2
+    assert table['down_payments'][2] == pytest.approx(30_000.0 * prices)
     assert table['free_savings'][2] < without['table']['free_savings'][2] - 25_000.0
     # Valeur nette selon les scénarios : nulle avant l'achat, valeur saisie moins
     # emprunt l'année d'achat, puis dispersée par l'indice immobilier du GSE.
     bands = with_flat['property_equity']
     assert (bands.loc[1] == 0.0).all()
-    np.testing.assert_allclose(bands.loc[2], 145_000.0 - 130_000.0)
+    np.testing.assert_allclose(bands.loc[2], (145_000.0 - 130_000.0) * prices)
     last = bands.iloc[-1]
     assert last['p5'] < last['median'] < last['p95']
     assert all(gap in with_flat['known_gaps'] for gap in RENTAL_GAPS)

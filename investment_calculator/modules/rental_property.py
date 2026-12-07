@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -47,7 +47,10 @@ from investment_calculator.modules.household_loans import Loan, loan_schedule
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "RentalProperty", "loan_annuity", "property_flows", "property_values"]
+__all__ = [
+    "KNOWN_GAPS", "RentalProperty", "in_current_euros", "loan_annuity", "property_flows",
+    "property_values",
+]
 
 KNOWN_GAPS = [
     "La valeur du bien suit l'indice immobilier national du GSE : l'écart propre au "
@@ -155,6 +158,30 @@ class RentalProperty:
     def borrowed(self) -> float:
         """Montant emprunté, en euros."""
         return self.price - self.down_payment
+
+
+def in_current_euros(prop: RentalProperty, inflation: float) -> RentalProperty:
+    """
+    Le bien saisi en euros d'aujourd'hui, exprimé en euros de son année
+    d'achat, qui suivent l'inflation ``inflation`` chaque année.
+
+    Prix, apport, valeur et charges de l'année d'achat sont revalorisés de
+    l'inflation jusqu'à l'achat ; l'évolution saisie du loyer et des charges
+    s'ajoute à l'inflation. Le crédit, calculé ensuite sur l'emprunt de
+    l'année d'achat, reste fixe en euros : ses annuités ne suivent pas
+    l'inflation.
+    """
+    if not math.isfinite(inflation) or inflation <= -1:
+        raise ValueError(
+            f"Inflation de {inflation} : donnez un taux annuel supérieur à −100 %, "
+            "0,025 pour 2,5 %."
+        )
+    factor = (1 + inflation) ** prop.purchase_year
+    return replace(
+        prop, price=prop.price * factor, down_payment=prop.down_payment * factor,
+        market_value=prop.market_value * factor, annual_charges=prop.annual_charges * factor,
+        rent_growth=(1 + prop.rent_growth) * (1 + inflation) - 1,
+    )
 
 
 def loan_annuity(amount: float, rate: float, years: int) -> float:

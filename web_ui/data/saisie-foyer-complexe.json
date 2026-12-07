@@ -102,7 +102,7 @@
       "gross_yield": 0.0,
       "collected_share": 1.0,
       "annual_charges": 5000.0,
-      "rent_growth": 0.02,
+      "rent_growth": 0.0,
       "purchase_year": 7,
       "market_value": 250000.0,
       "landlord_status": null,

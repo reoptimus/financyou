@@ -304,6 +304,7 @@ def child_tax_advantages(
 
 def private_landlord_amortization(
     regime: TaxRegime, properties: Sequence[RentalProperty], rents: Sequence[Sequence[float]],
+    *, price_level: Sequence[float] | np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Déduction au titre de l'amortissement du statut du bailleur privé, tous
@@ -319,6 +320,9 @@ def private_landlord_amortization(
 
     Args:
         rents: loyers encaissés de chaque bien, alignés sur ``properties``.
+        price_level: indice des prix de chaque année (1 l'année 0), si biens
+            et loyers sont en euros de chaque année : le plafond annuel du
+            régime, en euros d'aujourd'hui, est alors revalorisé comme les prix.
 
     Raises:
         NotImplementedError: le régime ne décrit pas ce statut.
@@ -367,6 +371,8 @@ def private_landlord_amortization(
     cap = np.full(horizon, float(rules["annual_cap"]))
     cap += np.where(very_social >= threshold, float(increase["very_social"]),
                     np.where(social >= threshold, float(increase["social"]), 0.0))
+    if price_level is not None:
+        cap *= np.asarray(price_level, dtype=float)[:horizon]
     capped: np.ndarray = np.minimum(deduction, cap)
     return capped
 
