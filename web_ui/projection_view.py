@@ -14,12 +14,14 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
+from investment_calculator.modules.purchasing_power import CASH
 from web_ui.theme import fr_amount, fr_euros, fr_percent
 
 __all__ = [
     "DEFAULT_UNIT", "ROUNDING", "UNITS", "describe_example", "headline", "in_unit",
-    "rounded_euros", "unit_explanation",
+    "real_values_table", "rounded_euros", "unit_explanation",
 ]
 
 # Arrondi de lecture des montants de la phrase-réponse, en euros.
@@ -136,3 +138,33 @@ def describe_example(inputs: Mapping[str, Any]) -> str:
     household = "couple imposé ensemble" if form.get('couple') else "personne seule"
     return (f"Exemple fictif : {household}, " + ", ".join(parts)
             + ". L'épargne en découle. Saisissez votre profil pour remplacer l'exemple.")
+
+
+# Somme d'aujourd'hui dont :func:`real_values_table` montre ce qu'elle devient.
+REFERENCE_AMOUNT = 1_000.0
+
+
+def real_values_table(values: pd.DataFrame, labels: Mapping[str, str]) -> pd.DataFrame:
+    """
+    Ce que deviennent 1 000 € d'aujourd'hui dans chaque placement, en euros
+    d'aujourd'hui : médiane, 9 scénarios sur 10 et part des scénarios où le
+    pouvoir d'achat baisse. Lignes triées par médiane décroissante.
+
+    Args:
+        values: :func:`purchasing_power.real_values`, un euro d'aujourd'hui.
+        labels: libellé de chaque placement ; l'argent non placé a le sien.
+    """
+    rows = []
+    for column in values.columns:
+        amounts = values[column].to_numpy(dtype=float) * REFERENCE_AMOUNT
+        rows.append({
+            'Placement': "Argent non placé" if column == CASH else labels[column],
+            'median': float(np.median(amounts)),
+            'Médiane': fr_euros(float(np.median(amounts))),
+            '9 scénarios sur 10': (f"{fr_euros(float(np.percentile(amounts, 5)))} à "
+                                   f"{fr_euros(float(np.percentile(amounts, 95)))}"),
+            "Perd du pouvoir d'achat": (
+                f"{fr_percent(float((amounts < REFERENCE_AMOUNT).mean()), 0)} des scénarios"),
+        })
+    table = pd.DataFrame(rows).sort_values('median', ascending=False)
+    return table.drop(columns='median').reset_index(drop=True)

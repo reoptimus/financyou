@@ -10,8 +10,10 @@ import pytest
 
 from investment_calculator.modules import scenario_generator
 from investment_calculator.modules.purchasing_power import (
+    CASH,
     deflate_paid_in,
     price_index,
+    real_values,
     wealth_statistics,
 )
 from investment_calculator.modules.tranche_plan import plan_tranches
@@ -98,3 +100,26 @@ def test_les_statistiques_du_plan_n_ont_pas_change() -> None:
     assert {'total_contributions', 'withdrawals'} <= set(statistics)
     for key, value in wealth_statistics(plan['net_terminal']).items():
         assert statistics[key] == value
+
+
+def test_chaque_placement_face_a_l_inflation() -> None:
+    scenarios = _generated()
+    plan = _plan(scenarios)
+    net = plan['net_returns']
+    horizon = max(net.horizons)
+    values = real_values(net, scenarios, horizon)
+    index = price_index(scenarios, net.scenario_ids, horizon)[:, -1]
+    assert list(values.columns) == [*net.placement_ids, CASH]
+    np.testing.assert_allclose(values[CASH], 1.0 / index)
+    multiples = (1 + net.annualized(horizon)) ** horizon
+    np.testing.assert_allclose(values[net.placement_ids].to_numpy(),
+                               multiples.to_numpy() / index[:, None])
+    # Inflation positive : l'argent non placé perd du pouvoir d'achat partout.
+    assert (values[CASH] < 1.0).all()
+
+
+def test_a_inflation_nulle_l_argent_non_place_garde_sa_valeur() -> None:
+    scenarios = _generated().assign(inflation=0.0)
+    net = _plan(scenarios)['net_returns']
+    values = real_values(net, scenarios, max(net.horizons))
+    np.testing.assert_allclose(values[CASH], 1.0)

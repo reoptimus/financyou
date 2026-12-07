@@ -16,18 +16,27 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
+if TYPE_CHECKING:
+    from investment_calculator.modules.net_returns import NetReturns
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "CASH",
     "PURCHASING_POWER_GAPS",
     "deflate_paid_in",
     "price_index",
+    "real_values",
     "wealth_statistics",
 ]
+
+# Colonne de :func:`real_values` pour l'argent gardé sans placement.
+CASH = "cash"
 
 # Limites de l'expression en euros d'aujourd'hui, affichées avec elle.
 PURCHASING_POWER_GAPS = [
@@ -132,3 +141,28 @@ def deflate_paid_in(paid: Sequence[float] | np.ndarray, index: np.ndarray) -> np
         )
     increments = np.diff(values, prepend=0.0)
     return np.asarray(np.median(np.cumsum(increments / index, axis=1), axis=0))
+
+
+def real_values(net: NetReturns, scenarios: pd.DataFrame, horizon: int) -> pd.DataFrame:
+    """
+    Ce que devient un euro d'aujourd'hui placé ``horizon`` ans, net de frais et
+    d'impôts, en euros d'aujourd'hui : multiple net de chaque placement divisé
+    par l'indice des prix de son scénario. La colonne :data:`CASH` est l'euro
+    gardé sans placement : il ne vaut plus que ``1 / indice``.
+
+    Une valeur sous 1 est une perte de pouvoir d'achat.
+
+    Args:
+        net: GSE++ (:func:`net_returns.build_net_returns`), qui doit contenir
+            ``horizon``.
+        scenarios: les scénarios qui ont produit ``net``, avec leur inflation.
+        horizon: durée de détention, en années.
+
+    Returns:
+        Une ligne par scénario, une colonne par placement, plus :data:`CASH`.
+    """
+    index = price_index(scenarios, net.scenario_ids, horizon)[:, -1]
+    multiples = net.annualized(horizon).add(1.0).pow(horizon)
+    values = multiples.div(index, axis=0)
+    values[CASH] = 1.0 / index
+    return values

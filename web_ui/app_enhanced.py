@@ -29,6 +29,7 @@ from investment_calculator.modules.placement_optimizer import (
     optimize_horizon,
     optimize_horizon_resampled,
 )
+from investment_calculator.modules.purchasing_power import real_values
 from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
@@ -54,6 +55,7 @@ from web_ui.projection_view import (
     describe_example,
     headline,
     in_unit,
+    real_values_table,
     unit_explanation,
 )
 from web_ui.report_pdf import projection_pdf
@@ -1151,6 +1153,7 @@ def display_results(results):
         for placement_id, reason in plan.get('excluded_placements', {}).items():
             st.caption(f"{catalog.placement(placement_id)['label']} : {reason} "
                        "Saisissez le budget du foyer pour le proposer.")
+        display_real_values(results, catalog)
     if has_projects:
         with tabs["Vos projets"]:
             display_funding(funding, age=results['inputs']['form']['age'])
@@ -1636,6 +1639,32 @@ def free_savings_chart(free_savings):
     fig.update_xaxes(title="Année")
     fig.update_yaxes(ticksuffix=" €", tickformat=",.0f")
     return fig
+
+
+def display_real_values(results, catalog):
+    """
+    Chaque placement face à l'inflation : ce que deviennent 1 000 €
+    d'aujourd'hui, net de frais et d'impôts, en euros d'aujourd'hui.
+    """
+    plan = results['plan']
+    net = plan['net_returns']
+    st.markdown("### Face à l'inflation")
+    durations = list(net.horizons)
+    if len(durations) > 1:
+        horizon = st.select_slider("Durée de placement", options=durations,
+                                   value=durations[-1], key="real_values_horizon",
+                                   format_func=lambda n: f"{n} an" if n == 1 else f"{n} ans")
+    else:
+        horizon = durations[0]
+    values = real_values(net, results['scenarios']['scenarios'], horizon)
+    labels = {pid: catalog.placement(pid)['label'] for pid in net.placement_ids}
+    st.dataframe(real_values_table(values, labels), use_container_width=True, hide_index=True)
+    st.caption(
+        f"1 000 € d'aujourd'hui placés en une fois pendant {horizon} an(s), puis retirés : "
+        "valeur nette de frais et d'impôts (à la fiscalité de votre plan), corrigée de "
+        "l'inflation de chaque scénario. L'argent non placé ne rapporte rien et perd ce "
+        "que l'inflation lui prend."
+    )
 
 
 def display_funding(funding, age):
