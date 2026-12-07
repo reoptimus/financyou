@@ -44,6 +44,7 @@ from investment_calculator.modules.placement_plan import profile_holdings
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
     RentalProperty,
+    in_current_euros,
     property_flows,
     property_values,
 )
@@ -105,7 +106,7 @@ def work_changes_by_earner(
 
 def build_budget(
     budget: Mapping[str, Any], *, catalog: PlacementCatalog, horizon: int,
-    annual_savings_now: float | None = None,
+    annual_savings_now: float | None = None, inflation: float = 0.0,
 ) -> pd.DataFrame:
     """
     Budget du foyer à partir de la saisie de la page Budget.
@@ -124,6 +125,9 @@ def build_budget(
     l'a pas (enregistrée avant qu'elle soit demandée) prend à la place
     ``annual_savings_now``, l'épargne actuelle du profil sur un an, dont les
     dépenses se déduisent.
+
+    Avec ``inflation`` (hypothèses de marché), la saisie est en euros
+    d'aujourd'hui et le budget en euros de chaque année (ADR 0005).
 
     Raises:
         ValueError: saisie refusée par :mod:`household_budget` ; le message dit
@@ -165,6 +169,7 @@ def build_budget(
         expenses_follow_income=bool(budget['expenses_follow_income']),
         properties=properties,
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
+        inflation=inflation,
     )
     return table
 
@@ -186,7 +191,7 @@ def _real_estate_returns(scenarios: pd.DataFrame, horizon: int) -> np.ndarray:
 
 
 def property_equity_bands(
-    budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int
+    budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
 ) -> pd.DataFrame:
     """
     Valeur nette des biens loués en début d'année : 5e centile, médiane et 95e
@@ -194,13 +199,15 @@ def property_equity_bands(
 
     La valeur de chaque bien suit l'indice immobilier de chaque scénario
     (:func:`property_values`) ; on en retranche le capital restant dû. C'est
-    une valeur avant frais et impôt de revente.
+    une valeur avant frais et impôt de revente. Avec ``inflation``, le bien
+    saisi en euros d'aujourd'hui est acheté en euros de son année d'achat
+    (:func:`in_current_euros`), comme dans le budget.
     """
     returns = _real_estate_returns(scenarios, horizon)
     rental_yield = load_market_assumptions().real_estate_rental_yield
     equity = np.zeros((returns.shape[0], horizon + 1))
     for row in budget.get('properties', []):
-        prop = build_property(row)
+        prop = in_current_euros(build_property(row), inflation)
         outstanding = property_flows(prop, horizon)['outstanding'].to_numpy()
         equity += property_values(prop, returns, rental_yield) - outstanding
     return _bands(equity)
@@ -687,6 +694,9 @@ def run_projection(
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
     marginal = None if budget is None else budget_marginal_rate(budget, catalog=catalog)
+    # Saisie en euros d'aujourd'hui, budget en euros de chaque année, au rythme
+    # de l'inflation moyenne des hypothèses de marché des scénarios (ADR 0005).
+    inflation = load_market_assumptions().inflation_mean
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
     results: dict[str, Any] = {
         'scenarios': scenario_results,
@@ -699,14 +709,15 @@ def run_projection(
         # budget exige alors ses dépenses courantes.
         has_schedule = bool(profile_config.get('contribution_schedule'))
         table = build_budget(budget, catalog=catalog, horizon=horizon,
-                             annual_savings_now=float(flows[0]) if has_schedule else None)
+                             annual_savings_now=float(flows[0]) if has_schedule else None,
+                             inflation=inflation)
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
                 + (RENTAL_GAPS if budget.get('properties') else []))
         budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
                                           'indicators': budget_indicators(table)}
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
-                budget, scenario_results['scenarios'], horizon
+                budget, scenario_results['scenarios'], horizon, inflation
             )
         home = budget.get('home')
         if home and home.get('owner'):

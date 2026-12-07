@@ -67,7 +67,11 @@ from investment_calculator.modules.household_tax import (
     rental_taxable_income,
     shares_by_year,
 )
-from investment_calculator.modules.rental_property import RentalProperty, property_flows
+from investment_calculator.modules.rental_property import (
+    RentalProperty,
+    in_current_euros,
+    property_flows,
+)
 from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
@@ -227,6 +231,7 @@ def household_budget(
     expenses_follow_income: bool,
     properties: Sequence[RentalProperty] = (),
     rental_regime: str = "micro_foncier",
+    inflation: float = 0.0,
 ) -> pd.DataFrame:
     """
     Budget du foyer, une ligne par année de 0 à ``horizon``.
@@ -260,6 +265,13 @@ def household_budget(
             (:func:`household_tax.rental_taxable_income`) ou ``"real_regime"``
             (:func:`household_tax.real_regime_rental_income`, déficit foncier
             compris), au choix de l'utilisateur.
+        inflation: inflation annuelle (hypothèses de marché). Les montants
+            saisis sont alors en euros d'aujourd'hui et le budget est rendu en
+            euros de chaque année (ADR 0005) : revenus, pensions, loyer,
+            dépenses et biens suivent l'inflation, et l'évolution saisie de
+            chaque revenu s'y ajoute ; les crédits restent fixes en euros ;
+            barème, seuils et plafonds du régime sont revalorisés comme les prix.
+            0 : aucun montant ne suit l'inflation.
 
     Returns:
         Colonnes ``salaries``, ``pensions``, ``income_tax`` (loyers compris),
@@ -286,23 +298,32 @@ def household_budget(
             f"Dépenses courantes de {current_expenses:,.0f} € par an : saisissez un "
             "montant positif ou nul."
         )
+    if not math.isfinite(inflation) or inflation <= -1:
+        raise ValueError(
+            f"Inflation de {inflation} : donnez un taux annuel supérieur à −100 %, "
+            "0,025 pour 2,5 %."
+        )
+    # Indice des prix de chaque année : un montant d'aujourd'hui vaut
+    # ``level[t]`` euros de l'année t. Les seuils du régime s'appliquent aux
+    # montants ramenés en euros d'aujourd'hui (divisés par ``level``).
+    level = (1 + inflation) ** np.arange(horizon + 1, dtype=float)
     incomes = [earner_income(e, horizon) for e in earners]
-    salaries = sum(s for s, _ in incomes)
-    pensions = sum(p for _, p in incomes)
-    taxable = np.asarray(salaries + pensions, dtype=float)
+    salaries = np.asarray(sum(s for s, _ in incomes), dtype=float) * level
+    pensions = np.asarray(sum(p for _, p in incomes), dtype=float) * level
+    taxable = salaries + pensions
     # Situation déclarée, sans temps partiel ni congé : elle fixe les dépenses.
     declared = [earner_income(e, horizon, with_changes=False) for e in earners]
-    declared_taxable = np.asarray(sum(s + p for s, p in declared), dtype=float)
+    declared_taxable = np.asarray(sum(s + p for s, p in declared), dtype=float) * level
     shares = shares_by_year(
         regime, adults=len(earners),
         dependent_years=[*dependent_years, *(c.dependent_years for c in future_children)],
         dependent_from=[0] * len(dependent_years) + [c.arrival_year for c in future_children],
         horizon=horizon,
     )
-    tax = income_tax_by_year(regime, taxable.tolist(), shares)
+    tax = income_tax_by_year(regime, (taxable / level).tolist(), shares) * level
     schedule = loans_total(loans, horizon)
     payments = (schedule["interest"] + schedule["principal"]).to_numpy()
-    rent_paid = np.full(horizon + 1, float(rent))
+    rent_paid = float(rent) * level
 
     # Les dépenses viennent de la situation déclarée, sans les biens à acheter,
     # les temps partiels et congés, ni les enfants à venir.
@@ -313,6 +334,7 @@ def household_budget(
         regime, child_ages, end_age=child_end_age, horizon=horizon,
         childcare_cost=childcare_cost,
     )
+    reduction, credit = reduction * level, credit * level
     declared_tax_0 = income_tax_by_year(regime, [float(declared_taxable[0])], declared_shares)[0]
     # Les enfants déjà nés ouvrent leurs avantages dès l'année 0.
     declared_tax_0 = max(declared_tax_0 - reduction[0], 0.0) - credit[0]
@@ -336,7 +358,7 @@ def household_budget(
             )
         expenses = expenses_0 * taxable / declared_taxable[0]
     else:
-        expenses = np.full(horizon + 1, expenses_0)
+        expenses = expenses_0 * level
     if consumption_units is not None:
         units = np.asarray(consumption_units, dtype=float)
         if units.shape != (horizon + 1,) or not (units > 0).all():
@@ -345,6 +367,8 @@ def household_budget(
                 "une valeur positive par année, de 0 à l'horizon."
             )
         expenses = expenses * units / units[0]
+    if inflation:
+        properties = [in_current_euros(p, inflation) for p in properties]
     flows = [property_flows(p, horizon) for p in properties]
     zero = np.zeros(horizon + 1)
     rental = sum((f["collected_rent"].to_numpy() for f in flows), zero)
@@ -359,18 +383,21 @@ def household_budget(
             )
         if rental_regime == "micro_foncier":
             rental_taxable = rental_taxable_income(
-                regime, [f["collected_rent"].tolist() for f in flows]
-            )
+                regime, [(f["collected_rent"].to_numpy() / level).tolist() for f in flows]
+            ) * level
             rental_social_base = rental_taxable
         elif rental_regime == "real_regime":
             interest = sum((f["interest"].to_numpy() for f in flows), zero)
             amortization = private_landlord_amortization(
-                regime, properties, [f["collected_rent"].tolist() for f in flows]
+                regime, properties, [f["collected_rent"].tolist() for f in flows],
+                price_level=level,
             )
-            rental_taxable, rental_social_base = real_regime_rental_income(
-                regime, rental.tolist(), charges.tolist(), interest.tolist(),
-                amortization.tolist(),
+            real_taxable, real_social_base = real_regime_rental_income(
+                regime, (rental / level).tolist(), (charges / level).tolist(),
+                (interest / level).tolist(), (amortization / level).tolist(),
             )
+            rental_taxable = np.asarray(real_taxable) * level
+            rental_social_base = np.asarray(real_social_base) * level
         else:
             raise ValueError(
                 f"Régime des loyers « {rental_regime} » inconnu : choisissez "
@@ -378,7 +405,7 @@ def household_budget(
             )
         # Un déficit foncier ne rend pas le revenu imposable négatif.
         base = np.maximum(taxable + rental_taxable, 0.0)
-        tax = income_tax_by_year(regime, base.tolist(), shares)
+        tax = income_tax_by_year(regime, (base / level).tolist(), shares) * level
         social = rental_social_tax(regime, rental_social_base.tolist())
         payments = payments + sum(
             (f["interest"].to_numpy() + f["principal"].to_numpy() for f in flows), zero
