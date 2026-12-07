@@ -194,6 +194,13 @@ PROJECT_ROWS = [
 ]
 
 
+def _indexed_outflows() -> dict[int, float]:
+    """Sorties de PROJECT_ROWS en euros de chaque année : 4 000 − 1 000 l'année 9."""
+    prices = 1 + load_market_assumptions().inflation_mean
+    today = {3: 15_000.0, 6: 2_000.0, 7: 4_000.0, 8: 4_000.0, 9: 3_000.0}
+    return {year: amount * prices ** year for year, amount in today.items()}
+
+
 def test_la_revente_saisie_s_ajoute_au_dernier_versement() -> None:
     voiture, etudes = build_projects(PROJECT_ROWS)
     assert voiture.exit_amount == 0.0
@@ -213,8 +220,9 @@ def _tranche_results(available_savings: float | None = 20_000.0, rows=PROJECT_RO
 def test_le_plan_par_tranches_place_tout_le_capital() -> None:
     plan = _tranche_results()['plan']
     # 20 000 € disponibles, 3 600 € par an dès l'année 0 (premier versement du
-    # profil), moins les projets : calcul à la main.
-    outflows = {3: 15_000.0, 6: 2_000.0, 7: 4_000.0, 8: 4_000.0, 9: 3_000.0}
+    # profil), moins les projets, saisis en euros d'aujourd'hui et revalorisés
+    # de l'inflation des hypothèses (ADR 0005) : calcul à la main.
+    outflows = _indexed_outflows()
     expected, capital = [], 20_000.0
     for year in range(16):
         capital += 3_600.0 - outflows.get(year, 0.0)
@@ -228,16 +236,19 @@ def test_le_plan_par_tranches_place_tout_le_capital() -> None:
     # Un projet est payé d'abord par l'épargne de son année, puis par la
     # liquidation des tranches qui lui sont réservées : la baisse de la courbe.
     paid = {w['year']: w['amount'] for w in plan['statistics']['withdrawals']}
-    assert paid == pytest.approx({3: 11_400.0, 7: 400.0, 8: 400.0})
+    assert paid == pytest.approx({year: amount - 3_600.0 for year, amount in outflows.items()
+                                  if amount > 3_600.0})
     assert plan['waterfall'].projects == pytest.approx(sum(paid.values()))
 
 
 def test_chaque_retrait_nomme_son_projet() -> None:
     results = _tranche_results()
     funding = results['funding']
-    assert funding['year'].tolist() == [3, 7, 8]
-    assert funding['reason'].tolist() == ['voiture', 'études', 'études']
-    assert funding['amount'].tolist() == pytest.approx([11_400.0, 400.0, 400.0])
+    outflows = _indexed_outflows()
+    assert funding['year'].tolist() == [3, 7, 8, 9]
+    assert funding['reason'].tolist() == ['voiture', 'études', 'études', 'études']
+    assert funding['amount'].tolist() == pytest.approx(
+        [outflows[year] - 3_600.0 for year in (3, 7, 8, 9)])
     assert funding['funded_share'].between(0.0, 1.0).all()
 
 
@@ -358,7 +369,7 @@ def test_l_epargne_libre_alimente_le_plan_par_tranches() -> None:
     savings = results['budget']['table']['free_savings'].to_numpy()
     capital = np.asarray(results['plan']['capital'])
     expected = 20_000.0 + np.cumsum(savings)
-    expected[3:] -= 15_000.0
+    expected[3:] -= _indexed_outflows()[3]
     np.testing.assert_allclose(capital, expected)
 
 

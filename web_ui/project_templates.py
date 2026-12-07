@@ -90,8 +90,9 @@ def _studies(v: Mapping[str, float]) -> dict[str, float]:
 def _loan(v: Mapping[str, float]) -> dict[str, float]:
     years = int(v['years'])
     annuity = loan_annuity(v['principal'], v['rate'] / 100, years)
-    # L'achat est financé l'année de début ; les annuités suivent, une par an.
-    return _row(v['start'], 0.0, annuity, years)
+    # L'achat est financé l'année de début ; les annuités suivent, une par an,
+    # fixes en euros : elles ne suivent pas l'inflation (ADR 0005).
+    return {**_row(v['start'], 0.0, annuity, years), 'fixed_annual_payment': True}
 
 
 def _upkeep(v: Mapping[str, float]) -> dict[str, float]:
