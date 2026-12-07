@@ -24,7 +24,13 @@ from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 
 from investment_calculator.placement_catalog import load_placement_catalog  # noqa: E402
-from web_ui.projection_view import headline  # noqa: E402
+from web_ui.projection_view import (  # noqa: E402
+    DEFAULT_UNIT,
+    UNITS,
+    headline,
+    in_unit,
+    unit_explanation,
+)
 from web_ui.theme import (  # noqa: E402
     BAND_COLORS,
     INK,
@@ -57,19 +63,20 @@ def _wrapped(text: str, width: int = WRAP) -> str:
     return "\n".join(textwrap.fill(line, width) if line else "" for line in text.split("\n"))
 
 
-def _fan(ax: Any, results: Mapping[str, Any], age: int) -> None:
-    bands = results['wealth_bands']
+def _fan(ax: Any, results: Mapping[str, Any], age: int, unit: str) -> None:
+    view = in_unit(results, unit)
+    bands = view['wealth_bands']
     ages = bands.index + age
     ax.fill_between(ages, bands['p5'], bands['p95'], color=BAND_COLORS['5 %'], alpha=0.6,
                     linewidth=0, label="9 scénarios sur 10")
     ax.fill_between(ages, bands['p10'], bands['p90'], color=BAND_COLORS['10 %'], alpha=0.6,
                     linewidth=0, label="8 scénarios sur 10")
     ax.plot(ages, bands['p50'], color=PRIMARY, linewidth=2.2, label="Médiane")
-    paid = results.get('paid_in')
+    paid = view['paid_in']
     if paid is not None:
         ax.plot(paid.index + age, paid, color=TIMELINE_LINE, linewidth=1.5, linestyle="--",
                 label="Ce que vous avez versé")
-    median = results['plan']['statistics']['median_terminal_wealth']
+    median = view['statistics']['median_terminal_wealth']
     ax.scatter([ages[-1]], [median], marker="D", color=INK, zorder=5,
                label="Médiane après impôt de sortie")
     ax.yaxis.set_major_formatter(FuncFormatter(_euro_axis))
@@ -78,7 +85,8 @@ def _fan(ax: Any, results: Mapping[str, Any], age: int) -> None:
     ax.set_xlabel("Âge")
     ax.set_ylim(bottom=min(0.0, float(bands.to_numpy().min())))
     ax.legend(fontsize=7, loc="upper left", frameon=False)
-    ax.set_title("Comment il évolue (avant impôt de sortie)", loc="left", fontsize=10)
+    ax.set_title(f"Comment il évolue (avant impôt de sortie, {UNITS[unit].lower()})",
+                 loc="left", fontsize=10)
 
 
 def _allocation(ax: Any, plan: Mapping[str, Any]) -> None:
@@ -121,13 +129,15 @@ def _waterfall(ax: Any, plan: Mapping[str, Any]) -> None:
     ax.set_yticks(positions, labels, fontsize=7)
     ax.xaxis.set_major_formatter(FuncFormatter(_euro_axis))
     ax.tick_params(axis="x", labelsize=7)
-    ax.set_title("D'où vient ce résultat (moyenne des scénarios)", loc="left", fontsize=10)
+    ax.set_title("D'où vient ce résultat (moyenne des scénarios, euros de l'époque)",
+                 loc="left", fontsize=10)
 
 
-def _first_page(pdf: PdfPages, results: Mapping[str, Any], title: str) -> None:
+def _first_page(pdf: PdfPages, results: Mapping[str, Any], title: str, unit: str) -> None:
     plan = results['plan']
     age = int(results['inputs']['form']['age'])
-    text = headline(plan['statistics'], age=age, horizon=plan['horizon'])
+    text = headline(in_unit(results, unit)['statistics'], age=age, horizon=plan['horizon'],
+                    unit=unit)
     fig = plt.figure(figsize=A4)
     fig.text(0.07, 0.955, title, fontsize=16, weight="bold", color=INK)
     fig.text(0.07, 0.935, f"Bilan du {date.today().strftime('%d/%m/%Y')}", fontsize=9,
@@ -136,7 +146,7 @@ def _first_page(pdf: PdfPages, results: Mapping[str, Any], title: str) -> None:
              va="top")
     fig.text(0.07, 0.858, _wrapped(_plain(text['range']), 100), fontsize=9, color=MUTED,
              va="top")
-    _fan(fig.add_axes((0.1, 0.55, 0.84, 0.24)), results, age)
+    _fan(fig.add_axes((0.1, 0.55, 0.84, 0.24)), results, age, unit)
     _allocation(fig.add_axes((0.32, 0.33, 0.6, 0.14)), plan)
     _waterfall(fig.add_axes((0.32, 0.06, 0.55, 0.22)), plan)
     pdf.savefig(fig)
@@ -184,7 +194,9 @@ def _assumptions(results: Mapping[str, Any], catalog_label: Callable[[str], str]
         "- Épargne : revenus moins impôt, loyer, crédits et dépenses, année par année ; "
         f"{fr_euros(statistics['total_contributions'])} placés au total.",
         "- Rendement net médian de votre épargne : "
-        + ("non défini" if irr is None else f"{fr_percent(irr)} par an") + ".",
+        + ("non défini" if irr is None else f"{fr_percent(irr)} par an, avant inflation")
+        + ".",
+        f"- {unit_explanation(plan, age=int(form['age']))}",
         "- Patrimoine net : après frais, impôts annuels et impôt de sortie, épargne "
         "existante comprise, projets payés.",
         "",
@@ -216,7 +228,8 @@ def _text_pages(pdf: PdfPages, text: str) -> None:
 
 
 def projection_pdf(results: Mapping[str, Any], catalog_label: Callable[[str], str],
-                   title: str = "FinancYou : votre projection") -> bytes:
+                   title: str = "FinancYou : votre projection", *,
+                   unit: str = DEFAULT_UNIT) -> bytes:
     """
     Le bilan PDF d'un résultat de :func:`web_ui.pipeline.run_projection`
     complété de la saisie qui l'a produit (``results['inputs']``).
@@ -225,12 +238,13 @@ def projection_pdf(results: Mapping[str, Any], catalog_label: Callable[[str], st
         results: le résultat affiché.
         catalog_label: libellé d'un catalogue, comme à l'écran.
         title: titre de la première page.
+        unit: unité des montants de la première page (clé de ``UNITS``).
     """
     buffer = io.BytesIO()
     with plt.rc_context({"font.family": "DejaVu Sans", "axes.spines.top": False,
                          "axes.spines.right": False, "axes.edgecolor": MUTED}):
         with PdfPages(buffer) as pdf:
-            _first_page(pdf, results, title)
+            _first_page(pdf, results, title, unit)
             _text_pages(pdf, _assumptions(results, catalog_label))
             info = pdf.infodict()
             info['Title'] = title

@@ -30,6 +30,12 @@ from investment_calculator.modules.placement_optimizer import (
     placement_constraints,
 )
 from investment_calculator.modules.placements import build_gross_placements
+from investment_calculator.modules.purchasing_power import (
+    PURCHASING_POWER_GAPS,
+    deflate_paid_in,
+    price_index,
+    wealth_statistics,
+)
 from investment_calculator.modules.tranche_allocation import (
     assemble_allocation,
     required_horizons,
@@ -137,6 +143,8 @@ def plan_tranches(
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
     allocation = assemble_allocation(tranches, weights)
+    index = price_index(scenarios, simulation.scenario_ids, horizon)
+    existing_value = float(sum(h.value for h in holdings))
     results: dict[str, Any] = {
         'horizon': horizon,
         'placement_catalog': catalog.id,
@@ -159,7 +167,18 @@ def plan_tranches(
         },
         'waterfall': waterfall,
         'constraints_explanation': constraints.explanation,
-        'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS],
+        # Les mêmes montants en euros d'aujourd'hui : chaque scénario divisé par
+        # son propre indice des prix cumulé.
+        'todays_euros': {
+            'price_index': index,
+            'value_paths': simulation.value_paths / index,
+            'net_terminal': simulation.net_terminal / index[:, -1],
+            'statistics': wealth_statistics(simulation.net_terminal / index[:, -1]),
+            'paid_in': deflate_paid_in(existing_value + curve, index),
+            'median_inflation': float(np.median(index[:, -1] ** (1.0 / horizon) - 1.0)),
+        },
+        'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS,
+                       *PURCHASING_POWER_GAPS],
         'excluded_placements': excluded,
         # Entrées de l'optimisation, pour tracer la frontière de chaque durée.
         'net_returns': net,

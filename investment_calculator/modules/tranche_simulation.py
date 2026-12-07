@@ -39,6 +39,7 @@ import pandas as pd
 
 from investment_calculator.modules.capital_tranches import Tranche
 from investment_calculator.modules.net_returns import TaxProfile, distributes_rental_income
+from investment_calculator.modules.purchasing_power import wealth_statistics
 from investment_calculator.modules.tranche_allocation import required_horizons
 from investment_calculator.modules.wealth_simulation import (
     Holding,
@@ -112,15 +113,8 @@ class TranchePlanSimulation:
 
     def statistics(self) -> dict[str, object]:
         """Statistiques du patrimoine net à l'horizon et financement des retraits."""
-        net = self.net_terminal
-        tail = net[net <= np.percentile(net, 5)]
         return {
-            "mean_terminal_wealth": float(net.mean()),
-            "median_terminal_wealth": float(np.median(net)),
-            "std_terminal_wealth": float(net.std()),
-            "percentiles": {str(q): float(np.percentile(net, q)) for q in (5, 25, 50, 75, 95)},
-            "var_95": float(np.percentile(net, 5)),
-            "cvar_95": float(tail.mean()),
+            **wealth_statistics(self.net_terminal),
             "total_contributions": self.contributions,
             "withdrawals": [
                 {"year": w.year, "amount": w.amount, "funded_share": w.funded_share,
