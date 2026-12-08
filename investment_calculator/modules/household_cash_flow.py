@@ -65,6 +65,12 @@ class Project:
         duration_years: nombre de versements annuels, entier positif ou nul.
         exit_amount: montant de la dernière année, ajouté au dernier versement.
             Négatif pour une revente.
+        inflation: inflation annuelle à laquelle les montants, saisis en euros
+            d'aujourd'hui, suivent les prix (ADR 0005) ; 0 : montants fixes en
+            euros.
+        fixed_annual_payment: versements annuels fixes en euros à partir du
+            début (annuités d'un crédit, fixées à l'emprunt) au lieu de suivre
+            les prix chaque année.
     """
 
     name: str
@@ -73,8 +79,15 @@ class Project:
     annual_payment: float
     duration_years: int
     exit_amount: float = 0.0
+    inflation: float = 0.0
+    fixed_annual_payment: bool = False
 
     def __post_init__(self) -> None:
+        if not math.isfinite(self.inflation) or self.inflation <= -1:
+            raise ValueError(
+                f"Projet « {self.name} » : inflation de {self.inflation}. Donnez un taux "
+                "annuel supérieur à −100 %, 0,025 pour 2,5 %."
+            )
         years = (("start_year", self.start_year), ("duration_years", self.duration_years))
         for label, count in years:
             if not isinstance(count, int | np.integer):
@@ -113,17 +126,27 @@ def project_flows(project: Project, horizon: int) -> np.ndarray:
     années ``start_year + 1`` à ``start_year + duration_years``, et la sortie
     s'ajoute au dernier versement. Les flux passés (année négative) ou
     postérieurs à l'horizon ne figurent pas dans le tableau.
+
+    Avec une ``inflation``, chaque montant de l'année ``t`` est multiplié par
+    ``(1 + inflation) ** t`` ; des versements annuels fixes le sont par
+    l'indice de l'année de début (au plus tôt aujourd'hui).
     """
     if horizon < 1:
         raise ValueError(f"Horizon de {horizon} an(s) : il faut au moins un an.")
     flows = np.zeros(horizon + 1)
     start = project.start_year
-    payments = {start: project.initial_payment}
+
+    def prices(year: int) -> float:
+        return float((1 + project.inflation) ** year)
+
+    payments = {start: project.initial_payment * prices(start)}
+    annual_level = prices(max(start, 0)) if project.fixed_annual_payment else None
     for year in range(start + 1, start + project.duration_years + 1):
-        payments[year] = payments.get(year, 0.0) + project.annual_payment
+        level = annual_level if annual_level is not None else prices(year)
+        payments[year] = payments.get(year, 0.0) + project.annual_payment * level
     if project.duration_years > 0:
         end = start + project.duration_years
-        payments[end] = payments[end] + project.exit_amount
+        payments[end] = payments[end] + project.exit_amount * prices(end)
     for year, amount in payments.items():
         if 0 <= year <= horizon:
             flows[year] += amount

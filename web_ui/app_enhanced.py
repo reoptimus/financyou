@@ -1652,7 +1652,9 @@ def display_funding(funding, age):
     st.caption(
         "Montant retiré : le projet moins l'épargne de l'année. L'argent mis de côté "
         "pour le projet est vendu, impôt payé ; ce qui reste est replacé, ce qui manque "
-        "est pris sur le reste de votre épargne."
+        "est pris sur le reste de votre épargne. Montants en euros de l'année du retrait : "
+        "le coût saisi en euros d'aujourd'hui suit l'inflation des hypothèses, sauf les "
+        "annuités d'un crédit, fixes."
     )
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -64,6 +65,11 @@ def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
     le montant récupéré en fin de projet (revente), positif. La revente
     s'ajoute au dernier versement.
 
+    Les montants sont en euros d'aujourd'hui (ADR 0005). Les annuités d'un
+    projet à crédit (``fixed_annual_payment``, ou modèle ``loan``) sont fixes
+    en euros à partir du début ; :func:`run_projection` fait suivre les prix
+    à tous les autres montants.
+
     Raises:
         ValueError: une ligne est refusée par :class:`Project` ; le message
             nomme le projet.
@@ -75,6 +81,8 @@ def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
                 str(row['name']), int(row['start_year']), float(row['initial_payment']),
                 float(row['annual_payment']), int(row['duration_years']),
                 -float(row['resale']),
+                fixed_annual_payment=bool(row.get('fixed_annual_payment',
+                                                  row.get('template') == 'loan')),
             ))
         except ValueError as error:
             raise ValueError(f"Projet « {row['name']} » : {error}") from error
@@ -697,6 +705,7 @@ def run_projection(
     # Saisie en euros d'aujourd'hui, budget en euros de chaque année, au rythme
     # de l'inflation moyenne des hypothèses de marché des scénarios (ADR 0005).
     inflation = load_market_assumptions().inflation_mean
+    projects = [replace(project, inflation=inflation) for project in projects]
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
     results: dict[str, Any] = {
         'scenarios': scenario_results,
