@@ -1,0 +1,13 @@
+csp,label,share_households,main_residence,other_dwelling,real_estate,tax_free_passbook,taxed_passbook,housing_savings,life_insurance,retirement_savings,securities,employee_savings,financial,professional
+agriculteur,Agriculteur,1,90.8,31.2,91.4,79.8,12.5,59.4,53.3,29.8,44.3,12.5,91.1,97.1
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",5.1,66.1,33,70.4,77.8,9.1,31.2,41.1,28.5,25.9,12.3,89.4,78.2
+profession_liberale,Profession libérale,1.7,76.6,50.1,85.7,84.2,16.1,43.6,56.8,48.9,29,15.3,95.9,68.9
+cadre,Cadre,11.5,69.2,35.6,75.9,94.7,12.3,48.2,50.5,34.1,31.5,41.6,98.1,13.8
+profession_intermediaire,Profession intermédiaire,13.8,59.7,14.8,63,90.9,6.7,40.2,38.8,19.7,15.5,24.6,95.5,13.3
+employe,Employé,12.3,36.4,10.3,40.7,84.4,3.5,22.7,28.6,10,9.6,9.7,88.3,8.9
+ouvrier_qualifie,Ouvrier qualifié,8.6,45.7,9.6,48.9,83,4.1,26.5,33.1,12.2,9.5,20.3,90.2,8.1
+ouvrier_non_qualifie,Ouvrier non qualifié,3.9,27.3,7.1,32.2,75.9,1.2,16.1,23.5,11.8,6.5,8.8,79.7,7
+retraite_independant,"Retraité ancien agriculteur, artisan, commerçant, chef d'entreprise",4,80.2,27,84,80.3,6.7,28.2,50.5,14.3,22.6,1.1,90.2,29.3
+retraite_cadre,Retraité ancien cadre ou profession libérale,6.2,86,36.7,88,92.2,15.5,40.5,65.1,20.2,34.8,8.6,97.7,10.6
+retraite_autre_salarie,Retraité ancien autre salarié,27.1,61.2,15,63.7,78,5.2,23.6,42.1,8.7,11.3,3.7,84.5,9.4
+inactif,Autre inactif n’ayant jamais travaillé,3.8,17,3.3,17.7,67.1,2.4,11.6,16.9,1.7,3.4,2,70.9,4.6

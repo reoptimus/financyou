@@ -1,0 +1,13 @@
+csp,label,gross_mean,net_mean,gross_d1,net_d1,gross_median,net_median,gross_d9,net_d9
+agriculteur,Agriculteur,1374000,1237000,121600,81600,730800,589100,2099000,2023000
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",728300,610200,14200,9900,333000,257000,1698000,1387000
+profession_liberale,Profession libérale,875200,693200,80500,29400,609700,413600,1691000,1353000
+cadre,Cadre,512300,403400,23800,19300,368200,247000,1038000,899100
+profession_intermediaire,Profession intermédiaire,254100,188600,11200,7500,195400,109000,531600,458700
+employe,Employé,138300,101700,2100,1000,36200,30000,343500,269600
+ouvrier,Ouvrier (qualifié et non qualifié),129500,97400,2800,1400,41700,27500,337900,285800
+retraite_independant,"Retraité ancien agriculteur, artisan, commerçant, chef d'entreprise",487700,478700,8800,8800,281400,279700,953200,925200
+retraite_cadre,Retraité ancien cadre ou prof. libérale,629600,621500,86500,79600,425300,422600,1168000,1142000
+retraite_autre_salarie,Retraité ancien autre salarié,220300,216100,3200,3000,152400,149200,509100,502000
+inactif,Autre inactif n’ayant jamais travaillé,70500,66600,600,500,5000,4800,255800,232000
+ensemble,Ensemble,317100,274000,4400,3000,177200,124800,716300,633200
