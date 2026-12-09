@@ -41,7 +41,7 @@ from investment_calculator.modules.risk_preferences import RetirementGlidePath
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["RiskAversionFloor", "glide_path_floors", "low_risk_share"]
+__all__ = ["RiskAversionFloor", "glide_path_floors", "low_risk_share", "plan_weights"]
 
 # Écart de part toléré par le solveur : en deçà, deux parts sont égales.
 SHARE_TOLERANCE = 1e-4
@@ -80,6 +80,25 @@ def low_risk_share(weights: pd.Series, glide_path: RetirementGlidePath) -> float
     return float(weights[[p for p in weights.index if p in glide_path.low_risk_placements]].sum())
 
 
+def plan_weights(
+    net: NetReturns,
+    constraints: WeightConstraints,
+    n_batches: int | None,
+    horizon: int,
+    objective: str,
+    risk_aversion: float | None,
+) -> pd.Series:
+    """Poids optimaux du plan à une durée : rééchantillonnés si ``n_batches``."""
+    if n_batches is None:
+        return optimize_horizon(
+            net, horizon, constraints, objective=objective, risk_aversion=risk_aversion
+        ).weights
+    return optimize_horizon_resampled(
+        net, horizon, constraints, n_batches=n_batches, objective=objective,
+        risk_aversion=risk_aversion,
+    ).weights
+
+
 def glide_path_floors(
     net: NetReturns,
     constraints: WeightConstraints,
@@ -107,15 +126,7 @@ def glide_path_floors(
             f"λ₀ = {risk_aversion}, pas = {step} : donnez des valeurs strictement positives."
         )
 
-    def weights_at(horizon: int, objective: str, lam: float | None) -> pd.Series:
-        if n_batches is None:
-            return optimize_horizon(
-                net, horizon, constraints, objective=objective, risk_aversion=lam
-            ).weights
-        return optimize_horizon_resampled(
-            net, horizon, constraints, n_batches=n_batches, objective=objective,
-            risk_aversion=lam,
-        ).weights
+    weights_at = partial(plan_weights, net, constraints, n_batches)
 
     floors: dict[int, RiskAversionFloor] = {}
     for horizon in horizons:

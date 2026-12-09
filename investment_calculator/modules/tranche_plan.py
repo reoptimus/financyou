@@ -13,12 +13,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from functools import partial
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from investment_calculator.modules.capital_tranches import split_into_tranches
+from investment_calculator.modules.funding_risk import (
+    FundingRequirement,
+    funding_floors,
+    funding_targets,
+)
 from investment_calculator.modules.household_cash_flow import Project, capital_curve
 from investment_calculator.modules.net_returns import (
     TaxProfile,
@@ -36,7 +42,11 @@ from investment_calculator.modules.purchasing_power import (
     price_index,
     wealth_statistics,
 )
-from investment_calculator.modules.risk_floor import RiskAversionFloor, glide_path_floors
+from investment_calculator.modules.risk_floor import (
+    RiskAversionFloor,
+    glide_path_floors,
+    plan_weights,
+)
 from investment_calculator.modules.risk_preferences import RetirementGlidePath
 from investment_calculator.modules.tranche_allocation import (
     assemble_allocation,
@@ -158,14 +168,28 @@ def plan_tranches(
         weights = optimize_by_horizon(
             net, constraints, horizons, risk_aversion=risk_aversion, n_batches=n_batches
         )
-    simulation = simulate_tranche_plan(gross, catalog, profile, tranches, weights, holdings)
+    funding: dict[int, FundingRequirement] = {}
+    targets = funding_targets(projects, horizon)
+    if targets:
+        funding = funding_floors(
+            gross, catalog, profile, tranches, targets, weights_by_horizon=weights,
+            risk_aversion_by_horizon={
+                h: floors[h].risk_aversion if h in floors else risk_aversion for h in horizons
+            },
+            base_risk_aversion=risk_aversion,
+            weights_at=partial(plan_weights, net, constraints, n_batches),
+        )
+    own = {y: f.weights for y, f in funding.items() if f.risk_aversion is not None} or None
+    simulation = simulate_tranche_plan(
+        gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
+    )
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
-        gross, without_fees, catalog, profile, tranches, weights, holdings
+        gross, without_fees, catalog, profile, tranches, weights, holdings, own
     )
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
-    allocation = assemble_allocation(tranches, weights)
+    allocation = assemble_allocation(tranches, weights, own)
     index = price_index(scenarios, simulation.scenario_ids, horizon)
     existing_value = float(sum(h.value for h in holdings))
     results: dict[str, Any] = {
@@ -180,6 +204,8 @@ def plan_tranches(
         'weights_by_horizon': weights,
         # Vide sans gestion pilotée : λ₀ vaut alors pour toutes les durées.
         'risk_aversion_by_horizon': floors,
+        # Retraits qui financent un projet exigeant (ADR 0006, enjeu), par année.
+        'funding': funding,
         'amounts': allocation.amounts,
         'unplaced': allocation.unplaced,
         'statistics': simulation.statistics(),
