@@ -27,6 +27,7 @@ from investment_calculator.modules.consumption_units import (
     household_units,
     load_consumption_scale,
 )
+from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
     Earner,
@@ -57,6 +58,32 @@ from investment_calculator.placement_catalog import PlacementCatalog, load_place
 logger = logging.getLogger(__name__)
 
 
+# Enjeu d'un projet (ADR 0006) : part des scénarios dans lesquels l'argent
+# retiré pour lui doit suffire. Niveaux proposés dans l'ADR et retenus par
+# l'utilisateur le 2026-12-09.
+FUNDING_LEVELS: dict[str, tuple[str, float]] = {
+    'essential': ("Indispensable", 0.95),
+    'important': ("Important", 0.80),
+    'optional': ("Souhaitable", 0.50),
+}
+
+
+def funding_probability(priority: str | None) -> float | None:
+    """
+    Probabilité de financement exigée pour un enjeu, ``None`` sans exigence.
+
+    Raises:
+        ValueError: enjeu inconnu.
+    """
+    if priority is None:
+        return None
+    if priority not in FUNDING_LEVELS:
+        raise ValueError(
+            f"Enjeu « {priority} » inconnu : choisissez parmi {list(FUNDING_LEVELS)}, ou aucun."
+        )
+    return FUNDING_LEVELS[priority][1]
+
+
 def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
     """
     Projets du foyer à partir des lignes saisies.
@@ -65,6 +92,9 @@ def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
     ``initial_payment``, ``annual_payment``, ``duration_years`` et ``resale``,
     le montant récupéré en fin de projet (revente), positif. La revente
     s'ajoute au dernier versement.
+
+    ``funding_priority`` (facultatif, une clé de :data:`FUNDING_LEVELS`) fixe la
+    part des scénarios dans lesquels le projet doit être financé (ADR 0006).
 
     Les montants sont en euros d'aujourd'hui (ADR 0005). Les annuités d'un
     projet à crédit (``fixed_annual_payment``, ou modèle ``loan``) sont fixes
@@ -84,6 +114,7 @@ def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
                 -float(row['resale']),
                 fixed_annual_payment=bool(row.get('fixed_annual_payment',
                                                   row.get('template') == 'loan')),
+                funding_probability=funding_probability(row.get('funding_priority')),
             ))
         except ValueError as error:
             raise ValueError(f"Projet « {row['name']} » : {error}") from error
@@ -535,6 +566,7 @@ def budget_marginal_rate(budget: Mapping[str, Any], *, catalog: PlacementCatalog
 def withdrawal_funding(
     withdrawals: Sequence[Mapping[str, Any]], projects: Sequence[Project],
     flows: Sequence[float] | np.ndarray,
+    requirements: Mapping[int, FundingRequirement] | None = None,
 ) -> pd.DataFrame:
     """
     Financement de chaque retrait du plan par tranches, avec son motif.
@@ -552,7 +584,9 @@ def withdrawal_funding(
         Une ligne par retrait : ``year``, ``reason``, ``amount``,
         ``funded_share`` (part des scénarios où la tranche liquidée suffit) et
         ``median_surplus`` (surplus médian, réinvesti ; négatif, il est pris
-        sur le capital encore placé).
+        sur le capital encore placé). Avec ``requirements`` (``plan['funding']``),
+        ``required`` (part exigée, NaN sans exigence), ``reached`` et
+        ``best_share`` (meilleure part atteignable si elle ne l'est pas).
     """
     values = np.asarray(flows, dtype=float)
     horizon = values.size - 1
@@ -569,9 +603,16 @@ def withdrawal_funding(
             'funded_share': float(withdrawal['funded_share']),
             'median_surplus': float(withdrawal['median_surplus']),
         })
-    return pd.DataFrame(
-        rows, columns=['year', 'reason', 'amount', 'funded_share', 'median_surplus']
-    )
+        requirement = (requirements or {}).get(year)
+        rows[-1].update({
+            'required': np.nan if requirement is None else requirement.required_probability,
+            'reached': None if requirement is None else requirement.reached,
+            'best_share': np.nan if requirement is None else requirement.best_share,
+        })
+    return pd.DataFrame(rows, columns=[
+        'year', 'reason', 'amount', 'funded_share', 'median_surplus', 'required', 'reached',
+        'best_share',
+    ])
 
 
 def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
@@ -769,7 +810,9 @@ def run_projection(
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
-    results['funding'] = withdrawal_funding(plan['statistics']['withdrawals'], projects, flows)
+    results['funding'] = withdrawal_funding(
+        plan['statistics']['withdrawals'], projects, flows, plan['funding']
+    )
     results['wealth_bands'] = wealth_bands(plan['value_paths'])
     results['paid_in'] = paid_in(plan['capital'], holdings)
     todays = plan['todays_euros']

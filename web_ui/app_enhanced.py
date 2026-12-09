@@ -36,6 +36,7 @@ from investment_calculator.placement_catalog import (
 )
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
+    FUNDING_LEVELS,
     RESAMPLING_BATCH_SIZE,
     build_home,
     build_profile_config,
@@ -620,10 +621,19 @@ def page_projects():
                     key=edit_key(f"project_{template_id}_{field.key}"),
                     format=EURO_FORMAT if field.kind == 'amount' else None,
                 )
+        priorities = [None, *FUNDING_LEVELS]
+        priority = st.selectbox(
+            "Enjeu du projet", priorities,
+            priorities.index(edited.get('funding_priority') if edited else None),
+            format_func=funding_level_label, key=edit_key("project_priority"),
+            help="Plus l'enjeu est grand, plus l'argent mis de côté pour ce projet est "
+                 "placé prudemment, juste assez pour le payer dans la part de scénarios "
+                 "indiquée.",
+        )
         submit = "Enregistrer le projet" if edited else "Ajouter le projet"
         if st.form_submit_button(submit, type="primary"):
             try:
-                row = project_row(template_id, name, values)
+                row = {**project_row(template_id, name, values), 'funding_priority': priority}
                 build_projects([row])
             except ValueError as error:
                 st.error(str(error))
@@ -631,6 +641,14 @@ def page_projects():
             # Le modèle et les réponses servent à rouvrir le projet pour le modifier.
             save_item('projects', projects,
                       {**row, 'template': template_id, 'answers': values})
+
+
+def funding_level_label(priority):
+    """« Indispensable : financé dans 95 % des scénarios » ; « Aucune exigence »."""
+    if priority is None:
+        return "Aucune exigence"
+    label, probability = FUNDING_LEVELS[priority]
+    return f"{label} : financé dans {fr_percent(probability, 0)} des scénarios"
 
 
 def project_answers(row):
@@ -670,6 +688,8 @@ def project_summary(row):
         if row['initial_payment'] else None,
         yearly,
         f"revente {fr_euros(row['resale'])}" if row['resale'] else None,
+        funding_level_label(row['funding_priority']).lower()
+        if row.get('funding_priority') else None,
     ])
 
 
@@ -1231,6 +1251,7 @@ def display_results(results):
     catalog = load_placement_catalog(plan['placement_catalog'])
     with tabs["Vos placements"]:
         display_tranche_plan(plan, catalog)
+        display_risk_floors(plan, results['inputs'])
         for placement_id, reason in plan.get('excluded_placements', {}).items():
             st.caption(f"{catalog.placement(placement_id)['label']} : {reason} "
                        "Saisissez le budget du foyer pour le proposer.")
@@ -1748,6 +1769,20 @@ def display_real_values(results, catalog):
     )
 
 
+def display_risk_floors(plan, inputs):
+    """Durées dont l'aversion est relevée par la prudence liée à la retraite (ADR 0006)."""
+    raised = [f for f in plan.get('risk_aversion_by_horizon', {}).values() if f.raised]
+    if not raised:
+        return
+    profile = retirement_profile_labels().get(inputs.get('retirement_profile'), "")
+    parts = [f"{fr_amount(f.risk_aversion, 1)} à {f.horizon} an(s)" for f in raised]
+    st.caption(
+        f"Prudence de l'épargne retraite ({profile}) : aversion relevée de "
+        f"{fr_amount(inputs['risk_aversion'], 1)} à {', '.join(parts)}, pour placer au "
+        "moins la part de placements peu risqués que prévoit la gestion pilotée du PER."
+    )
+
+
 def display_funding(funding, age):
     """Financement de chaque retrait : montant, part des scénarios où il suffit."""
     st.markdown("### Financement de vos projets")
@@ -1758,7 +1793,17 @@ def display_funding(funding, age):
         'Financé dans': funding['funded_share'].map(lambda v: f"{fr_percent(v, 0)} des scénarios"),
         'Surplus médian': funding['median_surplus'].map(fr_euros),
     })
+    if funding['required'].notna().any():
+        table.insert(4, 'Exigé', funding['required'].map(
+            lambda v: "—" if pd.isna(v) else fr_percent(v, 0)))
     st.dataframe(table, use_container_width=True, hide_index=True)
+    for row in funding[funding['reached'].eq(False)].itertuples():
+        st.warning(
+            f"{row.reason} ({when(row.year, age)}) : {fr_percent(row.required, 0)} exigés, "
+            f"mais même le placement le plus prudent ne finance ce retrait que dans "
+            f"{fr_percent(row.best_share, 0)} des scénarios au mieux. Réduisez le montant, "
+            "repoussez la date ou ajoutez de l'épargne disponible."
+        )
     st.caption(
         "Montant retiré : le projet moins l'épargne de l'année. L'argent mis de côté "
         "pour le projet est vendu, impôt payé ; ce qui reste est replacé, ce qui manque "
@@ -1987,14 +2032,15 @@ def run_analysis(form):
         'budget': copy.deepcopy(_budget_with_loans()),
     }
     try:
-        return project(form, inputs['budget'], inputs['risk_aversion']) | {
+        return project(form, inputs['budget'], inputs['risk_aversion'],
+                       inputs['retirement_profile']) | {
             'inputs': inputs}
     except (ValueError, NotImplementedError) as error:
         st.error(f"Calcul impossible : {error}")
         return None
 
 
-def project(form, budget, risk_aversion):
+def project(form, budget, risk_aversion, retirement_profile=None):
     """La projection d'un profil, d'un budget et d'une aversion, avec le reste de la saisie."""
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
@@ -2005,7 +2051,7 @@ def project(form, budget, risk_aversion):
         num_scenarios=st.session_state.num_scenarios,
         catalog_id=st.session_state.catalog_id,
         risk_aversion=risk_aversion,
-        retirement_profile=(st.session_state.risk or {}).get('retirement_profile'),
+        retirement_profile=retirement_profile,
         couple=form['couple'],
         projects=build_projects(st.session_state.projects),
         available_savings=st.session_state.available_savings,
@@ -2019,13 +2065,14 @@ WHAT_IFS = {
     'retire_later': "Je pars à la retraite 2 ans plus tard",
     'less_risk': "Je prends moins de risque (aversion doublée)",
     'more_risk': "Je prends plus de risque (aversion divisée par deux)",
+    'no_glide': "Sans prudence liée à la retraite",
 }
 
 
-def apply_what_if(what_if, form, budget, risk_aversion):
+def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None):
     """
     Copie de la saisie avec une seule hypothèse changée ; la saisie d'origine
-    n'est pas touchée. Rend ``(form, budget, risk_aversion)``.
+    n'est pas touchée. Rend ``(form, budget, risk_aversion, retirement_profile)``.
     """
     form, budget = copy.deepcopy(form), copy.deepcopy(budget)
     if what_if == 'spend_less':
@@ -2039,15 +2086,19 @@ def apply_what_if(what_if, form, budget, risk_aversion):
         risk_aversion = min(risk_aversion * 2, RISK_AVERSION_STEPS[-1])
     elif what_if == 'more_risk':
         risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
+    elif what_if == 'no_glide':
+        retirement_profile = None
     else:
         raise ValueError(f"Hypothèse inconnue : {what_if!r}. Choisissez parmi {list(WHAT_IFS)}.")
-    return form, budget, risk_aversion
+    return form, budget, risk_aversion, retirement_profile
 
 
 def display_what_if(results):
     """Comparer le calcul affiché à la même saisie avec une hypothèse changée."""
     st.caption("Une seule hypothèse change, sur une copie de votre saisie.")
-    what_if = st.radio("Hypothèse", list(WHAT_IFS), format_func=WHAT_IFS.get,
+    choices = [k for k in WHAT_IFS
+               if k != 'no_glide' or results['inputs'].get('retirement_profile')]
+    what_if = st.radio("Hypothèse", choices, format_func=WHAT_IFS.get,
                        key="what_if_choice", label_visibility="collapsed")
     if is_stale(results):
         st.info("Votre saisie a changé depuis ce calcul : recalculez d'abord, puis "
@@ -2059,11 +2110,12 @@ def display_what_if(results):
                    or stored['what_if'] != what_if):
         stored = None
     if stored is None and st.button("Comparer", type="primary", key="what_if_run"):
-        form, budget, aversion = apply_what_if(
-            what_if, inputs['form'], inputs['budget'], inputs['risk_aversion'])
+        form, budget, aversion, profile = apply_what_if(
+            what_if, inputs['form'], inputs['budget'], inputs['risk_aversion'],
+            inputs.get('retirement_profile'))
         try:
             with st.spinner("Calcul de l'hypothèse en cours..."):
-                other = project(form, budget, aversion)
+                other = project(form, budget, aversion, profile)
         except (ValueError, NotImplementedError) as error:
             st.error(f"Calcul impossible avec cette hypothèse : {error}")
             return

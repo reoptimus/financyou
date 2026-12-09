@@ -720,3 +720,29 @@ def test_indicateurs_du_budget() -> None:
     with_rents = budget_indicators(table.assign(rental_income=[0.0, 6_000.0]))
     assert with_rents['max_debt_ratio'] is None
     assert 'part retenue' in with_rents['debt_ratio_reason']
+
+
+def test_l_enjeu_d_un_projet_devient_une_probabilite_exigee() -> None:
+    from web_ui.pipeline import FUNDING_LEVELS, build_projects
+    row = {'name': 'Voiture', 'start_year': 5, 'initial_payment': 8_000.0,
+           'annual_payment': 0.0, 'duration_years': 0, 'resale': 0.0}
+    assert build_projects([row])[0].funding_probability is None
+    for key, (_, probability) in FUNDING_LEVELS.items():
+        project = build_projects([{**row, 'funding_priority': key}])[0]
+        assert project.funding_probability == probability
+    with pytest.raises(ValueError, match="Enjeu « vital » inconnu"):
+        build_projects([{**row, 'funding_priority': 'vital'}])
+
+
+def test_le_financement_affiche_l_exigence() -> None:
+    config = _profile()
+    rows = [{'name': 'Voiture', 'start_year': 5, 'initial_payment': 8_000.0,
+             'annual_payment': 0.0, 'duration_years': 0, 'resale': 0.0,
+             'funding_priority': 'essential'}]
+    from web_ui.pipeline import build_projects
+    results = run_projection(config, num_scenarios=40, catalog_id='fr-2026', risk_aversion=0.5,
+                             projects=build_projects(rows), available_savings=0.0)
+    funding = results['funding']
+    [row] = funding.itertuples()
+    assert row.required == 0.95
+    assert row.reached is True and row.funded_share >= 0.95
