@@ -1,0 +1,10 @@
+household_type,Moins de 20 ans,20 à 24 ans,25 à 39 ans,40 à 54 ans,55 à 64 ans,65 à 79 ans,80 ans ou plus,Ensemble
+Homme vivant seul,124471,411541,1273607,1211236,916815,987347,384803,5309819
+Femme vivant seule,150246,440138,897545,792115,1074469,1950360,1333080,6637952
+Plusieurs personnes ne comprenant aucune famille,31659,96524,162967,63151,66313,68899,27256,516770
+Famille principale monoparentale composée d'un homme avec enfant(s),4107,14438,121148,314075,112846,20752,10571,597937
+Famille principale monoparentale composée d'une femme avec enfant(s),18110,69310,674608,1160116,341790,58339,65171,2387443
+Famille principale composée d'un couple dont les deux membres sont  des 'actifs ayant un emploi',2415,128897,2334117,3314061,1416806,86633,2423,7285350
+Famille principale composée d'un couple dont seul un homme est  un 'actif ayant un emploi',2223,47950,528605,666695,468111,110616,8975,1833175
+Famille principale composée d'un couple dont seule une femme est  un 'actif ayant un emploi',1400,23695,185942,348555,629116,69865,4348,1262920
+Famille principale composée d'un couple dont aucun des deux membres n'est un 'actif ayant un emploi',4041,26147,124661,155638,488818,2875260,967721,4642286
