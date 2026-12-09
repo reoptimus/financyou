@@ -1,0 +1,81 @@
+csp,label,sex,period,e35
+cadre,Cadre,M,1976-1984,41.7
+profession_intermediaire,Profession intermédiaire,M,1976-1984,40.5
+agriculteur,Agriculteur,M,1976-1984,40.3
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",M,1976-1984,39.6
+employe,Employé,M,1976-1984,37.2
+ouvrier,Ouvrier,M,1976-1984,35.7
+inactif_non_retraite,Inactif non retraité,M,1976-1984,27.7
+ensemble,Ensemble,M,1976-1984,37.8
+cadre,Cadre,M,1983-1991,43.7
+profession_intermediaire,Profession intermédiaire,M,1983-1991,41.6
+agriculteur,Agriculteur,M,1983-1991,41.7
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",M,1983-1991,41.0
+employe,Employé,M,1983-1991,38.6
+ouvrier,Ouvrier,M,1983-1991,37.3
+inactif_non_retraite,Inactif non retraité,M,1983-1991,27.5
+ensemble,Ensemble,M,1983-1991,39.2
+cadre,Cadre,M,1991-1999,45.8
+profession_intermediaire,Profession intermédiaire,M,1991-1999,43.0
+agriculteur,Agriculteur,M,1991-1999,43.6
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",M,1991-1999,43.1
+employe,Employé,M,1991-1999,40.1
+ouvrier,Ouvrier,M,1991-1999,38.8
+inactif_non_retraite,Inactif non retraité,M,1991-1999,28.4
+ensemble,Ensemble,M,1991-1999,40.8
+cadre,Cadre,M,2000-2008,47.2
+profession_intermediaire,Profession intermédiaire,M,2000-2008,45.1
+agriculteur,Agriculteur,M,2000-2008,44.6
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",M,2000-2008,44.8
+employe,Employé,M,2000-2008,42.3
+ouvrier,Ouvrier,M,2000-2008,40.9
+inactif_non_retraite,Inactif non retraité,M,2000-2008,30.4
+ensemble,Ensemble,M,2000-2008,42.8
+cadre,Cadre,M,2009-2013,49.0
+profession_intermediaire,Profession intermédiaire,M,2009-2013,46.7
+agriculteur,Agriculteur,M,2009-2013,46.2
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",M,2009-2013,46.0
+employe,Employé,M,2009-2013,44.9
+ouvrier,Ouvrier,M,2009-2013,42.6
+inactif_non_retraite,Inactif non retraité,M,2009-2013,33.1
+ensemble,Ensemble,M,2009-2013,44.5
+cadre,Cadre,F,1976-1984,47.5
+profession_intermediaire,Profession intermédiaire,F,1976-1984,46.4
+agriculteur,Agriculteur,F,1976-1984,45.7
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",F,1976-1984,46.0
+employe,Employé,F,1976-1984,45.6
+ouvrier,Ouvrier,F,1976-1984,44.4
+inactif_non_retraite,Inactif non retraité,F,1976-1984,44.3
+ensemble,Ensemble,F,1976-1984,45.0
+cadre,Cadre,F,1983-1991,49.7
+profession_intermediaire,Profession intermédiaire,F,1983-1991,48.1
+agriculteur,Agriculteur,F,1983-1991,46.8
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",F,1983-1991,47.4
+employe,Employé,F,1983-1991,47.4
+ouvrier,Ouvrier,F,1983-1991,46.3
+inactif_non_retraite,Inactif non retraité,F,1983-1991,45.4
+ensemble,Ensemble,F,1983-1991,46.4
+cadre,Cadre,F,1991-1999,49.8
+profession_intermediaire,Profession intermédiaire,F,1991-1999,49.5
+agriculteur,Agriculteur,F,1991-1999,48.8
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",F,1991-1999,48.8
+employe,Employé,F,1991-1999,48.7
+ouvrier,Ouvrier,F,1991-1999,47.2
+inactif_non_retraite,Inactif non retraité,F,1991-1999,47.1
+ensemble,Ensemble,F,1991-1999,48.0
+cadre,Cadre,F,2000-2008,51.7
+profession_intermediaire,Profession intermédiaire,F,2000-2008,51.2
+agriculteur,Agriculteur,F,2000-2008,49.6
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",F,2000-2008,50.3
+employe,Employé,F,2000-2008,49.9
+ouvrier,Ouvrier,F,2000-2008,48.7
+inactif_non_retraite,Inactif non retraité,F,2000-2008,47.0
+ensemble,Ensemble,F,2000-2008,49.4
+cadre,Cadre,F,2009-2013,53.0
+profession_intermediaire,Profession intermédiaire,F,2009-2013,51.9
+agriculteur,Agriculteur,F,2009-2013,51.1
+artisan_commercant,"Artisan, commerçant, chef d'entreprise",F,2009-2013,51.4
+employe,Employé,F,2009-2013,51.1
+ouvrier,Ouvrier,F,2009-2013,49.8
+inactif_non_retraite,Inactif non retraité,F,2009-2013,47.6
+ensemble,Ensemble,F,2009-2013,50.5

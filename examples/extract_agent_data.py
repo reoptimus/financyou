@@ -1,0 +1,197 @@
+"""
+Extrait les tableaux publics Insee et DREES qui calibrent les agents par
+catégorie socioprofessionnelle, et les écrit en CSV dans
+``market_data/insee/agents/``.
+
+Les fichiers sources ne sont pas dans le dépôt : on les télécharge sur
+insee.fr et drees.solidarites-sante.gouv.fr (liens dans
+``market_data/insee/agents/README.md``), on les place dans un dossier sous
+leur nom d'origine, puis :
+
+    python examples/extract_agent_data.py DOSSIER_DES_SOURCES
+
+Les fichiers .xls (IP1584, ER926) se lisent avec ``xlrd`` :
+``pip install "xlrd>=2.0.1,<3"``.
+
+Aucune valeur n'est modifiée : le script recopie les cellules publiées et
+ajoute seulement une clé ``csp`` stable à côté du libellé d'origine.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+
+OUT = Path(__file__).resolve().parent.parent / "market_data" / "insee" / "agents"
+
+# Libellé Insee -> clé stable. Les libellés sont recopiés tels que publiés.
+CSP_KEYS = {
+    "Agriculteur": "agriculteur",
+    "Artisan, commerçant, chef d'entreprise": "artisan_commercant",
+    "Profession libérale": "profession_liberale",
+    "Cadre": "cadre",
+    "Profession intermédiaire": "profession_intermediaire",
+    "Employé": "employe",
+    "Ouvrier (qualifié et non qualifié)": "ouvrier",
+    "Ouvrier": "ouvrier",
+    "Ouvrier qualifié": "ouvrier_qualifie",
+    "Ouvrier non qualifié": "ouvrier_non_qualifie",
+    "Retraité ancien agriculteur, artisan, commerçant, chef d'entreprise":
+        "retraite_independant",
+    "Retraité ancien cadre ou prof. libérale": "retraite_cadre",
+    "Retraité ancien cadre ou profession libérale": "retraite_cadre",
+    "Retraité ancien autre salarié": "retraite_autre_salarie",
+    "Autre inactif n’ayant jamais travaillé": "inactif",
+    "Ensemble": "ensemble",
+    "Inactif non retraité": "inactif_non_retraite",
+    "Agriculteurs, artisans, commerçants, chefs d'entreprise": "independant",
+    "Cadres et professions intellectuelles supérieures (A)": "cadre",
+    "Cadres et professions intellectuelles supérieures": "cadre",
+    "Professions intermédiaires": "profession_intermediaire",
+    "Employés": "employe",
+    "Ouvriers (B)": "ouvrier",
+    "Ouvriers": "ouvrier",
+    "Ensemble des actifs ayant déjà travaillé": "ensemble_actifs",
+}
+
+
+def _key(label: str) -> str:
+    label = " ".join(str(label).split())
+    if label not in CSP_KEYS:
+        raise KeyError(
+            f"Libellé inconnu « {label} » : le fichier source a changé, ajoutez-le à CSP_KEYS "
+            "après avoir vérifié qu'il désigne bien la même catégorie."
+        )
+    return CSP_KEYS[label]
+
+
+def _rows(df: pd.DataFrame, first: int, last: int) -> pd.DataFrame:
+    """Lignes ``first`` à ``last`` incluses, libellé en colonne 0."""
+    block = df.iloc[first:last + 1].copy()
+    block.insert(0, "csp", [_key(v) for v in block.iloc[:, 0]])
+    return block.rename(columns={0: "label"})
+
+
+def wealth(src: Path) -> None:
+    """RPM2024-F26 : patrimoine brut et net par catégorie, début 2021."""
+    cols = ["mean", "d1", "median", "d9"]
+    gross = pd.read_excel(src / "RPM2024-F26.xlsx", "Tableau complémentaire 1", header=None)
+    net = pd.read_excel(src / "RPM2024-F26.xlsx", "Tableau complémentaire 2", header=None)
+    g = _rows(gross, 3, 14).set_axis(["csp", "label", *cols], axis=1)
+    n = _rows(net, 16, 27).set_axis(["csp", "label", *cols], axis=1)
+    if list(g["csp"]) != list(n["csp"]):
+        raise ValueError("Les catégories du brut et du net ne sont plus alignées : revoir les "
+                         "numéros de lignes de RPM2024-F26.")
+    out = g[["csp", "label"]].copy()
+    for c in cols:
+        out[f"gross_{c}"] = g[c].astype(int).to_numpy()
+        out[f"net_{c}"] = n[c].astype(int).to_numpy()
+    out.to_csv(OUT / "patrimoine_csp_2021.csv", index=False)
+
+
+def holdings(src: Path) -> None:
+    """IP1899, figure 1 : taux de détention des actifs par catégorie, début 2021."""
+    df = pd.read_excel(src / "ip1899.xlsx", "Figure 1", header=None)
+    names = ["share_households", "main_residence", "other_dwelling", "real_estate",
+             "tax_free_passbook", "taxed_passbook", "housing_savings", "life_insurance",
+             "retirement_savings", "securities", "employee_savings", "financial",
+             "professional"]
+    _rows(df, 13, 24).set_axis(["csp", "label", *names], axis=1).to_csv(
+        OUT / "detention_actifs_csp_2021.csv", index=False)
+
+
+def living_standard(src: Path) -> None:
+    """Niveau de vie médian et moyen par catégorie agrégée, 2024 (ERFS)."""
+    rows = []
+    for sheet, stat in (("Figure 1", "median"), ("Figure 2", "mean")):
+        df = pd.read_excel(src / "reve-niv-vie-csp.xlsx", sheet, header=None)
+        year_col = [j for j in range(df.shape[1]) if str(df.iat[3, j]).startswith("2024")]
+        if len(year_col) != 1:
+            raise ValueError(f"Colonne 2024 introuvable dans « {sheet} ».")
+        for i in range(4, 10):
+            rows.append((_key(df.iat[i, 0]), stat, int(df.iat[i, year_col[0]])))
+    out = pd.DataFrame(rows, columns=["csp", "stat", "value"]).pivot(
+        index="csp", columns="stat", values="value").reset_index()
+    out[["csp", "median", "mean"]].to_csv(OUT / "niveau_vie_csp_2024.csv", index=False)
+
+
+def life_expectancy(src: Path) -> None:
+    """IP1584, figure 1 : espérance de vie à 35 ans par catégorie et sexe."""
+    df = pd.read_excel(src / "ip1584.xls", "Figure 1", header=None)
+    labels = [str(v) for v in df.iloc[2, 1:9]]
+    rows = []
+    for sex, first in (("M", 4), ("F", 11)):
+        for i in range(first, first + 5):
+            for j, label in enumerate(labels, start=1):
+                rows.append((_key(label), label, sex, df.iat[i, 0], float(df.iat[i, j])))
+    pd.DataFrame(rows, columns=["csp", "label", "sex", "period", "e35"]).to_csv(
+        OUT / "esperance_vie_35_csp.csv", index=False)
+
+
+def mortality(src: Path, sheet_name: str = "2025") -> None:
+    """
+    DEC6 : table de mortalité triennale France, années 2023 à 2025 (feuille
+    « 2025 »). Le classeur publié a une définition de feuille qu'openpyxl
+    rejette ; on lit donc directement le XML.
+    """
+    path = src / "6_FR_Table_mortalite_triennale.xlsx"
+    with zipfile.ZipFile(path) as z:
+        book = z.read("xl/workbook.xml").decode()
+        rels = z.read("xl/_rels/workbook.xml.rels").decode()
+        rid = re.search(rf'<sheet name="{sheet_name}"[^>]*r:id="(rId\d+)"', book)
+        if rid is None:
+            raise ValueError(f"Feuille « {sheet_name} » absente de {path.name}.")
+        rel = re.search(rf'<Relationship[^>]*Id="{rid.group(1)}"[^>]*>', rels)
+        assert rel is not None
+        target = re.search(r'Target="([^"]+)"', rel.group(0))
+        assert target is not None
+        sheet = z.read("xl/" + target.group(1).lstrip("/").removeprefix("xl/")).decode()
+        strings = [re.sub("<[^>]+>", "", s) for s in
+                   re.findall(r"<si>(.*?)</si>", z.read("xl/sharedStrings.xml").decode(), re.S)]
+    table = []
+    for row in re.findall(r"<row [^>]*>(.*?)</row>", sheet, re.S):
+        cells = []
+        for attrs, body in re.findall(r"<c ([^>]*?)(?:/>|>(.*?)</c>)", row, re.S):
+            v = re.search(r"<v>(.*?)</v>", body or "")
+            if v:
+                cells.append(strings[int(v.group(1))] if 't="s"' in attrs else v.group(1))
+        table.append(cells)
+    title = table[0][0].strip()
+    if "2023 à 2025" not in title:
+        raise ValueError(f"Titre inattendu « {title} » : ce n'est pas la table 2023-2025.")
+    rows = [r for r in table if len(r) == 10 and r[0].strip().isdigit()]
+    cols = ["age", "survivors_all", "q_all", "e_all", "survivors_f", "q_f", "e_f",
+            "survivors_m", "q_m", "e_m"]
+    out = pd.DataFrame(rows, columns=cols)
+    out["age"] = out["age"].str.strip().astype(int)
+    for c in cols[1:]:
+        out[c] = pd.to_numeric(out[c]).round(4)
+    out.to_csv(OUT / "mortalite_triennale_2023_2025.csv", index=False)
+
+
+def replacement_rates(src: Path) -> None:
+    """ER926, graphique 3 : taux de remplacement médian par tranche de salaire."""
+    df = pd.read_excel(src / "er926.xls", "Grah3", header=None)
+    cols = ["men_all", "men_full", "women_all", "women_full"]
+    out = df.iloc[5:19, 1:6].set_axis(["wage_band", *cols], axis=1)
+    for c in cols:
+        out[c] = pd.to_numeric(out[c]).round(2)
+    out.to_csv(OUT / "taux_remplacement_salaire_eir2012.csv", index=False)
+
+
+def main(src: Path) -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    for step in (wealth, holdings, living_standard, life_expectancy, mortality,
+                 replacement_rates):
+        step(src)
+        print(f"{step.__name__} : écrit")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Usage : python examples/extract_agent_data.py DOSSIER_DES_SOURCES")
+    main(Path(sys.argv[1]))
