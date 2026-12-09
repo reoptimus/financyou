@@ -9,7 +9,7 @@ allocation unique, qui supposent une seule répartition et aucun retrait.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -74,6 +74,7 @@ def tranche_waterfall(
     tranches: Sequence[Tranche],
     weights_by_horizon: pd.DataFrame,
     holdings: tuple[Holding, ...] = (),
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
 ) -> TrancheWaterfall:
     """
     Décomposer le patrimoine net d'un plan par tranches.
@@ -85,16 +86,20 @@ def tranche_waterfall(
     Args:
         gross: GSE+ (:func:`~investment_calculator.modules.placements.build_gross_placements`).
         gross_without_fees: le même GSE+, construit avec ``with_fees=False``.
-        catalog, profile, tranches, weights_by_horizon, holdings: comme
-            :func:`tranche_simulation.simulate_tranche_plan`.
+        catalog, profile, tranches, weights_by_horizon, holdings,
+        weights_by_withdrawal: comme :func:`tranche_simulation.simulate_tranche_plan`.
     """
     args = (catalog, profile, tranches, weights_by_horizon, holdings)
+    own = weights_by_withdrawal
     raw = simulate_tranche_plan(
-        gross_without_fees, *args, entry_fees=False, annual_income_tax=False, exit_tax=False
+        gross_without_fees, *args, weights_by_withdrawal=own, entry_fees=False,
+        annual_income_tax=False, exit_tax=False,
     )
-    with_fees = simulate_tranche_plan(gross, *args, annual_income_tax=False, exit_tax=False)
-    pre_exit = simulate_tranche_plan(gross, *args, exit_tax=False)
-    actual = simulate_tranche_plan(gross, *args)
+    with_fees = simulate_tranche_plan(
+        gross, *args, weights_by_withdrawal=own, annual_income_tax=False, exit_tax=False
+    )
+    pre_exit = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own, exit_tax=False)
+    actual = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own)
     existing = float(sum(h.value for h in holdings))
     projects = float(sum(w.amount for w in actual.withdrawals))
     raw_net = float(raw.net_terminal.mean())

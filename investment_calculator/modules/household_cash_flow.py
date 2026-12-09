@@ -71,6 +71,9 @@ class Project:
         fixed_annual_payment: versements annuels fixes en euros à partir du
             début (annuités d'un crédit, fixées à l'emprunt) au lieu de suivre
             les prix chaque année.
+        funding_probability: part des scénarios dans lesquels l'argent retiré
+            pour ce projet doit suffire à le payer (ADR 0006, enjeu) ; ``None`` :
+            aucune exigence, l'aversion de la durée s'applique.
     """
 
     name: str
@@ -81,8 +84,15 @@ class Project:
     exit_amount: float = 0.0
     inflation: float = 0.0
     fixed_annual_payment: bool = False
+    funding_probability: float | None = None
 
     def __post_init__(self) -> None:
+        if self.funding_probability is not None and not 0 < self.funding_probability < 1:
+            raise ValueError(
+                f"Projet « {self.name} » : probabilité de financement de "
+                f"{self.funding_probability}. Donnez une part strictement comprise entre "
+                "0 et 1, 0,95 pour 95 % des scénarios, ou aucune."
+            )
         if not math.isfinite(self.inflation) or self.inflation <= -1:
             raise ValueError(
                 f"Projet « {self.name} » : inflation de {self.inflation}. Donnez un taux "

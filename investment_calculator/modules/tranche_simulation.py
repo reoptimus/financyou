@@ -31,7 +31,7 @@ ni dépensé ni réinvesti.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -40,7 +40,7 @@ import pandas as pd
 from investment_calculator.modules.capital_tranches import Tranche
 from investment_calculator.modules.net_returns import TaxProfile, distributes_rental_income
 from investment_calculator.modules.purchasing_power import wealth_statistics
-from investment_calculator.modules.tranche_allocation import required_horizons
+from investment_calculator.modules.tranche_allocation import required_horizons, tranche_weights
 from investment_calculator.modules.wealth_simulation import (
     Holding,
     PositionProjection,
@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "KNOWN_GAPS", "TranchePlanSimulation", "TrancheWithdrawal", "plan_horizons",
-    "simulate_tranche_plan",
+    "simulate_tranche_plan", "withdrawal_net_value",
 ]
 
 KNOWN_GAPS = [
@@ -145,6 +145,7 @@ def simulate_tranche_plan(
     weights_by_horizon: pd.DataFrame,
     holdings: tuple[Holding, ...] = (),
     *,
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
     entry_fees: bool = True,
     annual_income_tax: bool = True,
     exit_tax: bool = True,
@@ -160,6 +161,9 @@ def simulate_tranche_plan(
         weights_by_horizon: poids par placement (lignes) et par durée (colonnes),
             pour toutes les durées de :func:`plan_horizons`.
         holdings: épargne existante, laissée dans ses placements jusqu'à l'horizon.
+        weights_by_withdrawal: pour une année de retrait, poids par durée des
+            tranches retirées cette année-là, à la place de ``weights_by_horizon``
+            (:func:`tranche_allocation.tranche_weights`).
         entry_fees, annual_income_tax, exit_tax: ``False`` retire les frais
             d'entrée, l'impôt annuel ou l'impôt de sortie (aux retraits comme à
             l'horizon). Sert uniquement à décomposer le patrimoine
@@ -169,7 +173,7 @@ def simulate_tranche_plan(
         ValueError: aucune tranche, horizons différents, durée sans répartition,
             ou poids qui ne somment pas à 1.
     """
-    horizon = _check_plan(tranches, weights_by_horizon)
+    horizon = _check_plan(tranches, weights_by_horizon, weights_by_withdrawal)
     seniority = {w: float(y) for w, y in profile.wrapper_seniority.items()}
     for holding in holdings:
         wrapper = str(catalog.placement(holding.placement_id)["wrapper"])
@@ -185,10 +189,11 @@ def simulate_tranche_plan(
             by_year.setdefault(tranche.withdrawal_year, []).append(tranche)
     for year in sorted(y for y in by_year if y is not None):
         group = by_year[year]
-        projection = project_positions(
-            gross, catalog, profile, _paid(group, weights_by_horizon, year), year, (), **options
+        projection, net, taxes = _withdraw(
+            gross, catalog, profile, group,
+            _paid(group, weights_by_horizon, year, weights_by_withdrawal), year, exit_tax,
+            options,
         )
-        net, _, _, taxes = _liquidate(projection, catalog, profile, year, exit_tax)
         withdrawals.append(TrancheWithdrawal(
             year=year, amount=float(sum(t.amount for t in group)), net_value=net,
             tax=sum(taxes.values(), np.zeros_like(net)),
@@ -196,7 +201,8 @@ def simulate_tranche_plan(
         paths = _add_paths(paths, projection.paths[:, :year], horizon)
 
     final = project_positions(
-        gross, catalog, profile, _paid(by_year.get(None, []), weights_by_horizon, horizon),
+        gross, catalog, profile,
+        _paid(by_year.get(None, []), weights_by_horizon, horizon, weights_by_withdrawal),
         horizon, holdings, **options,
     )
     paths = _add_paths(paths, final.paths, horizon)
@@ -245,7 +251,54 @@ def _liquidate(
     return value, paid, {w: b.taxed for w, b in books.items()}, zero
 
 
-def _check_plan(tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame) -> int:
+def withdrawal_net_value(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    group: Sequence[Tranche],
+    weights_by_duration: pd.DataFrame,
+) -> np.ndarray:
+    """
+    Valeur nette d'impôt, par scénario, des tranches ``group`` retirées ensemble
+    leur année de retrait, chacune avec la répartition de sa durée dans
+    ``weights_by_duration`` : le calcul de :func:`simulate_tranche_plan`, isolé
+    pour chercher l'aversion d'un projet (ADR 0006, enjeu).
+
+    Raises:
+        ValueError: tranches de retraits différents, ou sans retrait.
+    """
+    years = {t.withdrawal_year for t in group}
+    if len(years) != 1 or None in years:
+        raise ValueError(
+            f"Années de retrait {sorted(years, key=str)} : donnez les tranches d'un seul "
+            "retrait avant l'horizon."
+        )
+    year = int(years.pop())  # type: ignore[arg-type]
+    paid = _paid(group, weights_by_duration, year, None)
+    return _withdraw(gross, catalog, profile, group, paid, year, True, {})[1]
+
+
+def _withdraw(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    group: Sequence[Tranche],
+    paid: dict[str, np.ndarray],
+    year: int,
+    exit_tax: bool,
+    options: Mapping[str, bool],
+) -> tuple[PositionProjection, np.ndarray, dict[str, np.ndarray]]:
+    """Projeter puis liquider ensemble les tranches retirées l'année ``year``."""
+    projection = project_positions(gross, catalog, profile, paid, year, (), **options)
+    net, _, _, taxes = _liquidate(projection, catalog, profile, year, exit_tax)
+    return projection, net, taxes
+
+
+def _check_plan(
+    tranches: Sequence[Tranche],
+    weights_by_horizon: pd.DataFrame,
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
+) -> int:
     """Horizon commun des tranches, après contrôle des répartitions fournies."""
     if not tranches:
         raise ValueError(
@@ -270,16 +323,35 @@ def _check_plan(tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame) -
         raise ValueError(
             f"Les poids doivent sommer à 1 pour chaque durée ; reçu {sums.round(6).tolist()}."
         )
+    for year, weights in (weights_by_withdrawal or {}).items():
+        durations = sorted({t.duration for t in tranches if t.withdrawal_year == year})
+        absent = [d for d in durations if d not in weights.columns]
+        if not durations or absent:
+            raise ValueError(
+                f"Répartition propre au retrait de l'année {year} : durées attendues "
+                f"{durations}, manquantes {absent}. Donnez une colonne par durée des "
+                "tranches retirées cette année-là."
+            )
+        own = weights[durations].sum(axis=0).to_numpy(dtype=float)
+        if not np.allclose(own, 1.0, atol=1e-6):
+            raise ValueError(
+                f"Retrait de l'année {year} : les poids doivent sommer à 1 pour chaque "
+                f"durée ; reçu {own.round(6).tolist()}."
+            )
     return horizons.pop()
 
 
 def _paid(
-    tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame, end: int
+    tranches: Sequence[Tranche],
+    weights_by_horizon: pd.DataFrame,
+    end: int,
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None,
 ) -> dict[str, np.ndarray]:
     """Versements par placement, de la date 0 à ``end``, des tranches données."""
     paid: dict[str, np.ndarray] = {}
     for tranche in tranches:
-        for pid, weight in weights_by_horizon[tranche.duration].items():
+        weights = tranche_weights(tranche, weights_by_horizon, weights_by_withdrawal)
+        for pid, weight in weights.items():
             if weight <= 0:
                 continue
             flows = paid.setdefault(str(pid), np.zeros(end + 1))

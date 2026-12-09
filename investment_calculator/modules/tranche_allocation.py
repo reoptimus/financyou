@@ -45,7 +45,7 @@ La projection du patrimoine du plan assemblé, scénario par scénario (les
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -55,7 +55,7 @@ from investment_calculator.modules.capital_tranches import Tranche
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["TrancheAllocation", "assemble_allocation", "required_horizons"]
+__all__ = ["TrancheAllocation", "assemble_allocation", "required_horizons", "tranche_weights"]
 
 
 @dataclass(frozen=True)
@@ -85,8 +85,26 @@ def required_horizons(tranches: Sequence[Tranche]) -> list[int]:
     return sorted({t.duration for t in tranches if t.duration > 0})
 
 
+def tranche_weights(
+    tranche: Tranche,
+    weights_by_horizon: pd.DataFrame,
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
+) -> pd.Series:
+    """
+    Répartition d'une tranche : celle de sa durée, ou, si l'année de son retrait
+    a sa propre répartition (un projet à financer avec une probabilité donnée,
+    ADR 0006), celle de sa durée pour ce retrait.
+    """
+    year = tranche.withdrawal_year
+    if weights_by_withdrawal and year is not None and year in weights_by_withdrawal:
+        return weights_by_withdrawal[year][tranche.duration]
+    return weights_by_horizon[tranche.duration]
+
+
 def assemble_allocation(
-    tranches: Sequence[Tranche], weights_by_horizon: pd.DataFrame
+    tranches: Sequence[Tranche],
+    weights_by_horizon: pd.DataFrame,
+    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
 ) -> TrancheAllocation:
     """
     Assemble les tranches selon les poids optimaux de leur durée.
@@ -134,7 +152,8 @@ def assemble_allocation(
         if tranche.duration == 0:
             unplaced.loc[present] += tranche.amount
             continue
-        amounts.loc[present] += tranche.amount * weights[tranche.duration].to_numpy()
+        chosen = tranche_weights(tranche, weights, weights_by_withdrawal)
+        amounts.loc[present] += tranche.amount * chosen.reindex(weights.index).to_numpy()
     if unplaced.any():
         logger.info(
             "%.0f € n'arrivent qu'à l'horizon et ne sont pas placés.", float(unplaced.max())
