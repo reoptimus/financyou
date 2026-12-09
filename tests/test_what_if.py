@@ -15,14 +15,14 @@ BUDGET = {'current_expenses': 30_000.0,
 
 
 def test_depenser_moins_ne_touche_que_les_depenses() -> None:
-    form, budget, aversion = apply_what_if('spend_less', FORM, BUDGET, 5.0)
+    form, budget, aversion, _ = apply_what_if('spend_less', FORM, BUDGET, 5.0)
     assert budget['current_expenses'] == 28_800.0
     assert form == FORM and aversion == 5.0
     assert BUDGET['current_expenses'] == 30_000.0  # la saisie d'origine est intacte
 
 
 def test_partir_plus_tard_decale_l_horizon_et_les_retraites_saisies() -> None:
-    form, budget, _ = apply_what_if('retire_later', FORM, BUDGET, 5.0)
+    form, budget, _, _ = apply_what_if('retire_later', FORM, BUDGET, 5.0)
     assert form['retirement_age'] == 66
     assert [e['retirement_year'] for e in budget['earners']] == [26, None]
     assert FORM['retirement_age'] == 64
@@ -33,6 +33,11 @@ def test_partir_plus_tard_decale_l_horizon_et_les_retraites_saisies() -> None:
                           ('more_risk', 5.0, 2.5), ('more_risk', 0.5, 0.5)])
 def test_le_risque_reste_dans_les_bornes_du_reglage(what_if, start, expected) -> None:
     assert apply_what_if(what_if, FORM, BUDGET, start)[2] == expected
+
+
+def test_sans_prudence_retraite_ne_change_que_le_profil() -> None:
+    form, budget, aversion, profile = apply_what_if('no_glide', FORM, BUDGET, 3.5, 'prudent')
+    assert (form, budget, aversion, profile) == (FORM, BUDGET, 3.5, None)
 
 
 def test_hypothese_inconnue_refusee() -> None:
