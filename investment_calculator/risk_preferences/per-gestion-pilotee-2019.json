@@ -1,0 +1,52 @@
+{
+  "id": "per-gestion-pilotee-2019",
+  "label": "Gestion pilotée du plan d'épargne retraite : part minimale d'actifs à faible risque (arrêté du 7 août 2019)",
+  "status": "proposed",
+  "validated_by": null,
+  "profiles": {
+    "prudent": {
+      "label": "Prudent horizon retraite",
+      "minimum_low_risk_share": [
+        {"years_before_from": 10, "share": 0.30},
+        {"years_before_from": 5, "share": 0.60},
+        {"years_before_from": 2, "share": 0.80},
+        {"years_before_from": 0, "share": 0.90}
+      ]
+    },
+    "balanced": {
+      "label": "Équilibré horizon retraite",
+      "minimum_low_risk_share": [
+        {"years_before_from": 10, "share": 0.0},
+        {"years_before_from": 5, "share": 0.20},
+        {"years_before_from": 2, "share": 0.50},
+        {"years_before_from": 0, "share": 0.70}
+      ]
+    },
+    "dynamic": {
+      "label": "Dynamique horizon retraite",
+      "minimum_low_risk_share": [
+        {"years_before_from": 5, "share": 0.0},
+        {"years_before_from": 2, "share": 0.30},
+        {"years_before_from": 0, "share": 0.50}
+      ]
+    }
+  },
+  "grid_convention": "Chaque palier vaut pour un nombre d'années avant la liquidation strictement supérieur à years_before_from et jusqu'au palier précédent : plus de 10 ans, de plus de 5 à 10 ans, de plus de 2 à 5 ans, 2 ans ou moins.",
+  "low_risk_placements": {
+    "av_fonds_euros": {"low_risk": true, "reason": "L'arrêté compte expressément les engagements en euros des contrats d'assurance."},
+    "livret_a": {"low_risk": true, "reason": "Capital garanti par l'État et disponible : risque au plus égal à celui d'un fonds monétaire. Proposé, hors du champ de l'arrêté (le Livret A n'entre pas dans un PER)."},
+    "cto_obligations": {"low_risk": true, "reason": "Les fonds obligataires diversifiés affichent le plus souvent un indicateur de risque de 2 ou 3. Proposé, à confirmer."},
+    "av_scpi": {"low_risk": false, "reason": "Les SCPI affichent souvent un indicateur de 3, mais leur liquidité et leur valeur de part peuvent baisser fortement : retenu non, à trancher."},
+    "scpi_direct": {"low_risk": false, "reason": "Comme av_scpi : retenu non, à trancher."},
+    "cto_actions": {"low_risk": false, "reason": "Actions : indicateur de 4 à 6."},
+    "pea_actions": {"low_risk": false, "reason": "Actions : indicateur de 4 à 6."},
+    "av_uc_actions": {"low_risk": false, "reason": "Actions : indicateur de 4 à 6."}
+  },
+  "sources": [
+    "Arrêté du 7 août 2019 portant application de la réforme de l'épargne retraite, JO du 11 août 2019, article 1er (allocation de l'épargne en gestion pilotée ; actifs à faible risque : indicateur synthétique de risque et de rendement inférieur ou égal à 3, engagements en euros). Copie publiée par l'AFG : https://afg.asso.fr/app/uploads/2019/08/2019-08-17-arrete-du-7-aout-2019-reforme-epargne-retraite-jo-du-11-aout-2019-1.pdf, consultée le 2026-12-09."
+  ],
+  "known_gaps": [
+    "Les modifications de l'arrêté postérieures à 2019 (dont la loi Industrie verte du 23 octobre 2023, qui a modifié la gestion pilotée) ne sont pas encore vérifiées.",
+    "Le classement « à faible risque » des placements du catalogue est une proposition : le catalogue ne donne pas d'indicateur de risque officiel."
+  ]
+}

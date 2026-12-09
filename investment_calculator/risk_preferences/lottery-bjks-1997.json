@@ -1,0 +1,31 @@
+{
+  "id": "lottery-bjks-1997",
+  "label": "Questionnaire de loteries sur le revenu (Barsky, Juster, Kimball et Shapiro, 1997), version PSID 1996",
+  "status": "proposed",
+  "validated_by": null,
+  "question": "Un nouvel emploi vous est proposé. Il a une chance sur deux de doubler votre revenu, et une chance sur deux de le réduire de {cut}. Le prendriez-vous ?",
+  "first_cut": "1/3",
+  "tree": {
+    "1/3": {"yes": "1/2", "no": "1/5"},
+    "1/2": {"yes": "3/4", "no": "class_4"},
+    "3/4": {"yes": "class_6", "no": "class_5"},
+    "1/5": {"yes": "class_3", "no": "1/10"},
+    "1/10": {"yes": "class_2", "no": "class_1"}
+  },
+  "classes": {
+    "class_1": {"risk_aversion": 6.7, "share_of_respondents": 0.309},
+    "class_2": {"risk_aversion": 4.2, "share_of_respondents": 0.182},
+    "class_3": {"risk_aversion": 3.5, "share_of_respondents": 0.156},
+    "class_4": {"risk_aversion": 2.8, "share_of_respondents": 0.150},
+    "class_5": {"risk_aversion": 2.2, "share_of_respondents": 0.137},
+    "class_6": {"risk_aversion": 1.4, "share_of_respondents": 0.066}
+  },
+  "sources": [
+    "Barsky, R., Juster, F. T., Kimball, M. et Shapiro, M. (1997), « Preference Parameters and Behavioral Heterogeneity: An Experimental Approach in the Health and Retirement Study », Quarterly Journal of Economics 112(2) : questionnaire et seuils d'aversion relative.",
+    "Kimball, M., Sahm, C. et Shapiro, M., imputations PSID 1996 (tableau 1 : aversion au risque estimée par classe, part des répondants), documentation « Risk Tolerance » du PSID, Université du Michigan : https://simbatest.isr.umich.edu/help/Risk.pdf, consultée le 2026-12-09."
+  ],
+  "known_gaps": [
+    "Les valeurs par classe sont des estimations corrigées de l'erreur de réponse sur un panel de ménages américains (PSID 1996), pas sur des épargnants français : elles resserrent l'éventail (1,4 à 6,7) par rapport aux seuils théoriques de chaque classe.",
+    "Les valeurs par classe sont à vérifier sur la publication de Kimball, Sahm et Shapiro avant validation."
+  ]
+}
