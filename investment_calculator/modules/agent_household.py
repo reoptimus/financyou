@@ -1,0 +1,221 @@
+"""
+Foyer représentatif d'une catégorie socioprofessionnelle (CSP), prêt pour le
+budget du foyer (:mod:`household_budget`).
+
+Un tirage donne, pour la CSP de la personne de référence :
+
+1. son âge et le type de foyer (seul, couple, famille monoparentale), d'après
+   le recensement 2023 (MEN5) ;
+2. la taille du foyer, donc le nombre d'enfants, d'après le recensement 2023
+   (MEN1) pour sa CSP ;
+3. son revenu disponible : niveau de vie de la CSP (ERFS 2024,
+   :func:`agent_profiles.sample_living_standard`) × unités de consommation ;
+4. le revenu imposable qui, après impôt sur le revenu du régime, redonne ce
+   revenu disponible ;
+5. son épargne actuelle : taux d'épargne 2022 de sa CSP (Insee Focus n° 338)
+   × revenu disponible ;
+6. son patrimoine et la détention de chaque actif
+   (:func:`agent_profiles.sample_wealth`, :func:`agent_profiles.sample_holdings`).
+
+Chaque étape qui relie deux tableaux publiés repose sur une hypothèse, listée
+dans ``KNOWN_GAPS``. Les retraités et inactifs ne sont pas encore tirés : leur
+revenu par ancienne CSP n'est pas dans les données (voir ``draw_household``).
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from investment_calculator.modules import agent_profiles as ap
+from investment_calculator.modules.consumption_units import ConsumptionScale
+from investment_calculator.modules.household_budget import Earner
+from investment_calculator.modules.household_tax import household_shares, income_tax_by_year
+from investment_calculator.tax_regime import TaxRegime
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["KNOWN_GAPS", "AgentHousehold", "draw_household", "taxable_from_disposable"]
+
+KNOWN_GAPS = [
+    "Âge : aucun tableau public ne croise CSP et âge. Un actif reçoit l'âge d'une personne "
+    "de référence de 25 à 64 ans tirée dans le recensement (MEN5), uniforme dans sa tranche ; "
+    "le même tirage vaut pour toutes les CSP.",
+    "Type de foyer : tiré selon l'âge (MEN5), parmi les foyers compatibles avec une personne "
+    "de référence en emploi ; un foyer de plusieurs personnes sans famille est traité comme "
+    "un adulte seul.",
+    "Enfants : leur nombre est la taille du foyer (MEN1, selon la CSP) moins les adultes, "
+    "et ils sont supposés mineurs, d'âge uniforme entre 0 et 17 ans. Les enfants majeurs "
+    "vivant au foyer ne sont pas distingués.",
+    "Revenu : le niveau de vie ERFS comprend prestations sociales et revenus du patrimoine. "
+    "Le revenu imposable en est déduit en ajoutant seulement l'impôt sur le revenu ; "
+    "prestations, CSG non déductible et abattements ne sont pas retranchés.",
+    "Couple bi-actif : le revenu imposable est réparti à parts égales entre les deux adultes.",
+    "Épargne : le taux de l'IF338 est au sens de la comptabilité nationale (loyers imputés "
+    "des propriétaires dans le revenu et la consommation, remboursement du capital des "
+    "emprunts compté en épargne). Il est appliqué tel quel au revenu disponible, sans "
+    "loyer imputé ni crédit.",
+    "Retraite : ni l'année de départ ni le taux de remplacement ne sont encore tirés.",
+]
+
+# CSP du générateur -> groupe de l'Insee Focus n° 338, figure 3.
+SAVINGS_GROUP = {
+    "agriculteur": "Cadres, indépendants, chefs d'entreprise",
+    "artisan_commercant": "Cadres, indépendants, chefs d'entreprise",
+    "profession_liberale": "Cadres, indépendants, chefs d'entreprise",
+    "cadre": "Cadres, indépendants, chefs d'entreprise",
+    "profession_intermediaire": "Professions intermédiaires",
+    "employe": "Employés",
+    "ouvrier": "Ouvriers",
+}
+
+# Tranches d'âge MEN5 d'une personne de référence active : bornes incluses.
+ACTIVE_AGE_BANDS = {"25 à 39 ans": (25, 39), "40 à 54 ans": (40, 54), "55 à 64 ans": (55, 64)}
+
+# Type détaillé MEN5 -> (adultes, adultes en emploi). Un couple sans aucun actif
+# en emploi est exclu : la personne de référence d'une CSP active travaille.
+HOUSEHOLD_TYPES = {
+    "Homme vivant seul": ("seul", 1, 1),
+    "Femme vivant seule": ("seul", 1, 1),
+    "Plusieurs personnes ne comprenant aucune famille": ("seul", 1, 1),
+    "Famille principale monoparentale composée d'un homme avec enfant(s)":
+        ("monoparental", 1, 1),
+    "Famille principale monoparentale composée d'une femme avec enfant(s)":
+        ("monoparental", 1, 1),
+    "Famille principale composée d'un couple dont les deux membres sont  des 'actifs ayant "
+    "un emploi'": ("couple", 2, 2),
+    "Famille principale composée d'un couple dont seul un homme est  un 'actif ayant un "
+    "emploi'": ("couple", 2, 1),
+    "Famille principale composée d'un couple dont seule une femme est  un 'actif ayant un "
+    "emploi'": ("couple", 2, 1),
+}
+
+SIZE_COLUMNS = ("1 personne", "2 personnes", "3 personnes", "4 personnes", "5 personnes",
+                "6 personnes ou plus")
+
+
+@dataclass(frozen=True)
+class AgentHousehold:
+    """Un foyer tiré, avec ce qu'il faut pour :func:`household_budget.household_budget`."""
+
+    csp: str
+    age: int
+    household_type: str
+    adults: int
+    child_ages: tuple[int, ...]
+    consumption_units: float
+    disposable_income: float
+    earners: tuple[Earner, ...]
+    current_savings: float
+    net_wealth: float
+    holdings: dict[str, bool]
+
+
+@lru_cache(maxsize=4)
+def _census(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    men1 = pd.read_csv(data_dir / "menages_taille_csp_2023.csv")
+    men5 = pd.read_csv(data_dir / "menages_type_age_2023.csv").set_index("household_type")
+    savings = pd.read_csv(data_dir / "taux_epargne_2022.csv")
+    return men1, men5, savings
+
+
+def taxable_from_disposable(regime: TaxRegime, disposable: float, *, adults: int,
+                            dependents: int) -> float:
+    """
+    Revenu imposable R tel que R − impôt sur le revenu(R) = ``disposable``.
+
+    L'impôt croît moins vite que le revenu (taux marginal < 100 %) : la
+    fonction est croissante et la bissection converge.
+    """
+    if disposable < 0:
+        raise ValueError(f"Revenu disponible négatif ({disposable:,.0f} €) : rien à inverser.")
+    shares = household_shares(regime, adults=adults, dependents=dependents)
+
+    def net(r: float) -> float:
+        return r - float(income_tax_by_year(regime, [r], [shares])[0])
+
+    lo, hi = disposable, 2.0 * disposable + 1.0
+    while net(hi) < disposable:
+        hi *= 2.0
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if net(mid) < disposable:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
+                   scale: ConsumptionScale, *, income_growth: float,
+                   data_dir: Path = ap.DATA_DIR) -> AgentHousehold:
+    """
+    Tire un foyer dont la personne de référence est de la CSP ``csp``.
+
+    Args:
+        income_growth: évolution annuelle du revenu de chaque adulte, hypothèse
+            de modélisation fournie par l'appelant (aucune donnée chargée ici ne
+            la fixe).
+
+    Raises:
+        NotImplementedError: CSP de retraités ou d'inactifs, dont le revenu par
+            ancienne CSP n'est pas dans les données publiques chargées.
+    """
+    if csp not in SAVINGS_GROUP:
+        raise NotImplementedError(
+            f"CSP « {csp} » : seuls les actifs sont tirés pour l'instant "
+            f"({', '.join(SAVINGS_GROUP)}). Le revenu des retraités et inactifs par ancienne "
+            "CSP manque : il faut une source (par exemple le niveau de vie des retraités, "
+            "Insee Références « Revenus et patrimoine des ménages »)."
+        )
+    data = ap.load_agent_data(data_dir)
+    men1, men5, savings = _census(data_dir)
+
+    # 1. Âge et type de foyer.
+    bands = list(ACTIVE_AGE_BANDS)
+    compatible = men5.loc[list(HOUSEHOLD_TYPES), bands]
+    weights = compatible.to_numpy(dtype=float)
+    cell = rng.choice(weights.size, p=(weights / weights.sum()).ravel())
+    type_label = compatible.index[cell // len(bands)]
+    low, high = ACTIVE_AGE_BANDS[bands[cell % len(bands)]]
+    age = int(rng.integers(low, high + 1))
+    kind, adults, workers = HOUSEHOLD_TYPES[type_label]
+
+    # 2. Taille du foyer selon la CSP, compatible avec le type.
+    sizes = men1[men1["csp"] == csp][list(SIZE_COLUMNS)].sum().to_numpy(dtype=float)
+    allowed = np.arange(1, 7)
+    # Un adulte seul vit seul ; une famille compte au moins deux personnes.
+    allowed = np.array([1]) if kind == "seul" else allowed[allowed >= 2]
+    p = sizes[allowed - 1] / sizes[allowed - 1].sum()
+    size = int(rng.choice(allowed, p=p))
+    children = size - adults
+    oldest = max(0, min(17, age - 18))
+    child_ages = tuple(int(a) for a in rng.integers(0, oldest + 1, size=children))
+
+    # 3. Revenu disponible = niveau de vie × unités de consommation.
+    units = scale.first_adult + (scale.other_person_from_threshold if adults == 2 else 0.0)
+    units += sum(scale.child_weight(a) for a in child_ages)
+    disposable = float(ap.sample_living_standard(csp, 1, rng, data)[0]) * units
+
+    # 4. Revenu imposable, réparti entre les adultes en emploi.
+    taxable = taxable_from_disposable(regime, disposable, adults=adults, dependents=children)
+    earners = tuple(Earner(taxable_income=taxable / workers, annual_growth=income_growth)
+                    for _ in range(workers))
+
+    # 5. Épargne actuelle.
+    rates = savings[savings["dimension"] == "Catégorie socioprofessionnelle"]
+    rate = float(rates.set_index("group").loc[SAVINGS_GROUP[csp], "net_saving_rate"]) / 100
+
+    # 6. Patrimoine et détention.
+    holdings = ap.sample_holdings(csp, 1, rng, data).iloc[0].astype(bool).to_dict()
+    return AgentHousehold(
+        csp=csp, age=age, household_type=kind, adults=adults, child_ages=child_ages,
+        consumption_units=units, disposable_income=disposable, earners=earners,
+        current_savings=rate * disposable,
+        net_wealth=float(ap.sample_wealth(csp, 1, rng, data=data)[0]), holdings=holdings,
+    )
