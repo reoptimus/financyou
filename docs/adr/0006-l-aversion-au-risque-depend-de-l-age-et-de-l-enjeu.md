@@ -1,6 +1,6 @@
 # ADR 0006 — L'aversion au risque dépend de l'âge et de l'enjeu de chaque tranche
 
-- **Statut** : accepté (méthode) ; valeurs des fichiers de données à valider
+- **Statut** : accepté ; valeurs des fichiers de données validées par SebG le 2026-12-09
 - **Décideur** : Sébastien Gallet (2026-12-09 : « un mix des deux », questionnaire en mode simple, curseur en mode expert ; brouillon accepté)
 - **Date** : 2026-12-09
 - **Complète** : l'ADR 0004 (pénalité λ × H × variance), qui reste en vigueur.
@@ -16,7 +16,10 @@ variation soient calibrés, sans valeur arbitraire.
 
 ### 1. Une aversion par tranche
 
-    λ_tranche = λ₀ × A(âge à la mise en place de la tranche) × E(tranche)
+    λ_tranche = λ₀ × A(âge, durée de la tranche) × E(tranche)
+
+A est un plancher tiré de la gestion pilotée du PER (section 3), E un
+relèvement tiré de la probabilité de financement choisie (section 4).
 
 La pénalité reste celle de l'ADR 0004 : λ_tranche × H × w'Σw.
 
@@ -40,8 +43,8 @@ u(1), en CRRA) :
 Chaque classe de réponses donne un intervalle de γ. La valeur retenue dans
 l'intervalle est l'estimation publiée par Kimball, Sahm et Shapiro (PSID 1996),
 de la classe la plus prudente à la moins prudente : 6,7 ; 4,2 ; 3,5 ; 2,8 ;
-2,2 ; 1,4. Elle est dans `risk_preferences/lottery-bjks-1997.json`, **à vérifier sur la
-publication originale** avant validation. L'écran affiche λ₀ avec la part d'actions
+2,2 ; 1,4. Elle est dans `risk_preferences/lottery-bjks-1997.json`, validée par SebG le
+2026-12-09. L'écran affiche λ₀ avec la part d'actions
 de long terme qui en découle (Merton : (μ − r) / (λ σ²), hypothèses de marché
 du moment).
 
@@ -59,11 +62,19 @@ selon le nombre d'années avant la liquidation :
 
 Ces valeurs sont réglementaires : elles sont dans
 `risk_preferences/per-gestion-pilotee-2019.json`, daté et sourcé, refusé au
-chargement tant que `validated_by` est vide. Pour chaque profil et chaque palier, on cherche le plus
-petit λ dont la répartition optimale, sur la frontière de l'app, place au moins
-cette part dans les placements du catalogue classés à faible risque (le
-catalogue doit dire lesquels). A(âge) = ce λ ÷ le λ du palier « > 10 ans », au
-moins 1. L'utilisateur choisit son profil : prudent, équilibré ou dynamique.
+chargement tant que `validated_by` est vide (validé par SebG le 2026-12-09, grille
+de 2019 ; les modifications ultérieures de l'arrêté restent une lacune déclarée).
+Pour chaque profil et chaque palier, on cherche le plus petit λ dont la
+répartition optimale, sur la frontière de l'app, place au moins cette part dans
+les placements classés à faible risque (fonds euros, Livret A, obligations en
+compte-titres ; pas les SCPI ni les actions).
+
+Sans réallocation, les années avant la retraite d'une tranche d'épargne
+retraite sont sa durée. A(âge) agit donc comme un **plancher** : pour une tranche
+de durée d, λ_d = max(λ₀, plus petit λ dont la répartition à la durée d respecte
+la part minimale du palier de d). Écrit ainsi, un utilisateur déjà prudent
+(λ₀ élevé) n'est pas rendu plus prudent qu'il ne faut, et A(âge) = λ_d ÷ λ₀.
+L'utilisateur choisit son profil : prudent, équilibré ou dynamique.
 
 ### 4. E(tranche) : probabilité de financement choisie
 

@@ -5,10 +5,12 @@ pilotée du PER, données d'entrée sourcées.
 
 from __future__ import annotations
 
+import json
 import math
 
 import pytest
 
+from investment_calculator.modules import risk_preferences
 from investment_calculator.modules.risk_preferences import (
     indifference_risk_aversion,
     load_glide_path,
@@ -19,19 +21,28 @@ from investment_calculator.modules.risk_preferences import (
 
 @pytest.fixture(scope='module')
 def questionnaire():
-    return load_questionnaire(allow_unvalidated=True)
+    return load_questionnaire()
 
 
 @pytest.fixture(scope='module')
 def glide_path():
-    return load_glide_path(allow_unvalidated=True)
+    return load_glide_path()
 
 
-def test_les_donnees_non_validees_sont_refusees() -> None:
+def test_les_donnees_non_validees_sont_refusees(tmp_path, monkeypatch) -> None:
+    for document_id in ("lottery-bjks-1997", "per-gestion-pilotee-2019"):
+        source = risk_preferences.PREFERENCES_DIR / f"{document_id}.json"
+        document = json.loads(source.read_text(encoding="utf-8"))
+        assert document["validated_by"], f"{document_id} doit être validé"
+        document["validated_by"] = None
+        (tmp_path / source.name).write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(risk_preferences, "PREFERENCES_DIR", tmp_path)
     with pytest.raises(ValueError, match="n'est pas validé"):
         load_questionnaire()
     with pytest.raises(ValueError, match="n'est pas validé"):
         load_glide_path()
+    assert load_glide_path(allow_unvalidated=True).profile_labels
+    monkeypatch.undo()
     with pytest.raises(FileNotFoundError, match="lottery-bjks-1997"):
         load_questionnaire("inconnu")
 
