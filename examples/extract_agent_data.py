@@ -183,10 +183,86 @@ def replacement_rates(src: Path) -> None:
     out.to_csv(OUT / "taux_remplacement_salaire_eir2012.csv", index=False)
 
 
+def savings_rates(src: Path) -> None:
+    """
+    Insee Focus n° 338, figures 2 et 3 : taux d'épargne nette 2022 (comptes
+    nationaux distribués) par caractéristique du ménage, et revenu disponible
+    net et consommation par cinquième de niveau de vie.
+    """
+    df = pd.read_excel(src / "if338.xlsx", "Figure 3", header=None)
+    rows = []
+    for i in range(2, 14, 2):
+        dimension = " ".join(str(df.iat[i, 0]).split()).rstrip("1")
+        for j in range(1, 6):
+            group = " ".join(str(df.iat[i, j]).split())
+            rows.append((dimension, group, float(df.iat[i + 1, j])))
+    pd.DataFrame(rows, columns=["dimension", "group", "net_saving_rate"]).to_csv(
+        OUT / "taux_epargne_2022.csv", index=False)
+    fig2 = pd.read_excel(src / "if338.xlsx", "Figure 2", header=None)
+    quint = fig2.iloc[3:6, 1:7].T.set_axis(
+        ["net_saving_rate", "net_disposable_income_per_uc", "consumption_per_uc"], axis=1)
+    quint.insert(0, "quintile", list(fig2.iloc[2, 1:7]))
+    quint.to_csv(OUT / "epargne_quintiles_2022.csv", index=False)
+
+
+# Recensement : catégorie détaillée (24 postes) -> clé de CSP_GROUPS.
+CENSUS_CSP = {
+    "Agriculteurs exploitants": "agriculteur",
+    "Artisans": "artisan_commercant",
+    "Commerçants et assimilés": "artisan_commercant",
+    "Chefs d'entreprise de 10 salariés ou plus": "artisan_commercant",
+    "Professions libérales": "profession_liberale",
+    "Retraités et autres personnes inactives": "retraite_ou_inactif",
+}
+CENSUS_PREFIX = (  # le reste se classe par son code de groupe implicite
+    ("Cadre", "cadre"), ("Professeur", "cadre"), ("Profession information", "cadre"),
+    ("Ingénieur", "cadre"), ("Prof.", "profession_intermediaire"),
+    ("Ministre du culte", "profession_intermediaire"),
+    ("Techniciens", "profession_intermediaire"), ("Agents de maîtrise",
+                                                  "profession_intermediaire"),
+    ("Emp", "employe"), ("Polic", "employe"), ("Services direct", "employe"),
+    ("Ouvrier", "ouvrier"), ("Conduc", "ouvrier"),
+)
+
+
+def _census_key(label: str) -> str:
+    if label in CENSUS_CSP:
+        return CENSUS_CSP[label]
+    for prefix, key in CENSUS_PREFIX:
+        if label.startswith(prefix):
+            return key
+    raise KeyError(f"Catégorie du recensement inconnue « {label} » : ajoutez-la à CENSUS_CSP.")
+
+
+def _census_block(path: Path, title: str) -> pd.DataFrame:
+    """Bloc d'un fichier tableau détaillé du recensement, repéré par son titre."""
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip('"').startswith(title))
+    header = [c.strip('"') for c in lines[start + 1].split(";") if c]
+    rows = []
+    for line in lines[start + 2:]:
+        cells = [c.strip('"') for c in line.split(";") if c]
+        if not cells or cells[0] == "Ensemble":
+            break
+        rows.append([cells[0], *map(int, cells[1:])])
+    return pd.DataFrame(rows, columns=header)
+
+
+def census(src: Path) -> None:
+    """RP2023 MEN1 (ménages par taille et CSP) et MEN5 (par type et âge)."""
+    men1 = _census_block(src / "td_rp_men1.csv", "MEN1 - Catégorie")
+    men1.insert(0, "csp", [_census_key(v) for v in men1.iloc[:, 0]])
+    men1.rename(columns={men1.columns[1]: "label"}).to_csv(
+        OUT / "menages_taille_csp_2023.csv", index=False)
+    men5 = _census_block(src / "td_rp_men5.csv", "MEN5 - Type de ménage détaillé")
+    men5.rename(columns={men5.columns[0]: "household_type"}).to_csv(
+        OUT / "menages_type_age_2023.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
-                 replacement_rates):
+                 replacement_rates, savings_rates, census):
         step(src)
         print(f"{step.__name__} : écrit")
 

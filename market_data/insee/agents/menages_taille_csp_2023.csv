@@ -1,0 +1,31 @@
+csp,label,1 personne,2 personnes,3 personnes,4 personnes,5 personnes,6 personnes ou plus,Ensemble
+agriculteur,Agriculteurs exploitants,54152,87972,49674,47730,16287,4419,260234
+artisan_commercant,Artisans,151495,197224,141907,154532,63893,27361,736413
+artisan_commercant,Commerçants et assimilés,139419,176451,101686,90214,33213,14085,555068
+artisan_commercant,Chefs d'entreprise de 10 salariés ou plus,26344,44970,30371,33153,12200,3881,150919
+profession_liberale,Professions libérales,133535,157997,80068,74783,26261,8023,480668
+cadre,Cadre admin. et techn. fonction publique,108936,100831,60814,55020,17208,5267,348075
+cadre,"Professeur, profession scientifique sup",199851,171810,93896,84537,26479,7202,583774
+cadre,"Profession information, art, spectacles",109952,85425,42815,32787,8077,2364,281419
+cadre,"Cadre serv. admin., commerciaux ent.",327399,316497,209426,209368,57417,14445,1134552
+cadre,Ingénieur et cadre technique entreprise,395607,338013,221666,242859,67816,17507,1283469
+profession_intermediaire,"Prof. enseign. prim., prof., fc, sport",197162,176993,107118,93356,28586,8166,611379
+profession_intermediaire,"Prof. interm. santé, travail social",312768,288922,178544,149493,41393,11861,982980
+profession_intermediaire,"Ministre du culte, religieux consacrés",5103,1950,954,737,416,374,9533
+profession_intermediaire,Prof. interm. fonction publique,100641,101704,62305,53141,14580,4278,336650
+profession_intermediaire,Prof. interm. admin. et commerc. ent.,504075,449877,265071,223652,60421,18511,1521608
+profession_intermediaire,Techniciens,273130,228174,154615,159204,48588,16598,880307
+profession_intermediaire,Agents de maîtrise,97246,112349,87510,94593,30652,10288,432638
+employe,"Emp. admin. fonc. pub., auxil. santé",432072,474748,280200,193865,68398,27589,1476872
+employe,"Polic., milit., pompier, agent sécu pr.",122155,92737,67572,69640,28599,13491,394194
+employe,Employé administratif d'entreprise,346039,331467,185690,136435,38995,13167,1051794
+employe,Employés de commerce,241839,221553,117432,79756,28858,11998,701437
+employe,Services direct partic.,332578,358560,186618,121877,52851,25313,1077798
+ouvrier,Ouvrier qualifié de type industriel,176771,175942,126112,128861,50505,22316,680507
+ouvrier,Ouvrier qualifié de type artisanal,329911,274171,183426,177768,77376,37912,1080564
+ouvrier,"Conduc. véhic. transp., chauff., cours.",148453,147817,100214,96931,47581,24330,565326
+ouvrier,"Conduc. engin, cariste, magasinier",85497,73900,54329,54873,25070,12364,306033
+ouvrier,Ouvrier peu qualifié de type industriel,241993,213160,132667,113319,53219,27941,782298
+ouvrier,Ouvrier peu qualifié de type artisanal,163886,150424,94331,81924,45121,28312,563998
+ouvrier,Ouvriers agricoles,51019,50608,27204,21756,8770,4420,163777
+retraite_ou_inactif,Retraités et autres personnes inactives,6138744,4226443,437665,139072,58813,38631,11039368

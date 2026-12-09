@@ -80,3 +80,34 @@ def test_taux_remplacement() -> None:
     # Seule case non publiée : hommes sous 1 000 euros (effectif trop faible).
     assert rates.isna().sum().sum() == 2
     assert rates.stack().dropna().between(0, 120).all()
+
+
+def test_taux_epargne_2022() -> None:
+    df = _read("taux_epargne_2022.csv")
+    csp = df[df["dimension"] == "Catégorie socioprofessionnelle"].set_index("group")
+    assert csp.loc["Cadres, indépendants, chefs d'entreprise", "net_saving_rate"] == 22
+    assert csp.loc["Employés", "net_saving_rate"] == 2
+    assert csp.loc["Retraités", "net_saving_rate"] == 6
+    assert len(df) == 6 * 5
+
+
+def test_epargne_quintiles_coherente() -> None:
+    """Taux = (revenu − consommation) / revenu, à l'arrondi des montants publiés près."""
+    df = _read("epargne_quintiles_2022.csv")
+    implied = 100 * (1 - df["consumption_per_uc"] / df["net_disposable_income_per_uc"])
+    assert (implied - df["net_saving_rate"]).abs().max() < 1.5
+
+
+def test_recensement_menages() -> None:
+    """Les effectifs du recensement sont des estimations arrondies : ±2 ménages par ligne."""
+    men1 = _read("menages_taille_csp_2023.csv")
+    sizes = [c for c in men1.columns if c.endswith(("personne", "personnes", "plus"))]
+    assert (men1[sizes].sum(axis=1) - men1["Ensemble"]).abs().max() <= 2
+    assert abs(men1["Ensemble"].sum() - 30_473_653) <= 30
+    assert set(men1["csp"]) == {"agriculteur", "artisan_commercant", "profession_liberale",
+                                "cadre", "profession_intermediaire", "employe", "ouvrier",
+                                "retraite_ou_inactif"}
+    men5 = _read("menages_type_age_2023.csv")
+    ages = [c for c in men5.columns if c not in ("household_type", "Ensemble")]
+    assert (men5[ages].sum(axis=1) - men5["Ensemble"]).abs().max() <= 2
+    assert abs(men5["Ensemble"].sum() - 30_473_653) <= 30

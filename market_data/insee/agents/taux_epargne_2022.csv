@@ -1,0 +1,31 @@
+dimension,group,net_saving_rate
+Groupe de niveau de vie,Pauvres,-41.0
+Groupe de niveau de vie,Modestes,-2.0
+Groupe de niveau de vie,Médians,7.0
+Groupe de niveau de vie,Plutôt aisés,13.0
+Groupe de niveau de vie,Aisés,33.0
+Configuration familiale,Adultes seuls,5.0
+Configuration familiale,Familles monoparentales,-1.0
+Configuration familiale,Couples sans enfant,16.0
+Configuration familiale,Couples avec 1 ou 2 enfants,14.0
+Configuration familiale,Couples avec 3 enfants ou plus,10.0
+Diplôme,Brevet ou sans diplôme,1.0
+Diplôme,"CAP, BEP",8.0
+Diplôme,Baccalauréat,9.0
+Diplôme,Bac+2,15.0
+Diplôme,Bac+3 ou plus,20.0
+Âge,18-29 ans,4.0
+Âge,30-39 ans,11.0
+Âge,40-49 ans,10.0
+Âge,50-64 ans,15.0
+Âge,65 ans ou plus,8.0
+Tranche d'unité urbaine,Hors unités urbaines,14.0
+Tranche d'unité urbaine,5 000 à 20 000 habitants,12.0
+Tranche d'unité urbaine,20 000 à 200 000 habitants,10.0
+Tranche d'unité urbaine,200 000 à 2 000 000 habitants,8.0
+Tranche d'unité urbaine,Agglomération de Paris,11.0
+Catégorie socioprofessionnelle,"Cadres, indépendants, chefs d'entreprise",22.0
+Catégorie socioprofessionnelle,Professions intermédiaires,12.0
+Catégorie socioprofessionnelle,Employés,2.0
+Catégorie socioprofessionnelle,Ouvriers,4.0
+Catégorie socioprofessionnelle,Retraités,6.0
