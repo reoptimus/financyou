@@ -426,8 +426,61 @@
 
     "inheritance": {
       "type": "object",
-      "description": "Réservé à une extension ultérieure. Aucun calcul n'en dépend aujourd'hui.",
-      "additionalProperties": true
+      "description": "Droits de succession et assurance-vie au décès (ADR 0007). Section validée à part : sans validated_by, le calcul des droits est refusé.",
+      "required": ["validation", "spouse_exempt", "direct_line", "life_insurance"],
+      "additionalProperties": false,
+      "properties": {
+        "validation": {
+          "type": "object",
+          "required": ["validated_by"],
+          "additionalProperties": false,
+          "properties": {
+            "validated_by": { "type": ["string", "null"], "description": "Personne qui a relu les valeurs et leurs sources ; null tant qu'elles ne sont que proposées." },
+            "validated_on": { "type": ["string", "null"], "format": "date" }
+          }
+        },
+        "spouse_exempt": { "type": "boolean", "description": "Le conjoint ou partenaire de Pacs survivant est-il exonéré de droits de succession." },
+        "direct_line": {
+          "type": "object",
+          "required": ["allowance_per_child", "brackets"],
+          "additionalProperties": false,
+          "properties": {
+            "allowance_per_child": { "type": "number", "minimum": 0, "description": "Abattement par enfant et par parent décédé." },
+            "brackets": { "type": "array", "items": { "$ref": "#/$defs/bracket" }, "description": "Barème en ligne directe, appliqué à la part taxable de chaque enfant." },
+            "reference": { "type": "string" }
+          }
+        },
+        "life_insurance": {
+          "type": "object",
+          "required": ["age_limit", "premiums_before_limit", "premiums_after_limit"],
+          "additionalProperties": false,
+          "properties": {
+            "age_limit": { "type": "integer", "minimum": 0, "description": "Âge de l'assuré au versement qui sépare les deux régimes." },
+            "premiums_before_limit": {
+              "type": "object",
+              "required": ["allowance_per_beneficiary", "brackets", "spouse_exempt"],
+              "additionalProperties": false,
+              "properties": {
+                "allowance_per_beneficiary": { "type": "number", "minimum": 0 },
+                "brackets": { "type": "array", "items": { "$ref": "#/$defs/bracket" }, "description": "Prélèvement sur le capital transmis, après abattement, par bénéficiaire." },
+                "spouse_exempt": { "type": "boolean" },
+                "reference": { "type": "string" }
+              }
+            },
+            "premiums_after_limit": {
+              "type": "object",
+              "required": ["allowance_total", "gains_exempt", "taxed_with_estate"],
+              "additionalProperties": false,
+              "properties": {
+                "allowance_total": { "type": "number", "minimum": 0, "description": "Abattement global sur les primes, partagé entre bénéficiaires au prorata." },
+                "gains_exempt": { "type": "boolean", "description": "Les produits des primes versées après la limite sont-ils exonérés." },
+                "taxed_with_estate": { "type": "boolean", "description": "Les primes au-delà de l'abattement s'ajoutent-elles à la part successorale de chaque bénéficiaire." },
+                "reference": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
     }
   },
 
