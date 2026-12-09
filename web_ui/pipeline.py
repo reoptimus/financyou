@@ -49,6 +49,7 @@ from investment_calculator.modules.rental_property import (
     property_flows,
     property_values,
 )
+from investment_calculator.modules.risk_preferences import load_glide_path
 from investment_calculator.modules.tranche_plan import plan_tranches
 from investment_calculator.modules.wealth_simulation import Holding, contribution_flows
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
@@ -646,6 +647,7 @@ def run_projection(
     num_scenarios: int,
     catalog_id: str,
     risk_aversion: float,
+    retirement_profile: str | None = None,
     couple: bool = False,
     projects: Sequence[Project] = (),
     available_savings: float | None = None,
@@ -668,6 +670,10 @@ def run_projection(
     profil ; une année d'épargne négative est retirée du capital, comme un
     projet. ``contributions_source`` dit lesquels ont servi : ``'profile'`` ou
     ``'budget'``.
+
+    Avec un ``retirement_profile`` (``'prudent'``, ``'balanced'``, ``'dynamic'``),
+    l'aversion de chaque durée est relevée au plancher de la gestion pilotée du
+    PER (ADR 0006).
 
     La répartition de chaque durée est rééchantillonnée (Michaud) : moyenne des
     optima de paquets de :data:`RESAMPLING_BATCH_SIZE` scénarios, voir
@@ -758,6 +764,8 @@ def run_projection(
         couple=couple, max_equity=constraints['max_equity_allocation'],
         min_bond=constraints['min_bond_allocation'], holdings=holdings,
         marginal_income_tax_rate=marginal, n_batches=n_batches,
+        glide_path=load_glide_path() if retirement_profile else None,
+        risk_profile=retirement_profile,
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches

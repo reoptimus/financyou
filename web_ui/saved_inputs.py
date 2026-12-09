@@ -28,6 +28,9 @@ SAVED_KEYS: dict[str, tuple[type, ...]] = {
     'properties': (list,),
     'work_changes': (list,),
     'rental_regime': (str,),
+    # Rapport au risque (ADR 0006) : réponses au questionnaire, curseur expert,
+    # profil de l'épargne retraite. Absent des fichiers plus anciens.
+    'risk': (dict, type(None)),
 }
 
 

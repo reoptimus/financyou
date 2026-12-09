@@ -20,6 +20,7 @@ STATE = {
     'rental_regime': 'real_regime',
     'work_changes': [{'name': 'congé', 'earner': 0, 'start_year': 1, 'years': 1,
                       'worked_share': 0.0}],
+    'risk': {'answers': [True, False], 'manual': None, 'retirement_profile': 'balanced'},
     'results': {'non': 'sauvegardé'}, 'page': 'Projection',
 }
 
