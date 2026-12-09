@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -21,10 +22,12 @@ from web_ui.projection_view import (
     describe_example,
     headline,
     in_unit,
+    real_values_table,
     rounded_euros,
     unit_explanation,
 )
 from web_ui.saved_inputs import load_inputs
+from web_ui.theme import fr_euros, fr_percent
 
 APP = str(Path(__file__).parent.parent / "web_ui" / "app_enhanced.py")
 
@@ -97,6 +100,16 @@ def test_l_explication_de_l_unite_cite_l_inflation_simulee(results: dict) -> Non
     assert "sa propre inflation" in text
 
 
+def test_le_tableau_face_a_l_inflation() -> None:
+    values = pd.DataFrame({'livret': [1.02, 0.99, 1.01], 'cash': [0.9, 0.95, 0.92]})
+    table = real_values_table(values, {'livret': "Livret A"})
+    assert table['Placement'].tolist() == ["Livret A", "Argent non placé"]
+    assert table['Médiane'].tolist() == [fr_euros(1_010.0), fr_euros(920.0)]
+    assert table["Perd du pouvoir d'achat"].tolist() == [
+        f"{fr_percent(1 / 3, 0)} des scénarios", f"{fr_percent(1.0, 0)} des scénarios"]
+    assert table['9 scénarios sur 10'][1].startswith(fr_euros(902.0))
+
+
 def test_le_resume_de_l_exemple_decrit_la_saisie(example: dict) -> None:
     text = describe_example(example)
     form = example['form']
@@ -122,6 +135,8 @@ def test_essayer_avec_un_exemple_affiche_la_reponse() -> None:
     html = " ".join(m.value for m in app.markdown)
     assert "À 60 ans, votre patrimoine net serait d'environ" in html
     assert "en euros d'aujourd'hui, dans le scénario médian" in html
+    assert "### Face à l'inflation" in html
+    assert any("Argent non placé" in d.value['Placement'].tolist() for d in app.dataframe)
     assert any(i.value.startswith("Exemple fictif") for i in app.info)
     assert [t.label for t in app.tabs] == [
         "Vos placements", "Vos projets", "Budget année par année", "Et si…",
