@@ -113,7 +113,6 @@ class TestProfileValidation:
         assert 'validated_profile' in results
         assert 'investment_time_series' in results
         assert 'life_stages' in results
-        assert 'risk_profile' in results
         assert 'validation_warnings' in results
 
     def test_contraintes_incompatibles_refusees(self):
@@ -155,65 +154,19 @@ class TestProfileValidation:
         assert results['validated_profile']['personal_info']['age'] == 55
 
 
-class TestRiskProfiling:
-    """Test risk profiling functionality."""
+class TestAucuneRepartitionInventee:
+    """L'ancien profil de risque (score 30/60/90, « 110 − âge ») a été retiré."""
 
-    def test_risk_profile_structure(self):
-        """Test risk profile output structure."""
-        manager = user_profile.UserProfileManager()
-        profile_config = create_simple_test_profile(risk_tolerance='aggressive')
+    def test_pas_de_profil_de_risque_invente(self):
+        """
+        Le profil ne propose plus de répartition : l'aversion au risque vient
+        du questionnaire et du plancher PER (ADR 0006), pas d'une règle
+        « 110 − âge » sans source.
+        """
+        results = user_profile.UserProfileManager().process(create_simple_test_profile())
 
-        results = manager.process(profile_config)
-        risk_profile = results['risk_profile']
-
-        # Check expected fields
-        assert 'score' in risk_profile
-        assert 'recommended_allocation' in risk_profile
-        assert isinstance(risk_profile['score'], (int, float))
-
-    def test_aggressive_risk_profile(self):
-        """Test aggressive risk profiling."""
-        manager = user_profile.UserProfileManager()
-        profile_config = create_simple_test_profile(age=30, risk_tolerance='aggressive')
-
-        results = manager.process(profile_config)
-        risk_profile = results['risk_profile']
-
-        # Aggressive should have high score
-        assert risk_profile['score'] >= 70
-
-    def test_conservative_risk_profile(self):
-        """Test conservative risk profiling."""
-        manager = user_profile.UserProfileManager()
-        profile_config = create_simple_test_profile(age=60, risk_tolerance='conservative')
-
-        results = manager.process(profile_config)
-        risk_profile = results['risk_profile']
-
-        # Conservative should have lower score
-        assert risk_profile['score'] <= 40
-
-    def test_moderate_risk_profile(self):
-        """Test moderate risk profiling."""
-        manager = user_profile.UserProfileManager()
-        profile_config = create_simple_test_profile(risk_tolerance='moderate')
-
-        results = manager.process(profile_config)
-        risk_profile = results['risk_profile']
-
-        # Moderate should be in reasonable range
-        assert 20 <= risk_profile['score'] <= 80
-
-    def test_recommended_allocation_sums_to_one(self):
-        """Test that recommended allocation sums to approximately 1."""
-        manager = user_profile.UserProfileManager()
-        profile_config = create_simple_test_profile()
-
-        results = manager.process(profile_config)
-        allocation = results['risk_profile']['recommended_allocation']
-
-        total = sum(allocation.values())
-        assert abs(total - 1.0) < 0.01  # Allow small numerical error
+        assert 'risk_profile' not in results
+        assert not hasattr(user_profile.UserProfileManager, '_calculate_risk_profile')
 
 
 class TestLifeStages:
@@ -587,8 +540,8 @@ class TestDataQuality:
         results1 = manager.process(profile_config.copy())
         results2 = manager.process(profile_config.copy())
 
-        # Risk profile should be identical
-        assert results1['risk_profile']['score'] == results2['risk_profile']['score']
+        # Les étapes de vie doivent être identiques
+        assert results1['life_stages'] == results2['life_stages']
 
     def test_time_series_no_negative_periods(self):
         """Test that periods are non-negative."""

@@ -188,7 +188,6 @@ def main():
     profile_results = manager.process(user_profile_data)
 
     validated = profile_results['validated_profile']
-    risk_prof = profile_results['risk_profile']
     life_stages = profile_results['life_stages']
     summary_stats = profile_results['summary_statistics']
 
@@ -198,12 +197,6 @@ def main():
         print(f"\nWarnings:")
         for warning in profile_results['validation_warnings']:
             print(f"  ⚠ {warning}")
-
-    print(f"\nRisk Profile:")
-    print(f"  Risk score: {risk_prof['score']:.0f}/100")
-    print(f"  Recommended allocation:")
-    for asset, weight in risk_prof['recommended_allocation'].items():
-        print(f"    {asset}: {weight:.1%}")
 
     print(f"\nLife Stages:")
     for stage, info in life_stages.items():

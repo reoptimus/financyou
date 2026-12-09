@@ -218,17 +218,6 @@ Draft catalogues and regimes are refused at load time. Gaps are declared in
         'distribution': {'start': int, 'end': int}     # Retirement
     },
 
-    'risk_profile': {
-        'score': float,                 # 0-100 risk score
-        'recommended_allocation': {
-            'stocks': float,
-            'bonds': float,
-            'real_estate': float,
-            'cash': float
-        },
-        'glide_path': pd.DataFrame     # Age-based allocation changes
-    },
-
     'sliced_plans': {
         'by_life_stage': dict,         # Investment plan sliced by life stage
         'by_goal': dict,               # Sliced by investment goal
