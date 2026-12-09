@@ -58,6 +58,15 @@ def test_projection_par_placement() -> None:
     # Sans budget du foyer, la tranche marginale est inconnue : la SCPI en direct est écartée.
     assert list(plan['excluded_placements']) == ['scpi_direct']
     assert plan['statistics']['withdrawals'] == []
+
+
+def test_le_profil_retraite_releve_l_aversion_des_courtes_durees() -> None:
+    plan = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
+                          risk_aversion=0.5, retirement_profile='prudent')['plan']
+    floors = plan['risk_aversion_by_horizon']
+    assert set(floors) == set(range(1, 11))
+    assert floors[1].raised and floors[1].risk_aversion > 0.5
+    assert all(f.low_risk_share >= f.required_share - 1e-4 for f in floors.values())
     assert plan['waterfall'].net_wealth == pytest.approx(
         plan['statistics']['mean_terminal_wealth'])
     assert 0.0 < plan['internal_rate_of_return']['median'] < 0.2

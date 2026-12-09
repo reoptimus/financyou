@@ -59,6 +59,15 @@ from web_ui.projection_view import (
     unit_explanation,
 )
 from web_ui.report_pdf import projection_pdf
+from web_ui.risk_view import (
+    RISK_AVERSION_STEPS,
+    aversion_source_text,
+    current_question,
+    equity_share_text,
+    question_text,
+    retirement_profile_labels,
+    risk_aversion,
+)
 from web_ui.saved_inputs import dump_inputs, load_inputs
 from web_ui.theme import (
     BAND_COLORS,
@@ -106,10 +115,8 @@ OPTIONAL_PAGES = {'Holdings', 'Projects', 'Rentals'}
 EURO_FORMAT = "%.0f"
 
 # Réglages du panneau qui changent le résultat, au même titre que la saisie.
-CALC_SETTINGS = ('catalog_id', 'risk_aversion', 'num_scenarios')
-
-# Valeurs proposées pour l'aversion au risque : celles de l'ancien curseur, 0,5 à 20.
-RISK_AVERSION_STEPS = [step / 2 for step in range(1, 41)]
+# L'aversion au risque fait partie de la saisie (page Profil, ADR 0006).
+CALC_SETTINGS = ('catalog_id', 'num_scenarios')
 
 # Saisie d'exemple : une personne fictive, pour voir un résultat sans rien saisir.
 EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
@@ -130,7 +137,7 @@ def init_session_state():
         'form': None, 'holdings': [], 'projects': [], 'available_savings': None,
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
-        'example': False, 'editing': None,
+        'example': False, 'editing': None, 'risk': None,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -227,11 +234,10 @@ def render_sidebar():
             "Placements et fiscalité", list_placement_catalogs(), key="catalog_select",
             format_func=catalog_label,
         )
-        st.session_state.risk_aversion = st.select_slider(
-            "Aversion au risque", RISK_AVERSION_STEPS, 5.0, key="risk_aversion_slider",
-            format_func=lambda value: fr_amount(value, 1),
-            help="Plus la valeur est élevée, plus la répartition limite les écarts entre "
-                 "scénarios, au prix d'un rendement attendu plus faible.",
+        aversion, source = risk_aversion(st.session_state.risk)
+        st.caption(
+            f"Aversion au risque : {fr_amount(aversion, 1)}, "
+            f"{aversion_source_text(source)} (page Profil)."
         )
         st.session_state.num_scenarios = st.slider(
             "Nombre de scénarios", 100, 2000, 1000, 100, key="scenarios_slider",
@@ -409,16 +415,91 @@ def page_profile():
         missing = [name for name, value in required.items() if value is None]
         if missing:
             st.error(f"À renseigner avant d'enregistrer : {', '.join(missing)}.")
-            return
-        st.session_state.form = {
-            'age': age,
-            'retirement_age': retirement_age,
-            'couple': couple,
-            'max_equity': max_equity / 100 if cap_equity else None,
-            'min_bond': min_bond / 100 if floor_bond else None,
-        }
-        st.session_state.example = False
-        st.success("Profil enregistré. Étape suivante : le budget du foyer.")
+        else:
+            st.session_state.form = {
+                'age': age,
+                'retirement_age': retirement_age,
+                'couple': couple,
+                'max_equity': max_equity / 100 if cap_equity else None,
+                'min_bond': min_bond / 100 if floor_bond else None,
+            }
+            st.session_state.example = False
+            st.success("Profil enregistré. Étape suivante : le budget du foyer.")
+    render_risk_section()
+
+
+def render_risk_section():
+    """
+    Rapport au risque (ADR 0006) : questions de loteries sur le revenu en mode
+    simple, curseur en mode expert, profil de gestion pilotée pour la retraite.
+    Chaque réponse est enregistrée aussitôt, hors du formulaire du profil.
+    """
+    risk = dict(st.session_state.risk or {})
+    answers = list(risk.get('answers') or [])
+    st.markdown("### Votre rapport au risque")
+    explain(
+        "Trois questions au plus, tirées d'une enquête sur les ménages (Barsky et "
+        "al., 1997). Il n'y a pas de bonne réponse : elles mesurent combien vous "
+        "acceptez de risque pour un gain possible."
+    )
+    expert = st.toggle("Régler l'aversion moi-même (mode expert)",
+                       risk.get('manual') is not None, key="risk_expert")
+    if expert:
+        current = risk.get('manual') or risk_aversion(risk)[0]
+        steps = RISK_AVERSION_STEPS
+        risk['manual'] = st.select_slider(
+            "Aversion au risque", steps, min(steps, key=lambda v: abs(v - current)),
+            key="risk_manual", format_func=lambda value: fr_amount(value, 1),
+            help="Plus la valeur est élevée, plus la répartition limite les écarts entre "
+                 "scénarios, au prix d'un rendement attendu plus faible.",
+        )
+    else:
+        risk['manual'] = None
+        for k, accepts in enumerate(answers):
+            answer = 'Oui' if accepts else 'Non'
+            st.markdown(f"{question_text(_cut_after(answers[:k]))} **{answer}**")
+        cut = current_question(answers)
+        if cut is not None:
+            st.markdown(question_text(cut))
+            col1, col2 = st.columns(2)
+            if col1.button("Oui, je le prends", key=f"risk_yes_{len(answers)}",
+                           use_container_width=True):
+                answers.append(True)
+            if col2.button("Non", key=f"risk_no_{len(answers)}", use_container_width=True):
+                answers.append(False)
+        if answers and st.button("Recommencer les questions", key="risk_restart",
+                                 type="tertiary"):
+            answers = []
+    risk['answers'] = answers
+    aversion, source = risk_aversion(risk)
+    st.markdown(
+        f"**Aversion au risque : {fr_amount(aversion, 1)}**, {aversion_source_text(source)}."
+    )
+    st.caption(equity_share_text(aversion))
+
+    labels = retirement_profile_labels()
+    risk['retirement_profile'] = st.radio(
+        "Prudence de l'épargne retraite à l'approche de la retraite", list(labels),
+        list(labels).index(risk.get('retirement_profile')), format_func=labels.get,
+        key="risk_profile",
+        help="Les profils de la gestion pilotée du plan d'épargne retraite (arrêté du "
+             "7 août 2019) : une part minimale de placements peu risqués (fonds en euros, "
+             "Livret A, obligations) d'autant plus grande que l'argent sert tôt.",
+    )
+    # Rien de choisi : la saisie reste vide, comme avant cette rubrique.
+    chosen = risk if risk['answers'] or risk['manual'] is not None or risk[
+        'retirement_profile'] else None
+    if chosen != st.session_state.risk:
+        st.session_state.risk = chosen
+        st.rerun()
+
+
+def _cut_after(answers):
+    """Réduction de la question posée après ``answers`` (le questionnaire n'est pas fini)."""
+    cut = current_question(answers)
+    if cut is None:
+        raise ValueError(f"Réponses {answers} : le questionnaire est déjà fini.")
+    return cut
 
 
 def page_holdings():
@@ -1900,12 +1981,13 @@ def run_analysis(form):
     inputs = {
         'fingerprint': inputs_fingerprint(),
         'form': copy.deepcopy(form),
-        'risk_aversion': st.session_state.risk_aversion,
+        'risk_aversion': risk_aversion(st.session_state.risk)[0],
+        'retirement_profile': (st.session_state.risk or {}).get('retirement_profile'),
         'available_savings': st.session_state.available_savings,
         'budget': copy.deepcopy(_budget_with_loans()),
     }
     try:
-        return project(form, inputs['budget'], st.session_state.risk_aversion) | {
+        return project(form, inputs['budget'], inputs['risk_aversion']) | {
             'inputs': inputs}
     except (ValueError, NotImplementedError) as error:
         st.error(f"Calcul impossible : {error}")
@@ -1923,6 +2005,7 @@ def project(form, budget, risk_aversion):
         num_scenarios=st.session_state.num_scenarios,
         catalog_id=st.session_state.catalog_id,
         risk_aversion=risk_aversion,
+        retirement_profile=(st.session_state.risk or {}).get('retirement_profile'),
         couple=form['couple'],
         projects=build_projects(st.session_state.projects),
         available_savings=st.session_state.available_savings,
