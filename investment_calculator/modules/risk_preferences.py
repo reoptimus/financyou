@@ -166,6 +166,7 @@ class RetirementGlidePath:
     profile_labels: Mapping[str, str]
     low_risk_placements: frozenset[str]
     known_gaps: tuple[str, ...]
+    classified_placements: frozenset[str] = frozenset()
 
     def minimum_low_risk_share(self, profile: str, years_before: float) -> float:
         """
@@ -205,6 +206,7 @@ def load_glide_path(
             pid for pid, entry in document["low_risk_placements"].items() if entry["low_risk"]
         ),
         known_gaps=tuple(document["known_gaps"]),
+        classified_placements=frozenset(document["low_risk_placements"]),
     )
 
 

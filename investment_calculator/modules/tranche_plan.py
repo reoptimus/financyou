@@ -36,6 +36,8 @@ from investment_calculator.modules.purchasing_power import (
     price_index,
     wealth_statistics,
 )
+from investment_calculator.modules.risk_floor import RiskAversionFloor, glide_path_floors
+from investment_calculator.modules.risk_preferences import RetirementGlidePath
 from investment_calculator.modules.tranche_allocation import (
     assemble_allocation,
     required_horizons,
@@ -78,6 +80,8 @@ def plan_tranches(
     holdings: tuple[Holding, ...] = (),
     n_batches: int | None = None,
     marginal_income_tax_rate: float | None = None,
+    glide_path: RetirementGlidePath | None = None,
+    risk_profile: str | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -90,10 +94,21 @@ def plan_tranches(
     projet. L'épargne existante saisie à part reste dans ses placements
     jusqu'à l'horizon.
 
+    Avec ``glide_path`` et ``risk_profile`` (prudent, balanced, dynamic),
+    l'aversion de chaque durée est relevée au plancher de la gestion pilotée du
+    PER (ADR 0006, :mod:`risk_floor`) ; ``results['risk_aversion_by_horizon']``
+    rend, pour chaque durée, l'aversion retenue et la part à faible risque.
+
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
-            sur un placement écarté, ou entrées refusées par les modules appelés.
+            sur un placement écarté, profil de gestion pilotée sans référence
+            (ou l'inverse), ou entrées refusées par les modules appelés.
     """
+    if (glide_path is None) != (risk_profile is None):
+        raise ValueError(
+            "La gestion pilotée demande à la fois glide_path et risk_profile : "
+            "donnez les deux, ou aucun."
+        )
     values = np.asarray(flows, dtype=float)
     horizon = values.size - 1
     curve = capital_curve(
@@ -132,9 +147,17 @@ def plan_tranches(
         catalog, list(gross.columns), total_contributions=largest, n_periods=horizon,
         max_equity=max_equity, min_bond=min_bond, existing_contributions=existing,
     )
-    weights = optimize_by_horizon(
-        net, constraints, horizons, risk_aversion=risk_aversion, n_batches=n_batches
-    )
+    floors: dict[int, RiskAversionFloor] = {}
+    if glide_path is not None and risk_profile is not None:
+        floors = glide_path_floors(
+            net, constraints, horizons, risk_aversion=risk_aversion,
+            glide_path=glide_path, profile=risk_profile, n_batches=n_batches,
+        )
+        weights = pd.DataFrame({h: floors[h].weights for h in horizons})
+    else:
+        weights = optimize_by_horizon(
+            net, constraints, horizons, risk_aversion=risk_aversion, n_batches=n_batches
+        )
     simulation = simulate_tranche_plan(gross, catalog, profile, tranches, weights, holdings)
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
@@ -155,6 +178,8 @@ def plan_tranches(
             for t in tranches
         ],
         'weights_by_horizon': weights,
+        # Vide sans gestion pilotée : λ₀ vaut alors pour toutes les durées.
+        'risk_aversion_by_horizon': floors,
         'amounts': allocation.amounts,
         'unplaced': allocation.unplaced,
         'statistics': simulation.statistics(),
