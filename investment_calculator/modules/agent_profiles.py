@@ -128,7 +128,7 @@ def _body_quantile(row: pd.Series, kind: str, u: np.ndarray) -> np.ndarray:
     logq = np.log([row[f"{kind}_d1"], row[f"{kind}_median"], row[f"{kind}_d9"]])
     low = logq[0] + (u - p[0]) * (logq[1] - logq[0]) / (p[1] - p[0])
     high = logq[1] + (u - p[1]) * (logq[2] - logq[1]) / (p[2] - p[1])
-    return np.exp(np.where(u < p[1], low, high))
+    return np.asarray(np.exp(np.where(u < p[1], low, high)), dtype=float)
 
 
 def pareto_tail_index(csp: str, *, kind: str = "net", data: AgentData | None = None) -> float:
@@ -232,7 +232,8 @@ def csp_survival(csp: str, sex: str, data: AgentData | None = None) -> np.ndarra
         raise ValueError(f"sex={sex!r} : choisissez 'F' ou 'M'.")
     data = data or load_agent_data()
     group = _group(csp, "life")
-    base = data.mortality[f"q_{sex.lower()}"].to_numpy() / 100_000
+    base = np.asarray(data.mortality[f"q_{sex.lower()}"].to_numpy(dtype=float) / 100_000,
+                      dtype=float)
     if group == "ensemble":
         return base
     le = data.life_expectancy
@@ -241,7 +242,7 @@ def csp_survival(csp: str, sex: str, data: AgentData | None = None) -> np.ndarra
     target = _life_expectancy(base, 35) + gap
 
     def scaled(k: float) -> np.ndarray:
-        q = base.copy()
+        q: np.ndarray = base.copy()
         q[35:] = np.minimum(q[35:] * k, 1.0)
         return q
 
