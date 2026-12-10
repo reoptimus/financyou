@@ -22,6 +22,10 @@ from plotly.colors import sample_colorscale
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from investment_calculator.modules.longevity import (
+    SUGGESTED_SURVIVAL_PROBABILITY,
+    suggested_death_age,
+)
 from investment_calculator.modules.net_returns import net_return_moments
 from investment_calculator.modules.placement_optimizer import (
     OptimizationError,
@@ -361,6 +365,23 @@ def explain(text):
         st.markdown(text)
 
 
+def longevity_hint(age):
+    """
+    Âge de fin suggéré (ADR 0007) : celui où il reste une chance sur quatre
+    d'être en vie, table de mortalité de l'Insee 2023-2025.
+    """
+    if age is None:
+        return ("Enregistrez votre âge : un âge de fin vous sera suggéré d'après la "
+                "table de mortalité de l'Insee.")
+    women, men = suggested_death_age(age, 'F'), suggested_death_age(age, 'M')
+    if women is None or men is None:
+        return "La table de mortalité de l'Insee s'arrête à 104 ans : aucun âge suggéré."
+    odds = round(1 / SUGGESTED_SURVIVAL_PROBABILITY)
+    return (f"Repère : à {age} ans, on a une chance sur {odds} d'être encore en vie à "
+            f"{women} ans pour une femme, {men} ans pour un homme (Insee, mortalité "
+            "2023-2025, sans les progrès à venir).")
+
+
 def page_profile():
     """Saisie du profil : âge, horizon, foyer fiscal et contraintes."""
     page_header("Profil", eyebrow="Votre situation", page='Profile',
@@ -379,9 +400,15 @@ def page_profile():
             age = st.number_input("Âge actuel", 18, 100, saved.get('age'))
         with col2:
             retirement_age = st.number_input(
-                "Âge de départ à la retraite (horizon de la projection)", 18, 100,
-                saved.get('retirement_age'),
+                "Âge de départ à la retraite", 18, 100, saved.get('retirement_age'),
             )
+        death_age = st.number_input(
+            "Projeter jusqu'à (âge, facultatif)", 19, 110, saved.get('death_age'),
+            help="Vide : la projection s'arrête à la retraite. Rempli : elle continue "
+                 "jusqu'à cet âge, la retraite financée par vos pensions puis par votre "
+                 "capital ; ce qui reste à cet âge est ce que vous transmettez.",
+        )
+        st.caption(longevity_hint(saved.get('age')))
         couple = st.checkbox(
             "Imposition en couple (abattement de l'assurance-vie doublé)",
             saved.get('couple', False),
@@ -416,10 +443,15 @@ def page_profile():
         missing = [name for name, value in required.items() if value is None]
         if missing:
             st.error(f"À renseigner avant d'enregistrer : {', '.join(missing)}.")
+        elif death_age is not None and death_age <= retirement_age:
+            st.error(f"Projeter jusqu'à {death_age} ans, avec une retraite à "
+                     f"{retirement_age} ans : saisissez un âge postérieur à la retraite, "
+                     "ou laissez le champ vide.")
         else:
             st.session_state.form = {
                 'age': age,
                 'retirement_age': retirement_age,
+                'death_age': death_age,
                 'couple': couple,
                 'max_equity': max_equity / 100 if cap_equity else None,
                 'min_bond': min_bond / 100 if floor_bond else None,

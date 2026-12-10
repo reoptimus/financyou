@@ -27,7 +27,9 @@ def _situation(inputs: Mapping[str, Any], when: Callable[[int], str]) -> list[st
     income = sum(float(e['taxable_income']) for e in budget['earners'])
     adults = "Un couple" if form.get('couple') else "Une personne seule"
     lines = [
-        f"{adults} de {form['age']} ans, retraite à {form['retirement_age']} ans : "
+        f"{adults} de {form['age']} ans, retraite à {form['retirement_age']} ans"
+        + ("" if form.get('death_age') is None
+           else f", projection jusqu'à {form['death_age']} ans") + " : "
         f"{fr_euros(income)} de revenus imposables, {fr_euros(budget['current_expenses'])} "
         "de dépenses courantes par an."
     ]

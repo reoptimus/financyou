@@ -132,6 +132,10 @@ def test_l_application_s_affiche_sans_saisie() -> None:
     assert all(field.value is None for field in app.number_input)
 
 
+def _number(app, label: str):
+    return next(f for f in app.number_input if f.label.startswith(label))
+
+
 def _click(app, label: str) -> None:
     next(b for b in app.button if label in b.label).click().run()
 
@@ -142,9 +146,11 @@ def test_parcours_complet_dans_l_application() -> None:
     app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
     app.session_state['page'] = 'Profile'
     app.run()
-    for field, value in zip(app.number_input, (40, 50), strict=True):
-        field.set_value(value)
+    _number(app, 'Âge actuel').set_value(40)
+    _number(app, 'Âge de départ à la retraite').set_value(50)
     _click(app, 'Enregistrer')
+    # Sans âge de fin, la projection s'arrête à la retraite.
+    assert app.session_state['form']['death_age'] is None
     # Le profil ne demande plus d'épargne : elle découle du budget.
     assert 'monthly_amount' not in app.session_state['form']
     app.session_state['page'] = 'Holdings'
@@ -177,8 +183,8 @@ def test_l_ecran_ne_montre_plus_les_indicateurs_d_une_repartition_unique() -> No
     app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
     app.session_state['page'] = 'Profile'
     app.run()
-    for field, value in zip(app.number_input, (40, 50), strict=True):
-        field.set_value(value)
+    _number(app, 'Âge actuel').set_value(40)
+    _number(app, 'Âge de départ à la retraite').set_value(50)
     _click(app, 'Enregistrer')
     app.session_state['budget'] = APP_BUDGET
     app.session_state['page'] = 'Projection'

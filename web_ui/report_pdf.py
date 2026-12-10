@@ -159,7 +159,8 @@ def _assumptions(results: Mapping[str, Any], catalog_label: Callable[[str], str]
     plan = results['plan']
     lines = [
         "Votre saisie",
-        f"- Âge : {form['age']} ans ; fin de la projection : {form['retirement_age']} ans ; "
+        f"- Âge : {form['age']} ans ; retraite à {form['retirement_age']} ans ; "
+        f"fin de la projection : {form.get('death_age') or form['retirement_age']} ans ; "
         f"{'couple' if form.get('couple') else 'personne seule'}.",
     ]
     for k, earner in enumerate(budget.get('earners', []), start=1):

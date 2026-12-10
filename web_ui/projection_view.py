@@ -123,7 +123,9 @@ def describe_example(inputs: Mapping[str, Any]) -> str:
     budget = inputs['budget']
     income = sum(float(e['taxable_income']) for e in budget['earners'])
     parts = [
-        f"{form['age']} ans, retraite à {form['retirement_age']} ans",
+        f"{form['age']} ans, retraite à {form['retirement_age']} ans"
+        + ("" if form.get('death_age') is None
+           else f", projection jusqu'à {form['death_age']} ans"),
         f"{fr_euros(income)} de revenus imposables",
         f"{fr_euros(budget['current_expenses'])} de dépenses courantes par an",
     ]

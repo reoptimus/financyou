@@ -110,3 +110,41 @@ def test_un_revenu_sans_retraite_est_refuse() -> None:
 def test_un_capital_epuise_avant_le_deces_est_signale() -> None:
     with pytest.raises(ValueError, match='épuisé avant'):
         _run({**FORM, 'death_age': 95}, {**BUDGET, 'current_expenses': 45_000.0})
+
+
+# --- Écran Profil -------------------------------------------------------------------
+
+def _app_profile():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
+    app.session_state['page'] = 'Profile'
+    app.run()
+    return app
+
+
+def _set(app, values: dict) -> None:
+    for field in app.number_input:
+        for label, value in values.items():
+            if field.label.startswith(label):
+                field.set_value(value)
+    next(b for b in app.button if 'Enregistrer' in b.label).click().run()
+
+
+def test_l_age_de_fin_se_saisit_au_profil_avec_un_repere_insee() -> None:
+    app = _app_profile()
+    _set(app, {'Âge actuel': 60, 'Âge de départ à la retraite': 64, 'Projeter jusqu': 93})
+    assert not app.exception and not app.error
+    assert app.session_state['form']['death_age'] == 93
+    # Le repère se calcule sur l'âge enregistré, au passage suivant sur la page.
+    app.run()
+    hint = next(c.value for c in app.caption if 'chance sur 4' in c.value)
+    assert f"{suggested_death_age(60, 'F')} ans pour une femme" in hint
+    assert f"{suggested_death_age(60, 'M')} ans pour un homme" in hint
+
+
+def test_un_age_de_fin_avant_la_retraite_est_refuse_a_l_ecran() -> None:
+    app = _app_profile()
+    _set(app, {'Âge actuel': 60, 'Âge de départ à la retraite': 64, 'Projeter jusqu': 64})
+    assert any('postérieur à la retraite' in e.value for e in app.error)
+    assert app.session_state['form'] is None or 'death_age' not in (app.session_state['form'] or {})
