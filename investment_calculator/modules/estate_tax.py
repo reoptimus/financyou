@@ -1,0 +1,229 @@
+"""
+Droits de succession et assurance-vie au décès (ADR 0007).
+
+Ce module calcule ce que chaque enfant reçoit, net de droits, au décès d'un
+parent : la part de la succession, taxée au barème en ligne directe après
+l'abattement par enfant, et le capital d'assurance-vie, qui suit son propre
+régime selon l'âge de l'assuré au versement des primes.
+
+Tous les taux, seuils et abattements viennent de la section ``inheritance``
+du régime fiscal (ADR 0001). Cette section se valide à part : tant que
+``inheritance.validation.validated_by`` est vide, le calcul est refusé, sauf
+``allow_unvalidated=True`` (tests et démonstrations).
+
+Ce que le calcul suppose est listé dans :data:`KNOWN_GAPS`.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from investment_calculator.tax_regime import TaxRegime, apply_brackets, load_regime
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "KNOWN_GAPS",
+    "ChildInheritance",
+    "InheritanceRules",
+    "Inheritance",
+    "inheritance_by_child",
+    "load_inheritance_rules",
+]
+
+KNOWN_GAPS = [
+    "Héritiers : les enfants seuls, à parts égales, aussi bénéficiaires à parts égales de "
+    "l'assurance-vie. Pas de conjoint survivant (décès du dernier parent), pas de "
+    "testament, pas de représentation par les petits-enfants.",
+    "Un seul parent décédé : son abattement par enfant s'applique une fois. Pour un couple, "
+    "le patrimoine commun se transmet en deux successions, chacune avec son abattement ; "
+    "ce partage n'est pas encore modélisé.",
+    "Aucune donation antérieure : l'abattement par enfant est supposé entier (pas de "
+    "rappel des donations de moins de quinze ans).",
+    "Frais de notaire, d'obsèques et dettes du défunt non déduits : la succession saisie "
+    "est supposée nette.",
+]
+
+
+@dataclass(frozen=True)
+class InheritanceRules:
+    """Règles de transmission lues dans la section ``inheritance`` d'un régime."""
+
+    regime_id: str
+    validated_by: str | None
+    spouse_exempt: bool
+    allowance_per_child: float
+    direct_line_brackets: list[dict[str, Any]]
+    life_insurance_age_limit: int
+    before_limit_allowance: float
+    before_limit_brackets: list[dict[str, Any]]
+    after_limit_allowance_total: float
+    after_limit_gains_exempt: bool
+    after_limit_taxed_with_estate: bool
+
+
+def load_inheritance_rules(
+    regime: TaxRegime | None = None, *, allow_unvalidated: bool = False
+) -> InheritanceRules:
+    """
+    Lire les règles de transmission d'un régime (par défaut, le régime français
+    le plus récent).
+
+    Raises:
+        ValueError: le régime n'a pas de section ``inheritance``, ou elle n'est
+            pas validée et ``allow_unvalidated`` est faux.
+    """
+    regime = regime if regime is not None else load_regime("FR")
+    section = regime.document.get("inheritance")
+    if section is None:
+        raise ValueError(
+            f"Le régime {regime.id} ne décrit pas les successions : ajoutez une section "
+            "« inheritance » (voir tax_regimes/schema.json et l'ADR 0007)."
+        )
+    validated_by = section["validation"].get("validated_by")
+    if not validated_by and not allow_unvalidated:
+        raise ValueError(
+            f"Les règles de succession du régime {regime.id} ne sont pas validées : une "
+            "valeur non validée ne doit pas atteindre un utilisateur. Faites relire la "
+            "section « inheritance » et ses sources, puis renseignez "
+            "inheritance.validation.validated_by."
+        )
+    life = section["life_insurance"]
+    before, after = life["premiums_before_limit"], life["premiums_after_limit"]
+    return InheritanceRules(
+        regime_id=regime.id,
+        validated_by=validated_by,
+        spouse_exempt=bool(section["spouse_exempt"]),
+        allowance_per_child=float(section["direct_line"]["allowance_per_child"]),
+        direct_line_brackets=list(section["direct_line"]["brackets"]),
+        life_insurance_age_limit=int(life["age_limit"]),
+        before_limit_allowance=float(before["allowance_per_beneficiary"]),
+        before_limit_brackets=list(before["brackets"]),
+        after_limit_allowance_total=float(after["allowance_total"]),
+        after_limit_gains_exempt=bool(after["gains_exempt"]),
+        after_limit_taxed_with_estate=bool(after["taxed_with_estate"]),
+    )
+
+
+@dataclass(frozen=True)
+class ChildInheritance:
+    """Ce qu'un enfant reçoit, en euros."""
+
+    estate_share: float
+    """Part de la succession (hors assurance-vie)."""
+    life_insurance: float
+    """Capital d'assurance-vie reçu, avant prélèvement."""
+    estate_duties: float
+    """Droits de succession, au barème en ligne directe."""
+    life_insurance_levy: float
+    """Prélèvement sur l'assurance-vie (primes versées avant l'âge limite)."""
+
+    @property
+    def gross(self) -> float:
+        return self.estate_share + self.life_insurance
+
+    @property
+    def taxes(self) -> float:
+        return self.estate_duties + self.life_insurance_levy
+
+    @property
+    def net(self) -> float:
+        return self.gross - self.taxes
+
+
+@dataclass(frozen=True)
+class Inheritance:
+    """Transmission à ``children`` enfants à parts égales."""
+
+    children: int
+    per_child: ChildInheritance
+    known_gaps: tuple[str, ...]
+
+    @property
+    def total_taxes(self) -> float:
+        return self.children * self.per_child.taxes
+
+    @property
+    def total_net(self) -> float:
+        return self.children * self.per_child.net
+
+
+def inheritance_by_child(
+    *,
+    estate: float,
+    children: int,
+    rules: InheritanceRules,
+    life_insurance_before_limit: float = 0.0,
+    life_insurance_after_limit_premiums: float = 0.0,
+    life_insurance_after_limit_gains: float = 0.0,
+) -> Inheritance:
+    """
+    Droits dus par chaque enfant au décès d'un parent.
+
+    Args:
+        estate: succession hors assurance-vie, nette de dettes.
+        children: nombre d'enfants, héritiers et bénéficiaires à parts égales.
+        rules: voir :func:`load_inheritance_rules`.
+        life_insurance_before_limit: capital transmis (primes et produits) au
+            titre des primes versées avant l'âge limite.
+        life_insurance_after_limit_premiums: primes versées après l'âge limite.
+        life_insurance_after_limit_gains: produits de ces primes.
+
+    Raises:
+        ValueError: pas d'enfant, ou un montant négatif.
+    """
+    if children < 1:
+        raise ValueError(
+            f"{children} enfant(s) : la transmission en ligne directe suppose au moins un "
+            "enfant. Renseignez le nombre d'enfants héritiers."
+        )
+    amounts = {
+        "estate": estate,
+        "life_insurance_before_limit": life_insurance_before_limit,
+        "life_insurance_after_limit_premiums": life_insurance_after_limit_premiums,
+        "life_insurance_after_limit_gains": life_insurance_after_limit_gains,
+    }
+    negative = [name for name, value in amounts.items() if value < 0]
+    if negative:
+        raise ValueError(
+            f"Montant négatif pour {', '.join(negative)} : saisissez des montants positifs "
+            "ou nuls (une succession déficitaire ne se transmet pas)."
+        )
+
+    estate_share = estate / children
+
+    # Primes versées avant l'âge limite : abattement par bénéficiaire, puis
+    # prélèvement propre, indépendant de la succession.
+    before_share = life_insurance_before_limit / children
+    levy = apply_brackets(before_share - rules.before_limit_allowance,
+                          rules.before_limit_brackets)
+
+    # Primes versées après l'âge limite : abattement global partagé, la part
+    # qui le dépasse rejoint la succession de chaque bénéficiaire.
+    after_premiums_share = life_insurance_after_limit_premiums / children
+    after_gains_share = life_insurance_after_limit_gains / children
+    taxable_after = 0.0
+    if rules.after_limit_taxed_with_estate:
+        excess = max(life_insurance_after_limit_premiums - rules.after_limit_allowance_total,
+                     0.0)
+        taxable_after = excess / children
+        if not rules.after_limit_gains_exempt:
+            taxable_after += after_gains_share
+
+    taxable = estate_share + taxable_after - rules.allowance_per_child
+    duties = apply_brackets(taxable, rules.direct_line_brackets)
+
+    per_child = ChildInheritance(
+        estate_share=estate_share,
+        life_insurance=before_share + after_premiums_share + after_gains_share,
+        estate_duties=duties,
+        life_insurance_levy=levy,
+    )
+    logger.debug(
+        "Transmission (%s) : %d enfant(s), droits %.0f € et prélèvement %.0f € par enfant",
+        rules.regime_id, children, duties, levy,
+    )
+    return Inheritance(children=children, per_child=per_child,
+                       known_gaps=tuple(KNOWN_GAPS))

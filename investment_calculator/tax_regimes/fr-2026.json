@@ -96,6 +96,24 @@
       "url": "https://kohenavocats.fr/2026/09/23/statut-bailleur-prive-loi-finances-2026-acheter-louer-deduire-paris/",
       "consulted_on": "2026-11-18",
       "covers": ["rental_income_regimes.private_landlord_amortization"]
+    },
+    {
+      "label": "Service-public.fr — Quels sont les droits à payer sur une succession selon le lien avec le défunt ? (F35794, vérifié le 19 août 2026)",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F35794",
+      "consulted_on": "2026-12-09",
+      "covers": ["inheritance.spouse_exempt", "inheritance.direct_line"]
+    },
+    {
+      "label": "impots.gouv.fr — Je suis bénéficiaire d'une assurance-vie, comment sont imposées les primes ?",
+      "url": "https://www.impots.gouv.fr/international-particulier/questions/je-suis-beneficiaire-dune-assurance-vie-comment-sont-imposees",
+      "consulted_on": "2026-12-09",
+      "covers": ["inheritance.life_insurance"]
+    },
+    {
+      "label": "Légaré — Loi de finances 2026, donations et successions : barème et abattements inchangés (source secondaire)",
+      "url": "https://legare.fr/fiscalite/loi-finances-2026-donation-succession/",
+      "consulted_on": "2026-12-09",
+      "covers": ["inheritance"]
     }
   ],
 
@@ -112,7 +130,8 @@
     "Correction hors règle du millésime (exception validée par SebG le 2026-10-25) : la surtaxe sur les plus-values immobilières élevées était décrite par tranches marginales (capital_gains.real_estate.surtax_brackets), ce que contredit le BOFiP (BOI-RFPI-TPVIE-20, § 70) : le taux s'applique au montant total de la plus-value, avec un lissage près de chaque seuil. Elle est désormais décrite par capital_gains.real_estate.surtax_schedule. Aucun calcul ne lisait l'ancien champ : aucune simulation archivée n'en dépend.",
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : income_tax.child_tax_advantages porte le crédit d'impôt pour frais de garde (CGI art. 200 quater B) et la réduction pour frais de scolarisation (CGI art. 199 quater F). Aucun calcul ne lisait ces champs avant cet ajout : aucune simulation archivée n'en dépend. Les âges d'entrée au collège, au lycée et dans le supérieur sont des âges usuels : la loi retient la scolarisation au 31 décembre. Le rattachement d'un enfant majeur (moins de 21 ans, ou moins de 25 ans s'il étudie) et la déduction d'une pension alimentaire versée à un enfant majeur ne sont pas modélisés.",
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout.",
-    "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération)."
+    "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération).",
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs à valider par SebG, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998."
   ],
 
   "social_contributions": {
@@ -422,6 +441,41 @@
       "commitment_years": 9,
       "eligible_purchase_until": 2028,
       "deficit_on_global_income": false
+    }
+  },
+  "inheritance": {
+    "validation": { "validated_by": null, "validated_on": null },
+    "spouse_exempt": true,
+    "direct_line": {
+      "allowance_per_child": 100000,
+      "brackets": [
+        { "lower": 0, "upper": 8072, "rate": 0.05 },
+        { "lower": 8072, "upper": 12109, "rate": 0.10 },
+        { "lower": 12109, "upper": 15932, "rate": 0.15 },
+        { "lower": 15932, "upper": 552324, "rate": 0.20 },
+        { "lower": 552324, "upper": 902838, "rate": 0.30 },
+        { "lower": 902838, "upper": 1805677, "rate": 0.40 },
+        { "lower": 1805677, "upper": null, "rate": 0.45 }
+      ],
+      "reference": "CGI art. 777 (barème) et 779 (abattement) ; conjoint : art. 796-0 bis"
+    },
+    "life_insurance": {
+      "age_limit": 70,
+      "premiums_before_limit": {
+        "allowance_per_beneficiary": 152500,
+        "brackets": [
+          { "lower": 0, "upper": 700000, "rate": 0.20 },
+          { "lower": 700000, "upper": null, "rate": 0.3125 }
+        ],
+        "spouse_exempt": true,
+        "reference": "CGI art. 990 I (primes versées après le 13/10/1998)"
+      },
+      "premiums_after_limit": {
+        "allowance_total": 30500,
+        "gains_exempt": true,
+        "taxed_with_estate": true,
+        "reference": "CGI art. 757 B (contrats souscrits après le 20/11/1991)"
+      }
     }
   }
 }
