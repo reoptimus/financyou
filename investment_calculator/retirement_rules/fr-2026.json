@@ -2,10 +2,11 @@
   "id": "fr-2026",
   "country": "FR",
   "year": 2026,
-  "status": "draft",
+  "status": "validated",
   "validation": {
-    "validated_by": null,
-    "validated_on": null
+    "validated_by": "SebG",
+    "validated_on": "2026-12-10",
+    "method": "validation donnée dans le fil de travail du projet, sur les onze lignes telles qu'écrites (y compris 62 ans et 9 mois pour une naissance au premier trimestre 1965)"
   },
   "description": "Âge légal d'ouverture des droits à la retraite par date de naissance, régime général et régimes alignés. Âge en années et mois révolus.",
   "sources": [
@@ -23,7 +24,7 @@
     }
   ],
   "known_gaps": [
-    "Valeurs à confronter au texte officiel (info-retraite.fr ou Légifrance) avant validation : les sources secondaires divergent pour les assurés nés au premier trimestre 1965.",
+    "Les valeurs LFSS 2026 reposent sur des sources secondaires qui divergeaient pour le premier trimestre 1965 ; la ligne retenue (62 ans et 9 mois) a été validée telle quelle le 2026-12-10.",
     "La suspension court jusqu'au 1er janvier 2028 ; ce qui s'appliquera ensuite aux générations 1965 à 1968 n'est pas fixé.",
     "Départs anticipés (carrières longues, handicap, incapacité) et durée d'assurance requise pour le taux plein non décrits : le modèle part à l'âge légal."
   ],

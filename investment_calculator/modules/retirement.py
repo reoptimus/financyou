@@ -63,18 +63,19 @@ class RetirementRules:
 
 
 def load_retirement_rules(country: str = "FR", year: int = 2026, *,
-                          allow_draft: bool = False) -> RetirementRules:
+                          allow_draft: bool = False,
+                          rules_dir: Path = RULES_DIR) -> RetirementRules:
     """
     Charge ``retirement_rules/<pays>-<année>.json``.
 
     Raises:
         DraftRetirementRulesError: fichier ``draft`` sans ``allow_draft=True``.
     """
-    path = RULES_DIR / f"{country.lower()}-{year}.json"
+    path = rules_dir / f"{country.lower()}-{year}.json"
     if not path.exists():
         raise FileNotFoundError(
             f"Règles de retraite {country} {year} absentes : déposez {path.name} dans "
-            f"{RULES_DIR}."
+            f"{rules_dir}."
         )
     doc = json.loads(path.read_text(encoding="utf-8"))
     if doc["status"] == "draft" and not allow_draft:

@@ -1,6 +1,8 @@
 """Départ à la retraite : âge légal par naissance, taux de remplacement DREES, IPC."""
 
+import json
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,14 +13,23 @@ from investment_calculator.modules.consumption_units import load_consumption_sca
 from investment_calculator.modules.household_budget import household_budget
 from investment_calculator.tax_regime import load_regime
 
-RULES = rt.load_retirement_rules("FR", 2026, allow_draft=True)
+RULES = rt.load_retirement_rules("FR", 2026)
 FR = load_regime("FR", 2026)
 SCALE = load_consumption_scale()
 
 
-def test_brouillon_refuse_par_defaut() -> None:
+def test_fr_2026_valide() -> None:
+    assert RULES.status == "validated"
+
+
+def test_brouillon_refuse_par_defaut(tmp_path: Path) -> None:
+    doc = json.loads((rt.RULES_DIR / "fr-2026.json").read_text(encoding="utf-8"))
+    doc["status"] = "draft"
+    (tmp_path / "fr-2026.json").write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(rt.DraftRetirementRulesError, match="draft"):
-        rt.load_retirement_rules("FR", 2026)
+        rt.load_retirement_rules("FR", 2026, rules_dir=tmp_path)
+    assert rt.load_retirement_rules("FR", 2026, rules_dir=tmp_path,
+                                    allow_draft=True).status == "draft"
 
 
 @pytest.mark.parametrize("birth,age", [
