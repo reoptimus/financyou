@@ -656,8 +656,10 @@ def page_projects():
         priorities = [None, *FUNDING_LEVELS]
         priority = st.selectbox(
             "Enjeu du projet", priorities,
-            priorities.index(edited.get('funding_priority') if edited else None),
-            format_func=funding_level_label, key=edit_key("project_priority"),
+            priorities.index(edited.get('funding_priority') if edited
+                             else template.suggested_priority),
+            format_func=funding_level_label,
+            key=edit_key(f"project_priority_{template_id}"),
             help="Plus l'enjeu est grand, plus l'argent mis de côté pour ce projet est "
                  "placé prudemment, juste assez pour le payer dans la part de scénarios "
                  "indiquée.",
@@ -1249,6 +1251,13 @@ def display_results(results):
     text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
+    beyond = results.get('projects_beyond_horizon') or []
+    if beyond:
+        st.warning(
+            f"Au-delà de vos {age + horizon} ans, la projection s'arrête : "
+            f"{', '.join(f'« {name} »' for name in beyond)} n'est compté que jusque-là. "
+            "Pour le compter en entier, reculez l'âge « Projeter jusqu'à » de la page Profil."
+        )
     with st.container(horizontal=True, vertical_alignment="center"):
         st.segmented_control("Montants", list(UNITS), format_func=UNITS.get,
                              key="display_unit", label_visibility="collapsed")

@@ -858,6 +858,11 @@ def run_projection(
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
+    # Un projet qui déborde l'horizon n'est compté que jusqu'à l'horizon : on le
+    # dit plutôt que de laisser croire qu'il est payé en entier.
+    results['projects_beyond_horizon'] = [
+        p.name for p in projects if p.start_year + p.duration_years > horizon
+    ]
     results['funding'] = withdrawal_funding(
         plan['statistics']['withdrawals'], projects, flows, plan['funding']
     )
