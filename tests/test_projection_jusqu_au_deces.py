@@ -185,3 +185,21 @@ def test_depenses_a_la_retraite_sans_date_de_depart_refusees() -> None:
     with pytest.raises(ValueError, match='chaque adulte'):
         # Sans âge de fin : le refus vient du budget lui-même.
         _run(FORM, {**BUDGET, 'earners': earners, 'retirement_expenses_ratio': 0.8})
+
+
+# --- Maison de retraite au-delà de l'horizon ------------------------------------------
+
+def test_un_projet_qui_deborde_l_horizon_est_signale() -> None:
+    from investment_calculator.modules.household_cash_flow import Project
+
+    care = Project('Ehpad', 38, 30_000.0, 30_000.0, 4)
+    results = run_projection(build_profile_config({**FORM, 'death_age': 85}),
+                             num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0,
+                             couple=True, budget=BUDGET, projects=[care],
+                             available_savings=0.0)
+    assert results['projects_beyond_horizon'] == ['Ehpad']
+    inside = run_projection(build_profile_config({**FORM, 'death_age': 90}),
+                            num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0,
+                            couple=True, budget=BUDGET, projects=[care],
+                            available_savings=0.0)
+    assert inside['projects_beyond_horizon'] == []

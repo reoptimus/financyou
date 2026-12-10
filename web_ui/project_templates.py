@@ -48,6 +48,8 @@ class ProjectTemplate:
     description: str
     fields: tuple[Field, ...]
     build: Callable[[Mapping[str, float]], dict[str, float]]
+    suggested_priority: str | None = None
+    """Enjeu proposé à la saisie (clé de ``FUNDING_LEVELS``), modifiable."""
 
 
 def loan_annuity(principal: float, rate: float, years: int) -> float:
@@ -85,6 +87,18 @@ def _studies(v: Mapping[str, float]) -> dict[str, float]:
         raise ValueError("Études sur 0 an : saisissez au moins une année d'études.")
     # Première année au début, puis une par an : n années en tout.
     return _row(v['start'], v['annual_cost'], v['annual_cost'], years - 1)
+
+
+MONTHS_PER_YEAR = 12
+
+
+def _care_home(v: Mapping[str, float]) -> dict[str, float]:
+    years = int(v['years'])
+    if years < 1:
+        raise ValueError("Séjour de 0 an : saisissez une durée d'au moins un an.")
+    annual = v['monthly'] * MONTHS_PER_YEAR
+    # Première année à l'entrée, puis une par an : n années en tout.
+    return _row(v['start'], annual, annual, years - 1)
 
 
 def _loan(v: Mapping[str, float]) -> dict[str, float]:
@@ -152,6 +166,19 @@ TEMPLATES: dict[str, ProjectTemplate] = {
          Field('annual_cost', "Coût annuel (€)", 'amount'),
          Field('years', "Nombre d'années d'études", 'years')),
         _studies,
+    ),
+    'care_home': ProjectTemplate(
+        "Maison de retraite (Ehpad)",
+        "Ce qui restera à votre charge chaque mois pendant le séjour : hébergement et "
+        "part dépendance, aides (APA, aide au logement) déduites. Saisissez le prix de "
+        "l'établissement envisagé : aucun montant n'est proposé. La réduction d'impôt "
+        "pour frais de dépendance et d'hébergement n'est pas comptée. Pour qu'il soit "
+        "projeté, l'âge de fin du Profil doit couvrir le séjour.",
+        (Field('start', "Entrée dans combien d'années", 'year'),
+         Field('monthly', "Reste à charge mensuel (€)", 'amount'),
+         Field('years', "Durée du séjour (ans)", 'years')),
+        _care_home,
+        suggested_priority='essential',
     ),
     'energy_works': ProjectTemplate(
         "Travaux d'économie d'énergie (chauffage, isolation, panneaux solaires)",

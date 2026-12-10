@@ -87,3 +87,17 @@ def test_modele_choisi_dans_l_application() -> None:
     (row,) = app.session_state['projects']
     assert row['annual_payment'] == pytest.approx(2_183.5457, abs=1e-3)
     assert row['duration_years'] == 5 and row['initial_payment'] == 0.0
+
+
+def test_maison_de_retraite_un_reste_a_charge_par_annee_de_sejour() -> None:
+    flows = _flows('care_home', {'start': 10, 'monthly': 2_500.0, 'years': 4})
+    assert flows[10:14] == [30_000.0] * 4
+    assert sum(flows) == 120_000.0
+    with pytest.raises(ValueError, match="au moins un an"):
+        project_row('care_home', 'p', {'start': 10, 'monthly': 2_500.0, 'years': 0})
+
+
+def test_seule_la_maison_de_retraite_propose_un_enjeu() -> None:
+    # Indispensable par défaut, modifiable ; aucun autre modèle n'en propose.
+    assert TEMPLATES['care_home'].suggested_priority == 'essential'
+    assert all(t.suggested_priority is None for k, t in TEMPLATES.items() if k != 'care_home')
