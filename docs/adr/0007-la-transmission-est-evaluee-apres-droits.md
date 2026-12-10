@@ -54,3 +54,18 @@ régime pour ce qu'il ne porte pas :
 - Les prélèvements sociaux dus au décès sur les unités de compte, et le
   suivi des primes versées avant et après 70 ans, viennent avec la revue de
   l'assurance-vie (PR 5 du chantier).
+
+## Avenant du 2026-12-10 — financement de la retraite en euros d'aujourd'hui
+
+Choix de seb (option 1) : quand la projection va jusqu'au décès, versements et
+retraits sont comparés en euros d'aujourd'hui. La courbe de capital est
+découpée après division de chaque flux par (1 + i)^année, où i est
+l'inflation moyenne des hypothèses de marché (la même que pour le budget,
+ADR 0005). Chaque tranche est placée pour son montant revalorisé à sa date
+de placement, et doit rendre son montant revalorisé à sa date de retrait
+(`capital_tranches.index_tranches`). Le rendement supposé pour juger du
+financement est donc nul en termes réels, sans aucun taux inventé. Ce que
+les placements rapportent au-delà reste dans le patrimoine, et ce qui
+manque est pris sur les autres tranches (ADR 0003).
+
+Sans âge de décès, rien ne change : la courbe reste en euros courants.

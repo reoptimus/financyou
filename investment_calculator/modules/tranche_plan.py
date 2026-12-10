@@ -19,7 +19,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from investment_calculator.modules.capital_tranches import split_into_tranches
+from investment_calculator.modules.capital_tranches import (
+    index_tranches,
+    split_into_tranches,
+    tranche_balance,
+)
 from investment_calculator.modules.funding_risk import (
     FundingRequirement,
     funding_floors,
@@ -92,6 +96,7 @@ def plan_tranches(
     marginal_income_tax_rate: float | None = None,
     glide_path: RetirementGlidePath | None = None,
     risk_profile: str | None = None,
+    todays_euros_inflation: float | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -109,6 +114,12 @@ def plan_tranches(
     PER (ADR 0006, :mod:`risk_floor`) ; ``results['risk_aversion_by_horizon']``
     rend, pour chaque durée, l'aversion retenue et la part à faible risque.
 
+    Avec ``todays_euros_inflation`` (ADR 0007, projection jusqu'au décès), la
+    courbe est découpée en euros d'aujourd'hui : un retrait est financé si les
+    versements le couvrent une fois l'inflation retirée, chaque tranche devant
+    rendre au retrait son montant revalorisé (:func:`index_tranches`).
+    ``results['capital']`` reste le cumul des versements en euros courants.
+
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
             sur un placement écarté, profil de gestion pilotée sans référence
@@ -124,7 +135,16 @@ def plan_tranches(
     curve = capital_curve(
         projects, horizon, float(available_savings) + float(values[0]), values[1:].tolist()
     )
-    tranches = split_into_tranches(curve)
+    if todays_euros_inflation is None:
+        tranches = split_into_tranches(curve)
+    else:
+        tranches = index_tranches(
+            split_into_tranches(capital_curve(
+                projects, horizon, float(available_savings) + float(values[0]),
+                values[1:].tolist(), todays_euros_inflation=todays_euros_inflation,
+            )),
+            todays_euros_inflation,
+        )
     if not required_horizons(tranches):
         raise ValueError(
             "Aucun capital à placer pour au moins un an : augmentez l'épargne ou "
@@ -136,7 +156,9 @@ def plan_tranches(
         wrapper = str(catalog.placement(holding.placement_id)["wrapper"])
         seniority[wrapper] = max(seniority.get(wrapper, 0.0), holding.years_held)
         existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
-    largest = float(curve.max())
+    # Plus gros encours placé : en euros d'aujourd'hui, celui des tranches revalorisées.
+    largest = (float(curve.max()) if todays_euros_inflation is None
+               else float(tranche_balance(tranches, horizon).max()))
     gross, excluded = without_unpriced_placements(
         build_gross_placements(scenarios, catalog), catalog, marginal_income_tax_rate
     )

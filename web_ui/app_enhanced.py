@@ -1719,11 +1719,15 @@ def display_capital_timeline(timeline, available_savings):
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
     start = ("l'épargne déjà disponible saisie" if available_savings is not None
              else "0 € d'épargne déjà disponible (non saisie, page Projets)")
-    st.caption(
-        "Sans rendement : l'épargne s'ajoute, les projets se retranchent. Chaque bande "
-        "reste placée jusqu'à son projet ou la retraite (foncée : longtemps ; claire : "
-        f"peu de temps). Départ : {start}."
-    )
+    if timeline.get('unit') == 'today':
+        how = ("En euros d'aujourd'hui, sans autre rendement que l'inflation : l'épargne "
+               "s'ajoute, les projets et les années de retraite qui puisent dans le capital "
+               "se retranchent. Chaque bande reste placée jusqu'à son retrait ou la fin de "
+               "la projection, et doit au moins suivre l'inflation")
+    else:
+        how = ("Sans rendement : l'épargne s'ajoute, les projets se retranchent. Chaque "
+               "bande reste placée jusqu'à son projet ou la retraite")
+    st.caption(f"{how} (foncée : longtemps ; claire : peu de temps). Départ : {start}.")
     if timeline['reason'] is not None:
         st.warning(f"La courbe ne se découpe pas en tranches : {timeline['reason']}")
 

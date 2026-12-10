@@ -195,7 +195,7 @@ def simulate_tranche_plan(
             options,
         )
         withdrawals.append(TrancheWithdrawal(
-            year=year, amount=float(sum(t.amount for t in group)), net_value=net,
+            year=year, amount=float(sum(t.due for t in group)), net_value=net,
             tax=sum(taxes.values(), np.zeros_like(net)),
         ))
         paths = _add_paths(paths, projection.paths[:, :year], horizon)

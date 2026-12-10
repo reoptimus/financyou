@@ -146,7 +146,7 @@ def _funding_for_year(
     weights_at: Callable[[int, str, float | None], pd.Series],
     step: float,
 ) -> FundingRequirement:
-    amount = float(sum(t.amount for t in group))
+    amount = float(sum(t.due for t in group))
     durations = sorted({t.duration for t in group})
     optimized: dict[tuple[int, float], pd.Series] = {}
 
