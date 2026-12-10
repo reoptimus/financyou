@@ -1,0 +1,4 @@
+education,beta,beta_sd,gamma,gamma_sd
+college,0.989,0.002,4.26,0.45
+high_school,0.952,0.007,3.27,0.15
+no_high_school,0.948,0.008,2.74,0.21
