@@ -20,4 +20,4 @@ précaution (revenus incertains) que le benchmark à revenus certains n'a pas.
 ## `preferences_csp_cagetti2003.json`
 
 Correspondance CSP → groupe de diplôme de Cagetti. C'est une hypothèse, pas une
-donnée : elle reste `draft` tant qu'une personne ne l'a pas validée.
+donnée. Validée par SebG le 2026-12-10, telle qu'écrite (inactifs non rattachés).

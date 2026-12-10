@@ -1,7 +1,11 @@
 {
   "id": "preferences-csp-cagetti2003",
-  "status": "draft",
-  "validation": {"validated_by": null, "validated_on": null, "method": null},
+  "status": "validated",
+  "validation": {
+    "validated_by": "SebG",
+    "validated_on": "2026-12-10",
+    "method": "validation donnée dans le fil de travail du projet (« Je valide »), sur la correspondance telle qu'écrite, inactifs non rattachés"
+  },
   "source_table": "cagetti_2003_table2.csv",
   "return_rate": 0.03,
   "return_rate_note": "taux réel après impôt supposé par Cagetti (2003) pour estimer β et γ",

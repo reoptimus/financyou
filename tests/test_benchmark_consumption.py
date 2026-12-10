@@ -1,5 +1,9 @@
 """Règle de consommation de comparaison, calée sur les agents FinancYou."""
 
+import json
+import shutil
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -99,27 +103,38 @@ def test_cycle_de_vie_parametres_invalides(kwargs: dict[str, float]) -> None:
         bc.lifecycle_consumption([30_000.0] * 5, 0.0, **args)
 
 
-def test_preferences_brouillon_refusees() -> None:
+def test_preferences_brouillon_refusees(tmp_path: Path) -> None:
+    src = bc.LITERATURE_DIR
+    doc = json.loads((src / bc.PREFERENCES_FILE).read_text(encoding="utf-8"))
+    doc["status"] = "draft"
+    (tmp_path / bc.PREFERENCES_FILE).write_text(json.dumps(doc), encoding="utf-8")
+    shutil.copy(src / doc["source_table"], tmp_path / doc["source_table"])
     with pytest.raises(bc.DraftPreferencesError):
-        bc.lifecycle_preferences("cadre")
+        bc.lifecycle_preferences("cadre", literature_dir=tmp_path)
+    assert bc.lifecycle_preferences("cadre", literature_dir=tmp_path,
+                                    allow_draft=True).risk_aversion == 4.26
+
+
+def test_preferences_validees_chargees_sans_drapeau() -> None:
+    assert bc.lifecycle_preferences("employe").source_group == "high_school"
 
 
 def test_preferences_cagetti_tableau_2() -> None:
-    p = bc.lifecycle_preferences("cadre", allow_draft=True)
+    p = bc.lifecycle_preferences("cadre")
     assert (p.discount_factor, p.risk_aversion, p.return_rate) == (0.989, 4.26, 0.03)
-    q = bc.lifecycle_preferences("ouvrier", allow_draft=True)
+    q = bc.lifecycle_preferences("ouvrier")
     assert (q.discount_factor, q.risk_aversion) == (0.948, 2.74)
 
 
 def test_preferences_inactif_sans_groupe() -> None:
     with pytest.raises(KeyError, match="known_gaps"):
-        bc.lifecycle_preferences("inactif", allow_draft=True)
+        bc.lifecycle_preferences("inactif")
 
 
 def test_preferences_couvrent_les_csp_actives() -> None:
     for csp in ("agriculteur", "artisan_commercant", "profession_liberale", "cadre",
                 "profession_intermediaire", "employe", "ouvrier"):
-        p = bc.lifecycle_preferences(csp, allow_draft=True)
+        p = bc.lifecycle_preferences(csp)
         df = bc.lifecycle_consumption([30_000.0] * 40, 10_000.0,
                                       risk_aversion=p.risk_aversion,
                                       discount_factor=p.discount_factor,
