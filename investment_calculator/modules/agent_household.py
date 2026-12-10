@@ -25,7 +25,9 @@ revenu par ancienne CSP n'est pas dans les données (voir ``draw_household``).
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -36,6 +38,11 @@ from investment_calculator.modules import agent_profiles as ap
 from investment_calculator.modules.consumption_units import ConsumptionScale
 from investment_calculator.modules.household_budget import Earner
 from investment_calculator.modules.household_tax import household_shares, income_tax_by_year
+from investment_calculator.modules.retirement import (
+    RetirementRules,
+    median_replacement_rate,
+    price_ratio,
+)
 from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
@@ -60,8 +67,17 @@ KNOWN_GAPS = [
     "des propriétaires dans le revenu et la consommation, remboursement du capital des "
     "emprunts compté en épargne). Il est appliqué tel quel au revenu disponible, sans "
     "loyer imputé ni crédit.",
-    "Retraite : ni l'année de départ ni le taux de remplacement ne sont encore tirés.",
+    "Retraite (si des règles sont fournies) : naissance supposée au 1er juillet ; départ à "
+    "l'âge légal arrondi à l'année supérieure, l'année suivante pour un actif qui l'a déjà "
+    "atteint ; taux de remplacement médian DREES de sa tranche (voir retirement.KNOWN_GAPS). "
+    "Sans règles fournies, aucun départ n'est tiré.",
+    "Sexe des adultes : lu dans le type de foyer MEN5 ; un couple compte un homme et une "
+    "femme ; pour un foyer sans famille, le taux de remplacement est la moyenne des taux "
+    "des hommes et des femmes.",
 ]
+
+# Les niveaux de vie ERFS du fichier sont en euros 2024 constants.
+INCOME_EURO_YEAR = 2024
 
 # CSP du générateur -> groupe de l'Insee Focus n° 338, figure 3.
 SAVINGS_GROUP = {
@@ -77,22 +93,23 @@ SAVINGS_GROUP = {
 # Tranches d'âge MEN5 d'une personne de référence active : bornes incluses.
 ACTIVE_AGE_BANDS = {"25 à 39 ans": (25, 39), "40 à 54 ans": (40, 54), "55 à 64 ans": (55, 64)}
 
-# Type détaillé MEN5 -> (adultes, adultes en emploi). Un couple sans aucun actif
-# en emploi est exclu : la personne de référence d'une CSP active travaille.
+# Type détaillé MEN5 -> (type, adultes, sexe de chaque adulte en emploi ; « ? » inconnu).
+# Un couple sans aucun actif en emploi est exclu : la personne de référence
+# d'une CSP active travaille.
 HOUSEHOLD_TYPES = {
-    "Homme vivant seul": ("seul", 1, 1),
-    "Femme vivant seule": ("seul", 1, 1),
-    "Plusieurs personnes ne comprenant aucune famille": ("seul", 1, 1),
+    "Homme vivant seul": ("seul", 1, ("M",)),
+    "Femme vivant seule": ("seul", 1, ("F",)),
+    "Plusieurs personnes ne comprenant aucune famille": ("seul", 1, ("?",)),
     "Famille principale monoparentale composée d'un homme avec enfant(s)":
-        ("monoparental", 1, 1),
+        ("monoparental", 1, ("M",)),
     "Famille principale monoparentale composée d'une femme avec enfant(s)":
-        ("monoparental", 1, 1),
+        ("monoparental", 1, ("F",)),
     "Famille principale composée d'un couple dont les deux membres sont  des 'actifs ayant "
-    "un emploi'": ("couple", 2, 2),
+    "un emploi'": ("couple", 2, ("M", "F")),
     "Famille principale composée d'un couple dont seul un homme est  un 'actif ayant un "
-    "emploi'": ("couple", 2, 1),
+    "emploi'": ("couple", 2, ("M",)),
     "Famille principale composée d'un couple dont seule une femme est  un 'actif ayant un "
-    "emploi'": ("couple", 2, 1),
+    "emploi'": ("couple", 2, ("F",)),
 }
 
 SIZE_COLUMNS = ("1 personne", "2 personnes", "3 personnes", "4 personnes", "5 personnes",
@@ -151,8 +168,31 @@ def taxable_from_disposable(regime: TaxRegime, disposable: float, *, adults: int
     return 0.5 * (lo + hi)
 
 
+def _earner(taxable: float, sex: str, age: int, growth: float,
+            rules: RetirementRules | None, reference_year: int | None) -> Earner:
+    """Un adulte en emploi, avec son départ à la retraite si des règles sont fournies."""
+    if rules is None:
+        return Earner(taxable_income=taxable, annual_growth=growth)
+    if reference_year is None:
+        raise ValueError("Règles de retraite sans reference_year : donnez l'année de la "
+                         "simulation pour dater la naissance des adultes.")
+    legal = rules.legal_age(date(reference_year - age, 7, 1))
+    years = max(1, math.ceil(legal - age))
+    final_salary = taxable * (1 + growth) ** years
+    monthly_2012 = final_salary / 12 / price_ratio(2012, INCOME_EURO_YEAR)
+    if sex == "?":
+        rate = 0.5 * (median_replacement_rate(monthly_2012, "F")
+                      + median_replacement_rate(monthly_2012, "M"))
+    else:
+        rate = median_replacement_rate(monthly_2012, sex)
+    return Earner(taxable_income=taxable, annual_growth=growth, retirement_year=years,
+                  replacement_rate=rate)
+
+
 def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
                    scale: ConsumptionScale, *, income_growth: float,
+                   retirement: RetirementRules | None = None,
+                   reference_year: int | None = None,
                    data_dir: Path = ap.DATA_DIR) -> AgentHousehold:
     """
     Tire un foyer dont la personne de référence est de la CSP ``csp``.
@@ -161,6 +201,12 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
         income_growth: évolution annuelle du revenu de chaque adulte, hypothèse
             de modélisation fournie par l'appelant (aucune donnée chargée ici ne
             la fixe).
+        retirement: âge légal par date de naissance
+            (:func:`retirement.load_retirement_rules`) ; s'il est donné, chaque
+            adulte en emploi reçoit une année de départ et un taux de
+            remplacement.
+        reference_year: année de la simulation, requise avec ``retirement``
+            pour dater la naissance.
 
     Raises:
         NotImplementedError: CSP de retraités ou d'inactifs, dont le revenu par
@@ -184,7 +230,8 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
     type_label = compatible.index[cell // len(bands)]
     low, high = ACTIVE_AGE_BANDS[bands[cell % len(bands)]]
     age = int(rng.integers(low, high + 1))
-    kind, adults, workers = HOUSEHOLD_TYPES[type_label]
+    kind, adults, sexes = HOUSEHOLD_TYPES[type_label]
+    workers = len(sexes)
 
     # 2. Taille du foyer selon la CSP, compatible avec le type.
     sizes = men1[men1["csp"] == csp][list(SIZE_COLUMNS)].sum().to_numpy(dtype=float)
@@ -204,8 +251,8 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
 
     # 4. Revenu imposable, réparti entre les adultes en emploi.
     taxable = taxable_from_disposable(regime, disposable, adults=adults, dependents=children)
-    earners = tuple(Earner(taxable_income=taxable / workers, annual_growth=income_growth)
-                    for _ in range(workers))
+    earners = tuple(_earner(taxable / workers, sex, age, income_growth, retirement,
+                            reference_year) for sex in sexes)
 
     # 5. Épargne actuelle.
     rates = savings[savings["dimension"] == "Catégorie socioprofessionnelle"]

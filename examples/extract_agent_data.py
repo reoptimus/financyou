@@ -259,10 +259,24 @@ def census(src: Path) -> None:
         OUT / "menages_type_age_2023.csv", index=False)
 
 
+def consumer_prices(src: Path) -> None:
+    """
+    Indice des prix à la consommation, ensemble des ménages, France, base 2015
+    (idBank 001759970, série arrêtée en décembre 2025) : moyenne annuelle des
+    années complètes. Source : ``valeurs_mensuelles.csv`` de l'export BDM.
+    """
+    df = pd.read_csv(src / "valeurs_mensuelles.csv", sep=";", skiprows=4, header=None,
+                     usecols=[0, 1], names=["period", "cpi"])
+    df["year"] = df["period"].str[:4].astype(int)
+    annual = df.groupby("year")["cpi"].agg(["mean", "count"])
+    annual = annual[annual["count"] == 12]["mean"].round(4).rename("cpi_annual_mean")
+    annual.reset_index().to_csv(OUT.parent / "ipc_001759970_annuel.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
-                 replacement_rates, savings_rates, census):
+                 replacement_rates, savings_rates, census, consumer_prices):
         step(src)
         print(f"{step.__name__} : écrit")
 
