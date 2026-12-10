@@ -34,7 +34,13 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["calibrate_income_propensity", "simulate_rule"]
+__all__ = ["KNOWN_GAPS", "calibrate_income_propensity", "lifecycle_consumption", "simulate_rule"]
+
+KNOWN_GAPS = [
+    "Cycle de vie : revenus connus d'avance (pas d'épargne de précaution), aucune "
+    "contrainte d'emprunt, aucun legs ; la survie n'entre que dans l'impatience, sans "
+    "rente viagère : le patrimoine est épuisé à la fin de l'horizon donné.",
+]
 
 
 def calibrate_income_propensity(income: float, savings: float, wealth: float,
@@ -84,5 +90,59 @@ def simulate_rule(income: Sequence[float], initial_wealth: float, *, income_prop
         wealth[t] = w
         consumption[t] = income_propensity * yt + wealth_propensity * max(w, 0.0)
         w = w * (1 + return_rate) + yt - consumption[t]
+    return pd.DataFrame({"income": y, "consumption": consumption, "savings": y - consumption,
+                         "wealth": wealth})
+
+
+def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, risk_aversion: float,
+                          discount_factor: float, return_rate: float,
+                          survival: Sequence[float] | None = None) -> pd.DataFrame:
+    """
+    Consommation d'un ménage de cycle de vie à aversion relative au risque
+    constante (CRRA), revenus connus d'avance.
+
+    Le ménage maximise Σ β^t · s_t · c_t^(1−γ)/(1−γ) sous la contrainte
+    Σ c_t/(1+r)^t = W_0 + Σ y_t/(1+r)^t, où s_t est la probabilité d'être en
+    vie l'année t. La condition d'Euler donne
+    c_t = c_0 · (β^t · s_t · (1+r)^t)^(1/γ).
+
+    Args:
+        income: revenu disponible de chaque année, années 0 à T.
+        initial_wealth: patrimoine en début d'année 0.
+        risk_aversion: γ > 0, hypothèse de l'appelant (valeur sourcée).
+        discount_factor: β dans ]0, 1], hypothèse de l'appelant (valeur sourcée).
+        return_rate: rendement annuel r, hypothèse de l'appelant.
+        survival: s_t, probabilité d'être en vie chaque année (1 l'année 0) ;
+            toutes à 1 si omis.
+
+    Returns:
+        Colonnes ``income``, ``consumption``, ``savings``, ``wealth`` (début
+        d'année) ; revenu et consommation tombent en début d'année, le reste
+        est capitalisé, et le patrimoine est épuisé à la fin de l'année T.
+    """
+    if risk_aversion <= 0 or not math.isfinite(risk_aversion):
+        raise ValueError(f"Aversion au risque {risk_aversion} : donnez γ > 0.")
+    if not 0 < discount_factor <= 1:
+        raise ValueError(f"Facteur d'actualisation {discount_factor} : donnez β dans ]0, 1].")
+    if not math.isfinite(return_rate) or return_rate <= -1:
+        raise ValueError(f"Rendement {return_rate} : donnez un taux supérieur à −100 %.")
+    y = np.asarray(income, dtype=float)
+    t = np.arange(len(y))
+    s = np.ones(len(y)) if survival is None else np.asarray(survival, dtype=float)
+    if len(s) != len(y) or (s <= 0).any() or (s > 1).any():
+        raise ValueError("Survie : une probabilité dans ]0, 1] par année de revenu.")
+    disc = (1 + return_rate) ** -t
+    profile = (discount_factor ** t * s * (1 + return_rate) ** t) ** (1 / risk_aversion)
+    resources = initial_wealth + float((y * disc).sum())
+    if resources <= 0:
+        raise ValueError(f"Ressources actualisées de {resources:,.0f} € : rien à consommer.")
+    consumption = resources / float((profile * disc).sum()) * profile
+    wealth = np.empty(len(y))
+    w = float(initial_wealth)
+    for k in range(len(y)):
+        wealth[k] = w
+        # Flux en début d'année puis capitalisation : cohérent avec la
+        # contrainte budgétaire actualisée en (1+r)^-t ci-dessus.
+        w = (w + y[k] - consumption[k]) * (1 + return_rate)
     return pd.DataFrame({"income": y, "consumption": consumption, "savings": y - consumption,
                          "wealth": wealth})

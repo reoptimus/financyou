@@ -50,3 +50,50 @@ def test_meme_point_de_depart_que_financyou(seed: int) -> None:
     rule = bc.simulate_rule(income, h.net_wealth, income_propensity=a,
                             wealth_propensity=B_TEST, return_rate=R_TEST)
     assert rule["savings"][0] == pytest.approx(budget["free_savings"].iloc[0], abs=1.0)
+
+
+# Valeurs d'essai pour les tests seulement, pas des hypothèses du modèle.
+GAMMA_TEST, BETA_TEST = 2.0, 0.97
+
+
+def test_cycle_de_vie_epuise_le_patrimoine() -> None:
+    y = [30_000.0] * 30 + [18_000.0] * 20
+    df = bc.lifecycle_consumption(y, 50_000, risk_aversion=GAMMA_TEST,
+                                  discount_factor=BETA_TEST, return_rate=0.02)
+    final = df["wealth"].iloc[-1] + df["savings"].iloc[-1]
+    assert final == pytest.approx(0.0, abs=1e-4)
+
+
+def test_cycle_de_vie_euler() -> None:
+    df = bc.lifecycle_consumption([30_000.0] * 10, 0.0, risk_aversion=GAMMA_TEST,
+                                  discount_factor=BETA_TEST, return_rate=0.02)
+    ratio = df["consumption"][1] / df["consumption"][0]
+    assert ratio == pytest.approx((BETA_TEST * 1.02) ** (1 / GAMMA_TEST))
+
+
+def test_cycle_de_vie_lisse_la_retraite() -> None:
+    """Revenu en baisse à la retraite : le ménage épargne avant, désépargne après."""
+    y = [30_000.0] * 30 + [15_000.0] * 20
+    df = bc.lifecycle_consumption(y, 0.0, risk_aversion=GAMMA_TEST, discount_factor=1 / 1.02,
+                                  return_rate=0.02)
+    assert df["consumption"].std() < 1e-6 * df["consumption"].mean()
+    assert (df["savings"][:30] > 0).all() and (df["savings"][30:] < 0).all()
+
+
+def test_cycle_de_vie_survie_rend_impatient() -> None:
+    y = [30_000.0] * 40
+    full = bc.lifecycle_consumption(y, 0.0, risk_aversion=GAMMA_TEST, discount_factor=BETA_TEST,
+                                    return_rate=0.02)
+    s = np.cumprod([1.0] + [0.99] * 39)
+    mortal = bc.lifecycle_consumption(y, 0.0, risk_aversion=GAMMA_TEST,
+                                      discount_factor=BETA_TEST, return_rate=0.02, survival=s)
+    assert mortal["consumption"][0] > full["consumption"][0]
+
+
+@pytest.mark.parametrize("kwargs", [{"risk_aversion": 0.0}, {"discount_factor": 1.2},
+                                    {"return_rate": -1.0}])
+def test_cycle_de_vie_parametres_invalides(kwargs: dict[str, float]) -> None:
+    args = {"risk_aversion": GAMMA_TEST, "discount_factor": BETA_TEST, "return_rate": 0.02}
+    args.update(kwargs)
+    with pytest.raises(ValueError):
+        bc.lifecycle_consumption([30_000.0] * 5, 0.0, **args)
