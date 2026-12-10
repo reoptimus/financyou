@@ -53,7 +53,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Tranche", "split_into_tranches", "tranche_balance"]
+__all__ = ["Tranche", "index_tranches", "split_into_tranches", "tranche_balance"]
 
 
 @dataclass(frozen=True)
@@ -67,12 +67,21 @@ class Tranche:
         withdrawal_year: année où elle est retirée (la courbe passe sous elle),
             ou ``None`` si elle est encore placée à l'horizon.
         horizon: dernière année de la courbe découpée.
+        due_amount: montant dû au retrait, s'il diffère du montant placé
+            (tranches découpées en euros d'aujourd'hui, :func:`index_tranches`) ;
+            ``None`` : le montant placé.
     """
 
     amount: float
     start_year: int
     withdrawal_year: int | None
     horizon: int
+    due_amount: float | None = None
+
+    @property
+    def due(self) -> float:
+        """Montant à payer au retrait, en euros de l'année du retrait."""
+        return self.amount if self.due_amount is None else self.due_amount
 
     @property
     def duration(self) -> int:
@@ -154,3 +163,28 @@ def tranche_balance(tranches: Sequence[Tranche], horizon: int) -> np.ndarray:
             if tranche.is_present(year):
                 balance[year] += tranche.amount
     return balance
+
+
+def index_tranches(tranches: Sequence[Tranche], inflation: float) -> list[Tranche]:
+    """
+    Tranches d'une courbe découpée en euros d'aujourd'hui, ramenées en euros
+    de chaque année (ADR 0007) : une tranche de A € d'aujourd'hui est placée
+    pour A × (1 + i)^début et doit rendre A × (1 + i)^retrait. Son placement
+    doit donc au moins suivre l'inflation ; ce qui manque est pris sur les
+    autres tranches, ce qui dépasse est réinvesti (ADR 0003).
+
+    Raises:
+        ValueError: inflation inférieure ou égale à −100 %.
+    """
+    if inflation <= -1:
+        raise ValueError(f"Inflation de {inflation:.0%} : donnez un taux supérieur à −100 %.")
+    growth = 1.0 + inflation
+    return [
+        Tranche(
+            amount=t.amount * growth ** t.start_year, start_year=t.start_year,
+            withdrawal_year=t.withdrawal_year, horizon=t.horizon,
+            due_amount=(None if t.withdrawal_year is None
+                        else t.amount * growth ** t.withdrawal_year),
+        )
+        for t in tranches
+    ]

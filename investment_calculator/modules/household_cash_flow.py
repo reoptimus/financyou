@@ -180,9 +180,15 @@ def capital_curve(
     horizon: int,
     initial_savings: float,
     annual_savings: float | Sequence[float],
+    *,
+    todays_euros_inflation: float | None = None,
 ) -> np.ndarray:
     """
     Capital disponible à chaque année, de 0 à ``horizon`` inclus.
+
+    Avec ``todays_euros_inflation``, chaque flux (épargne, projet) est d'abord
+    divisé par (1 + i)^année : la courbe est en euros d'aujourd'hui, comme si
+    l'épargne suivait tout juste l'inflation (ADR 0007).
 
     ``capital[t] = initial_savings + somme des épargnes des années 1 à t
     − somme des flux de projets des années 0 à t``.
@@ -220,7 +226,10 @@ def capital_curve(
     outflows = np.zeros(horizon + 1)
     for project in projects:
         outflows += project_flows(project, horizon)
-    capital = np.cumsum(savings - outflows)
+    net = savings - outflows
+    if todays_euros_inflation is not None:
+        net = net / (1.0 + todays_euros_inflation) ** np.arange(horizon + 1)
+    capital = np.cumsum(net)
     short = np.flatnonzero(capital < 0)
     if short.size:
         logger.warning(

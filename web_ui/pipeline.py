@@ -490,6 +490,7 @@ def home_equity_bands(
 
 def capital_timeline(
     flows: Sequence[float], *, projects: Sequence[Project], available_savings: float | None,
+    todays_euros_inflation: float | None = None,
 ) -> dict[str, Any]:
     """
     Chronologie du capital constitué, en euros, années 0 à ``horizon``.
@@ -507,8 +508,12 @@ def capital_timeline(
         available_savings: épargne déjà disponible ; ``None`` si elle n'est pas
             saisie, la courbe part alors de la seule épargne de l'année 0.
 
+    Avec ``todays_euros_inflation`` (projection jusqu'au décès, ADR 0007), la
+    courbe et ses tranches sont en euros d'aujourd'hui : ``unit`` vaut alors
+    ``'today'``, sinon ``'current'``.
+
     Returns:
-        ``capital`` (série par année), ``tranches`` (liste de :class:`Tranche`,
+        ``capital`` (série par année), ``unit``, ``tranches`` (liste de :class:`Tranche`,
         vide si la courbe ne se découpe pas), ``layers`` (montant de chaque
         tranche présente, une colonne par tranche) et ``reason`` (pourquoi la
         courbe ne se découpe pas, sinon ``None``).
@@ -516,18 +521,22 @@ def capital_timeline(
     values = np.asarray(flows, dtype=float)
     horizon = values.size - 1
     start = (available_savings or 0.0) + float(values[0])
-    curve = capital_curve(projects, horizon, start, values[1:].tolist())
+    curve = capital_curve(projects, horizon, start, values[1:].tolist(),
+                          todays_euros_inflation=todays_euros_inflation)
     capital = pd.Series(curve, index=pd.RangeIndex(horizon + 1, name='year'), name='capital')
+    unit = 'current' if todays_euros_inflation is None else 'today'
     try:
         tranches = split_into_tranches(curve)
     except ValueError as error:
-        return {'capital': capital, 'tranches': [], 'layers': None, 'reason': str(error)}
+        return {'capital': capital, 'unit': unit, 'tranches': [], 'layers': None,
+                'reason': str(error)}
     layers = pd.DataFrame(
         {k: [t.amount if t.is_present(year) else 0.0 for year in capital.index]
          for k, t in enumerate(tranches)},
         index=capital.index,
     )
-    return {'capital': capital, 'tranches': tranches, 'layers': layers, 'reason': None}
+    return {'capital': capital, 'unit': unit, 'tranches': tranches, 'layers': layers,
+            'reason': None}
 
 
 def tranche_label(tranche: Tranche) -> str:
@@ -810,22 +819,30 @@ def run_projection(
         results['budget'] = budget_results
         results['contributions_source'] = 'budget'
         flows = table['free_savings'].to_numpy(dtype=float)
+    # Projection jusqu'au décès : retraits et versements comparés en euros
+    # d'aujourd'hui, rendement réel nul (ADR 0007, choix de seb du 2026-12-10).
+    real = inflation if personal.get('death_age') is not None else None
     timeline = capital_timeline(
         flows.tolist(), projects=projects, available_savings=available_savings,
+        todays_euros_inflation=real,
     )
     capital = timeline['capital']
     if (capital < 0).any():
         missing = f"{-float(capital.min()):,.0f}".replace(',', '\u202f')
+        unit = "" if real is None else " d'aujourd'hui"
+        ages = capital.index[capital < 0] + int(personal['age'])
         raise ValueError(
             f"Le capital constitué devient négatif aux années "
-            f"{capital.index[capital < 0].tolist()} (jusqu'à {missing} € manquants) : "
+            f"{capital.index[capital < 0].tolist()}, de {ages.min()} à {ages.max()} ans "
+            f"(jusqu'à {missing} €{unit} manquants) : "
             "les projets, apports ou années d'épargne négative du budget ne sont pas "
             "financés. Indiquez l'épargne déjà disponible pour les financer (page "
             "Projets), ou réduisez ces dépenses."
-            + ("" if personal.get('death_age') is None else
+            + ("" if real is None else
                " Après la retraite, une année où les dépenses dépassent les pensions "
-               "puise dans le capital : un capital négatif signifie qu'il est épuisé "
-               "avant l'âge de fin de projection.")
+               "puise dans le capital. Versements et retraits sont comparés en euros "
+               "d'aujourd'hui, sans autre rendement que l'inflation : un capital négatif "
+               "signifie qu'il est épuisé avant l'âge de fin de projection.")
         )
     holdings = profile_holdings(profile_results['validated_profile'])
     constraints = profile_results['validated_profile']['constraints']
@@ -837,7 +854,7 @@ def run_projection(
         min_bond=constraints['min_bond_allocation'], holdings=holdings,
         marginal_income_tax_rate=marginal, n_batches=n_batches,
         glide_path=load_glide_path() if retirement_profile else None,
-        risk_profile=retirement_profile,
+        risk_profile=retirement_profile, todays_euros_inflation=real,
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
