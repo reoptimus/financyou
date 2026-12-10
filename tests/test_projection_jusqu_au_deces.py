@@ -1,0 +1,187 @@
+"""
+Projection jusqu'à un âge de décès saisi, et âge suggéré par la table de
+mortalité de l'Insee (ADR 0007, chantier 3 PR 2).
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from investment_calculator.modules.agent_profiles import load_agent_data
+from investment_calculator.modules.longevity import (
+    SUGGESTED_SURVIVAL_PROBABILITY,
+    suggested_death_age,
+    survival_curve,
+)
+from web_ui.pipeline import build_profile_config, run_projection
+
+FORM = {
+    'age': 45, 'retirement_age': 60, 'couple': True, 'annual_income': 50_000.0,
+    'annual_expenses': None, 'max_equity': None, 'min_bond': None, 'holdings': [],
+}
+
+BUDGET = {
+    'earners': [
+        {'taxable_income': 40_000.0, 'annual_growth': 0.0, 'retirement_year': 15,
+         'replacement_rate': 0.6},
+        {'taxable_income': 25_000.0, 'annual_growth': 0.0, 'retirement_year': 15,
+         'replacement_rate': 0.5},
+    ],
+    'rent': 0.0, 'dependent_years': [], 'loans': [], 'expenses_follow_income': False,
+    'current_expenses': 30_000.0,
+}
+
+
+def _run(form: dict, budget: dict) -> dict:
+    return run_projection(build_profile_config(form), num_scenarios=10, catalog_id='fr-2026',
+                          risk_aversion=5.0, couple=True, budget=budget)
+
+
+# --- Âge suggéré ----------------------------------------------------------------
+
+def test_l_age_suggere_est_le_premier_sous_une_chance_sur_quatre() -> None:
+    table = load_agent_data().mortality.set_index('age')
+    for sex, column in (('F', 'survivors_f'), ('M', 'survivors_m'), (None, 'survivors_all')):
+        suggested = suggested_death_age(60, sex)
+        assert suggested is not None
+        alive = table[column]
+        # Relu directement dans la table, sans passer par le module.
+        assert alive[suggested] / alive[60] <= SUGGESTED_SURVIVAL_PROBABILITY
+        assert alive[suggested - 1] / alive[60] > SUGGESTED_SURVIVAL_PROBABILITY
+
+
+def test_les_femmes_vivent_plus_longtemps_dans_la_table() -> None:
+    assert suggested_death_age(60, 'F') > suggested_death_age(60, 'M')
+
+
+def test_la_courbe_de_survie_part_de_un_et_decroit() -> None:
+    curve = survival_curve(60, 'F')
+    assert curve[0] == 1.0
+    assert (pd.Series(curve).diff().dropna() <= 0).all()
+
+
+@pytest.mark.parametrize('kwargs, match', [
+    ({'age': 60, 'sex': 'X'}, "'F', 'M'"),
+    ({'age': 120}, 'hors de la table'),
+    ({'age': 60, 'probability': 1.0}, 'strictement'),
+])
+def test_saisies_refusees(kwargs, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        suggested_death_age(**kwargs)
+
+
+# --- Profil -----------------------------------------------------------------------
+
+def test_sans_age_de_deces_la_projection_s_arrete_a_la_retraite() -> None:
+    config = build_profile_config(FORM)
+    assert config['user_profile']['investment_preferences']['time_horizon'] == 15
+    assert 'death_age' not in config['user_profile']['personal_info']
+
+
+def test_l_age_de_deces_prolonge_l_horizon() -> None:
+    config = build_profile_config({**FORM, 'death_age': 92})
+    assert config['user_profile']['investment_preferences']['time_horizon'] == 47
+    assert config['user_profile']['personal_info']['death_age'] == 92
+
+
+def test_un_deces_avant_la_retraite_est_refuse() -> None:
+    with pytest.raises(ValueError, match='postérieur à la retraite'):
+        build_profile_config({**FORM, 'death_age': 60})
+
+
+# --- Projection -------------------------------------------------------------------
+
+def test_la_retraite_est_financee_par_les_pensions_puis_le_capital() -> None:
+    results = _run({**FORM, 'death_age': 85}, BUDGET)
+    table = results['budget']['table']
+    assert len(table) == 41
+    assert (table['salaries'].iloc[15:] == 0).all()
+    assert (table['pensions'].iloc[15:] > 0).all()
+    assert results['plan']['horizon'] == 40
+
+
+def test_un_revenu_sans_retraite_est_refuse() -> None:
+    earners = [BUDGET['earners'][0], {**BUDGET['earners'][1], 'retirement_year': None}]
+    with pytest.raises(ValueError, match="adulte 2"):
+        _run({**FORM, 'death_age': 85}, {**BUDGET, 'earners': earners})
+
+
+def test_un_capital_epuise_avant_le_deces_est_signale() -> None:
+    with pytest.raises(ValueError, match='épuisé avant'):
+        _run({**FORM, 'death_age': 95}, {**BUDGET, 'current_expenses': 45_000.0})
+
+
+# --- Écran Profil -------------------------------------------------------------------
+
+def _app_profile():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file('../web_ui/app_enhanced.py', default_timeout=60).run()
+    app.session_state['page'] = 'Profile'
+    app.run()
+    return app
+
+
+def _set(app, values: dict) -> None:
+    for field in app.number_input:
+        for label, value in values.items():
+            if field.label.startswith(label):
+                field.set_value(value)
+    next(b for b in app.button if 'Enregistrer' in b.label).click().run()
+
+
+def test_l_age_de_fin_se_saisit_au_profil_avec_un_repere_insee() -> None:
+    app = _app_profile()
+    _set(app, {'Âge actuel': 60, 'Âge de départ à la retraite': 64, 'Projeter jusqu': 93})
+    assert not app.exception and not app.error
+    assert app.session_state['form']['death_age'] == 93
+    # Le repère se calcule sur l'âge enregistré, au passage suivant sur la page.
+    app.run()
+    hint = next(c.value for c in app.caption if 'chance sur 4' in c.value)
+    assert f"{suggested_death_age(60, 'F')} ans pour une femme" in hint
+    assert f"{suggested_death_age(60, 'M')} ans pour un homme" in hint
+
+
+def test_un_age_de_fin_avant_la_retraite_est_refuse_a_l_ecran() -> None:
+    app = _app_profile()
+    _set(app, {'Âge actuel': 60, 'Âge de départ à la retraite': 64, 'Projeter jusqu': 64})
+    assert any('postérieur à la retraite' in e.value for e in app.error)
+    assert app.session_state['form'] is None or 'death_age' not in (app.session_state['form'] or {})
+
+
+# --- Dépenses à la retraite -----------------------------------------------------------
+
+def test_les_depenses_changent_quand_le_dernier_adulte_part() -> None:
+    earners = [BUDGET['earners'][0], {**BUDGET['earners'][1], 'retirement_year': 18}]
+    budget = {**BUDGET, 'earners': earners}
+    before = _run({**FORM, 'death_age': 85}, budget)['budget']['table']['expenses']
+    after = _run({**FORM, 'death_age': 85},
+                 {**budget, 'retirement_expenses_ratio': 0.8})['budget']['table']['expenses']
+    # Inchangées tant qu'un adulte travaille (années 0 à 17), × 0,8 ensuite.
+    assert after.iloc[:18].tolist() == pytest.approx(before.iloc[:18].tolist())
+    assert after.iloc[18:].tolist() == pytest.approx((0.8 * before.iloc[18:]).tolist())
+
+
+def test_sans_pourcentage_les_depenses_sont_inchangees() -> None:
+    plain = _run({**FORM, 'death_age': 85}, BUDGET)['budget']['table']['expenses']
+    empty = _run({**FORM, 'death_age': 85},
+                 {**BUDGET, 'retirement_expenses_ratio': None})['budget']['table']['expenses']
+    assert empty.tolist() == pytest.approx(plain.tolist())
+
+
+@pytest.mark.parametrize('change, match', [
+    ({'expenses_follow_income': True}, 'suivent déjà'),
+    ({'retirement_expenses_ratio': -0.1}, 'positif'),
+])
+def test_depenses_a_la_retraite_refusees(change, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        _run({**FORM, 'death_age': 85},
+             {**BUDGET, 'retirement_expenses_ratio': 0.8, **change})
+
+
+def test_depenses_a_la_retraite_sans_date_de_depart_refusees() -> None:
+    earners = [BUDGET['earners'][0], {**BUDGET['earners'][1], 'retirement_year': None}]
+    with pytest.raises(ValueError, match='chaque adulte'):
+        # Sans âge de fin : le refus vient du budget lui-même.
+        _run(FORM, {**BUDGET, 'earners': earners, 'retirement_expenses_ratio': 0.8})

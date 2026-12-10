@@ -207,6 +207,8 @@ def build_budget(
                        else int(budget['children_end_age'])),
         childcare_cost=float(budget.get('childcare_cost') or 0.0),
         expenses_follow_income=bool(budget['expenses_follow_income']),
+        retirement_expenses_ratio=(None if budget.get('retirement_expenses_ratio') is None
+                                   else float(budget['retirement_expenses_ratio'])),
         properties=properties,
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
         inflation=inflation,
@@ -628,10 +630,22 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     versements fixes ; sans eux, le profil n'en porte aucun et l'épargne vient
     du budget du foyer (voir :func:`run_projection`).
 
+    ``death_age`` (facultatif, ADR 0007) prolonge la projection au-delà de la
+    retraite, jusqu'à cet âge ; sans lui, elle s'arrête à la retraite.
+
     Raises:
         KeyError: une saisie obligatoire manque.
+        ValueError: l'âge de décès ne suit pas l'âge de départ à la retraite.
     """
-    horizon = int(form['retirement_age']) - int(form['age'])
+    death_age = form.get('death_age')
+    if death_age is not None and int(death_age) <= int(form['retirement_age']):
+        raise ValueError(
+            f"Âge de fin de projection {death_age} ans, retraite à "
+            f"{form['retirement_age']} ans : saisissez un âge de fin postérieur à la "
+            "retraite, ou laissez-le vide pour arrêter la projection à la retraite."
+        )
+    end_age = int(form['retirement_age']) if death_age is None else int(death_age)
+    horizon = end_age - int(form['age'])
     holdings = [dict(h) for h in form['holdings']]
     financial: dict[str, Any] = {
         'current_savings': sum(float(h['value']) for h in holdings),
@@ -650,6 +664,7 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
             'personal_info': {
                 'age': int(form['age']),
                 'retirement_age': int(form['retirement_age']),
+                **({} if death_age is None else {'death_age': int(death_age)}),
             },
             'financial_situation': financial,
             'investment_preferences': {'time_horizon': horizon},
@@ -735,6 +750,18 @@ def run_projection(
             f"Horizon de {horizon} an(s) : l'âge de départ à la retraite doit être "
             "postérieur à l'âge actuel."
         )
+    personal = profile_config['user_profile']['personal_info']
+    if personal.get('death_age') is not None and budget is not None:
+        working = [k + 1 for k, earner in enumerate(budget['earners'])
+                   if earner.get('retirement_year') is None
+                   or int(earner['retirement_year']) >= horizon]
+        if working:
+            raise ValueError(
+                f"Projection jusqu'à {personal['death_age']} ans : le revenu de l'adulte "
+                f"{', '.join(map(str, working))} continuerait jusqu'au bout. Indiquez à la "
+                f"page Budget sa retraite (dans moins de {horizon} ans) et son taux de "
+                "remplacement."
+            )
     if projects and available_savings is None:
         raise ValueError(
             "Projets saisis sans épargne disponible : indiquez l'épargne déjà "
@@ -795,6 +822,10 @@ def run_projection(
             "les projets, apports ou années d'épargne négative du budget ne sont pas "
             "financés. Indiquez l'épargne déjà disponible pour les financer (page "
             "Projets), ou réduisez ces dépenses."
+            + ("" if personal.get('death_age') is None else
+               " Après la retraite, une année où les dépenses dépassent les pensions "
+               "puise dans le capital : un capital négatif signifie qu'il est épuisé "
+               "avant l'âge de fin de projection.")
         )
     holdings = profile_holdings(profile_results['validated_profile'])
     constraints = profile_results['validated_profile']['constraints']

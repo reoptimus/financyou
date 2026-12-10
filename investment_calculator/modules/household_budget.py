@@ -229,6 +229,7 @@ def household_budget(
     child_end_age: int | None = None,
     childcare_cost: float = 0.0,
     expenses_follow_income: bool,
+    retirement_expenses_ratio: float | None = None,
     properties: Sequence[RentalProperty] = (),
     rental_regime: str = "micro_foncier",
     inflation: float = 0.0,
@@ -260,6 +261,11 @@ def household_budget(
             (:func:`household_tax.child_tax_advantages`), déduits de l'impôt.
         expenses_follow_income: les dépenses suivent les revenus d'activité et
             de pension (sinon elles restent constantes).
+        retirement_expenses_ratio: dépenses à la retraite rapportées aux
+            dépenses d'avant, saisies par l'utilisateur (``None`` : inchangées).
+            Elles s'appliquent dès que tous les adultes sont à la retraite ;
+            chacun doit donc avoir une année de départ. Incompatible avec
+            ``expenses_follow_income``, qui les fait déjà baisser avec la pension.
         properties: biens achetés à crédit pour être loués nus.
         rental_regime: imposition de leurs loyers, ``"micro_foncier"``
             (:func:`household_tax.rental_taxable_income`) ou ``"real_regime"``
@@ -293,6 +299,24 @@ def household_budget(
             "Donnez soit les dépenses courantes actuelles (current_expenses), soit "
             "l'épargne actuelle (current_savings), dont les dépenses se déduisent."
         )
+    retired_from = None
+    if retirement_expenses_ratio is not None:
+        if retirement_expenses_ratio < 0:
+            raise ValueError(
+                f"Dépenses à la retraite de {retirement_expenses_ratio:.0%} des dépenses "
+                "actuelles : saisissez un pourcentage positif."
+            )
+        if expenses_follow_income:
+            raise ValueError(
+                "Dépenses à la retraite saisies alors que les dépenses suivent déjà les "
+                "revenus (elles baissent avec la pension) : gardez l'un ou l'autre."
+            )
+        if any(e.retirement_year is None for e in earners):
+            raise ValueError(
+                "Dépenses à la retraite saisies sans année de départ pour chaque adulte : "
+                "indiquez quand chacun part à la retraite."
+            )
+        retired_from = max(int(e.retirement_year or 0) for e in earners)
     if current_expenses is not None and current_expenses < 0:
         raise ValueError(
             f"Dépenses courantes de {current_expenses:,.0f} € par an : saisissez un "
@@ -367,6 +391,9 @@ def household_budget(
                 "une valeur positive par année, de 0 à l'horizon."
             )
         expenses = expenses * units / units[0]
+    if retired_from is not None and retired_from <= horizon:
+        expenses = np.asarray(expenses, dtype=float).copy()
+        expenses[retired_from:] *= retirement_expenses_ratio
     if inflation:
         properties = [in_current_euros(p, inflation) for p in properties]
     flows = [property_flows(p, horizon) for p in properties]
