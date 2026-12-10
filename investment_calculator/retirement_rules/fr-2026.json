@@ -1,0 +1,98 @@
+{
+  "id": "fr-2026",
+  "country": "FR",
+  "year": 2026,
+  "status": "draft",
+  "validation": {
+    "validated_by": null,
+    "validated_on": null
+  },
+  "description": "Âge légal d'ouverture des droits à la retraite par date de naissance, régime général et régimes alignés. Âge en années et mois révolus.",
+  "sources": [
+    {
+      "label": "Loi n° 2023-270 du 14 avril 2023 de financement rectificative de la sécurité sociale pour 2023, art. 10 ; code de la sécurité sociale, art. L161-17-2",
+      "url": null,
+      "consulted_on": null,
+      "covers": "calendrier de la réforme 2023 (générations 1961 à 1969 et suivantes) ; texte à consulter sur Légifrance"
+    },
+    {
+      "label": "LFSS pour 2026 (suspension de la réforme jusqu'au 1er janvier 2028), d'après des sources secondaires : droits-retraite.com, optimiser-finances.fr, CMS Francis Lefebvre",
+      "url": "https://www.droits-retraite.com/article/lfss-2026-suspension-reforme-ages-legaux-generation",
+      "consulted_on": "2026-12-10",
+      "covers": "générations 1964 à 1968"
+    }
+  ],
+  "known_gaps": [
+    "Valeurs à confronter au texte officiel (info-retraite.fr ou Légifrance) avant validation : les sources secondaires divergent pour les assurés nés au premier trimestre 1965.",
+    "La suspension court jusqu'au 1er janvier 2028 ; ce qui s'appliquera ensuite aux générations 1965 à 1968 n'est pas fixé.",
+    "Départs anticipés (carrières longues, handicap, incapacité) et durée d'assurance requise pour le taux plein non décrits : le modèle part à l'âge légal."
+  ],
+  "legal_age": [
+    {
+      "born_before": "1961-09-01",
+      "years": 62,
+      "months": 0,
+      "basis": "avant réforme 2023"
+    },
+    {
+      "born_before": "1962-01-01",
+      "years": 62,
+      "months": 3,
+      "basis": "réforme 2023"
+    },
+    {
+      "born_before": "1963-01-01",
+      "years": 62,
+      "months": 6,
+      "basis": "réforme 2023"
+    },
+    {
+      "born_before": "1964-01-01",
+      "years": 62,
+      "months": 9,
+      "basis": "réforme 2023"
+    },
+    {
+      "born_before": "1965-01-01",
+      "years": 62,
+      "months": 9,
+      "basis": "LFSS 2026 (63 ans avant suspension)"
+    },
+    {
+      "born_before": "1965-04-01",
+      "years": 62,
+      "months": 9,
+      "basis": "LFSS 2026 (63 ans et 3 mois avant suspension) ; sources divergentes"
+    },
+    {
+      "born_before": "1966-01-01",
+      "years": 63,
+      "months": 0,
+      "basis": "LFSS 2026 (63 ans et 3 mois avant suspension)"
+    },
+    {
+      "born_before": "1967-01-01",
+      "years": 63,
+      "months": 3,
+      "basis": "LFSS 2026 (63 ans et 6 mois avant suspension)"
+    },
+    {
+      "born_before": "1968-01-01",
+      "years": 63,
+      "months": 6,
+      "basis": "LFSS 2026 (63 ans et 9 mois avant suspension)"
+    },
+    {
+      "born_before": "1969-01-01",
+      "years": 63,
+      "months": 9,
+      "basis": "LFSS 2026 (64 ans avant suspension)"
+    },
+    {
+      "born_before": null,
+      "years": 64,
+      "months": 0,
+      "basis": "réforme 2023"
+    }
+  ]
+}
