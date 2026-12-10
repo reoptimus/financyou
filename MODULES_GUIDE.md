@@ -205,11 +205,6 @@ results = {
         'transition': {'start': 55, 'end': 65, ...},
         'distribution': {'start': 65, 'end': 90, ...}
     },
-    'risk_profile': {
-        'score': 65.0,
-        'recommended_allocation': {...},
-        'glide_path': pd.DataFrame
-    },
     'sliced_plans': {                      # Domain-specific slicing
         'by_life_stage': {...},
         'by_goal': {...},
@@ -234,7 +229,6 @@ results = manager.process(config)
 
 # Access outputs
 time_series = results['investment_time_series']
-risk_profile = results['risk_profile']
 warnings = results['validation_warnings']
 
 # DOMAIN-SPECIFIC SLICING (Investment planning-specific)
@@ -280,7 +274,7 @@ results = manager.process(simple_config)
 **Key Features**:
 - Input validation and sanitization
 - Life stage identification (accumulation, transition, distribution)
-- Risk profiling and glide path generation
+- Life stages (the risk aversion comes from ADR 0006, not from this module)
 - **Domain-specific slicing**: By life stage, goal, and account type
 - **General time series slicing**: Index, window, ratio, and value-based slicing
 - Default schedules for contributions/withdrawals

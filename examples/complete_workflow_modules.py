@@ -159,16 +159,11 @@ def main():
     profile_results = manager.process(user_config)
 
     print(f"\n✓ Processed user profile")
-    print(f"  Risk score: {profile_results['risk_profile']['score']:.1f}/100")
     print(f"  Validation warnings: {len(profile_results['validation_warnings'])}")
 
     if profile_results['validation_warnings']:
         for warning in profile_results['validation_warnings']:
             print(f"    - {warning}")
-
-    print(f"\nRecommended allocation:")
-    for asset, weight in profile_results['risk_profile']['recommended_allocation'].items():
-        print(f"  {asset}: {weight:.1%}")
 
     print(f"\nLife stages:")
     for stage, info in profile_results['life_stages'].items():

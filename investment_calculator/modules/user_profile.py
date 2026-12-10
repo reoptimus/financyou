@@ -62,7 +62,6 @@ OUTPUT STRUCTURE:
     'validated_profile': dict,
     'investment_time_series': pd.DataFrame,
     'life_stages': dict,
-    'risk_profile': dict,
     'sliced_plans': dict,              # Domain-specific slicing
     'time_series_slicer': TimeSeriesSlicer,  # General-purpose time series slicing
     'validation_warnings': list,
@@ -152,7 +151,7 @@ class UserProfileManager:
             config: Configuration dictionary (see module docstring)
 
         Returns:
-            Dictionary with validated profile, time series, risk profile, etc.
+            Dictionary with validated profile, time series, life stages, etc.
         """
         # Chronomètre pour tracer la durée du traitement du profil.
         start_time = time.perf_counter()
@@ -179,23 +178,20 @@ class UserProfileManager:
         # Step 3: Identify life stages
         life_stages = self._identify_life_stages(validated_profile)
 
-        # Step 4: Calculate risk profile and recommended allocation
-        risk_profile = self._calculate_risk_profile(validated_profile, life_stages)
-
-        # Step 5: Create sliced plans
+        # Step 4: Create sliced plans
         sliced_plans = self._create_sliced_plans(
             investment_time_series,
             life_stages,
             validated_profile
         )
 
-        # Step 6: Calculate summary statistics
+        # Step 5: Calculate summary statistics
         summary_stats = self._calculate_summary_statistics(
             investment_time_series,
             validated_profile
         )
 
-        # Step 7: Create general-purpose time series slicer
+        # Step 6: Create general-purpose time series slicer
         # This provides additional slicing capabilities beyond domain-specific slicing
         time_series_slicer = TimeSeriesSlicer(
             investment_time_series,
@@ -215,7 +211,6 @@ class UserProfileManager:
             'validated_profile': validated_profile,
             'investment_time_series': investment_time_series,
             'life_stages': life_stages,
-            'risk_profile': risk_profile,
             'sliced_plans': sliced_plans,
             'time_series_slicer': time_series_slicer,  # General-purpose slicing
             'validation_warnings': warnings,
@@ -489,75 +484,6 @@ class UserProfileManager:
                 'end': life_expectancy,
                 'duration': life_expectancy - retirement_age
             }
-        }
-
-    def _calculate_risk_profile(self, profile: dict, life_stages: dict) -> dict:
-        """
-        Calculate risk profile and recommended allocation with glide path.
-
-        Args:
-            profile: Validated profile
-            life_stages: Life stage boundaries
-
-        Returns:
-            Dictionary with risk score, allocation, and glide path
-        """
-        age = profile['personal_info']['age']
-        risk_tolerance = profile['investment_preferences']['risk_tolerance']
-        debt_ratio = profile['financial_situation']['debt_to_income_ratio']
-
-        # Calculate base risk score (0-100)
-        risk_scores = {
-            'conservative': 30,
-            'moderate': 60,
-            'aggressive': 90
-        }
-        base_score = risk_scores.get(risk_tolerance, 60)
-
-        # Adjust for age (rule of thumb: stocks = 110 - age)
-        age_based_equity = max(20, min(100, 110 - age))
-
-        # Adjust for debt
-        debt_adjustment = max(-20, -debt_ratio * 30)
-
-        # Final risk score
-        risk_score = max(0, min(100, base_score + debt_adjustment))
-
-        # Recommended allocation
-        equity_pct = (risk_score / 100) * 0.8 + 0.2  # Min 20%, max 100%
-        bond_pct = 1 - equity_pct
-
-        recommended_allocation = {
-            'stocks': equity_pct * 0.7,
-            'bonds': bond_pct,
-            'real_estate': equity_pct * 0.2,
-            'cash': equity_pct * 0.1
-        }
-
-        # Create glide path (age-based allocation changes)
-        life_expectancy = profile['personal_info']['life_expectancy']
-
-        ages = list(range(age, life_expectancy + 1))
-        stock_allocation = []
-        bond_allocation = []
-
-        for a in ages:
-            # Decrease equity allocation as approaching retirement
-            equity_at_age = max(20, min(80, 110 - a)) / 100
-            stock_allocation.append(equity_at_age)
-            bond_allocation.append(1 - equity_at_age)
-
-        glide_path = pd.DataFrame({
-            'age': ages,
-            'stocks': stock_allocation,
-            'bonds': bond_allocation
-        })
-
-        return {
-            'score': risk_score,
-            'recommended_allocation': recommended_allocation,
-            'glide_path': glide_path,
-            'age_based_equity_pct': age_based_equity / 100
         }
 
     def _create_sliced_plans(

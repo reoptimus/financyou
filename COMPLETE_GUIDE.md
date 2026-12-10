@@ -189,26 +189,17 @@ print(net.annualized(30).std())   # net volatility per placement at 30 years
 
 **Process**:
 1. Validates all inputs (age, income, contributions)
-2. Calculates risk score (0-100)
-3. Identifies life stages (accumulation, transition, distribution)
-4. Creates year-by-year investment plan
-5. Generates age-based glide path
+2. Identifies life stages (accumulation, transition, distribution)
+3. Creates year-by-year investment plan
+
+The risk aversion is not computed here: it comes from the risk questionnaire
+and the retirement-savings floor (ADR 0006).
 
 **Output**:
 ```python
 {
     'validated_profile': {/* cleaned and validated */},
     'investment_time_series': DataFrame with 55 rows (one per year),
-    'risk_profile': {
-        'score': 62,                    # Risk score out of 100
-        'recommended_allocation': {
-            'stocks': 0.65,
-            'bonds': 0.25,
-            'real_estate': 0.08,
-            'cash': 0.02
-        },
-        'glide_path': DataFrame showing allocation changes over time
-    },
     'life_stages': {
         'accumulation': {'start': 35, 'end': 55, 'duration': 20},
         'transition': {'start': 55, 'end': 65, 'duration': 10},
@@ -238,8 +229,6 @@ simple_profile = user_profile.create_simple_profile(
 
 results = manager.process(simple_profile)
 
-print(f"Risk score: {results['risk_profile']['score']}/100")
-print(f"Recommended stocks: {results['risk_profile']['recommended_allocation']['stocks']:.0%}")
 print(f"Total contributions: ${results['summary_statistics']['total_contributions']:,.0f}")
 ```
 
