@@ -207,6 +207,8 @@ def build_budget(
                        else int(budget['children_end_age'])),
         childcare_cost=float(budget.get('childcare_cost') or 0.0),
         expenses_follow_income=bool(budget['expenses_follow_income']),
+        retirement_expenses_ratio=(None if budget.get('retirement_expenses_ratio') is None
+                                   else float(budget['retirement_expenses_ratio'])),
         properties=properties,
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
         inflation=inflation,
@@ -750,16 +752,15 @@ def run_projection(
         )
     personal = profile_config['user_profile']['personal_info']
     if personal.get('death_age') is not None and budget is not None:
-        years_to_retirement = int(personal['retirement_age']) - int(personal['age'])
         working = [k + 1 for k, earner in enumerate(budget['earners'])
                    if earner.get('retirement_year') is None
-                   or int(earner['retirement_year']) > years_to_retirement]
+                   or int(earner['retirement_year']) >= horizon]
         if working:
             raise ValueError(
                 f"Projection jusqu'à {personal['death_age']} ans : le revenu de l'adulte "
                 f"{', '.join(map(str, working))} continuerait jusqu'au bout. Indiquez à la "
-                f"page Budget sa retraite (dans {years_to_retirement} ans au plus) et son "
-                "taux de remplacement."
+                f"page Budget sa retraite (dans moins de {horizon} ans) et son taux de "
+                "remplacement."
             )
     if projects and available_savings is None:
         raise ValueError(

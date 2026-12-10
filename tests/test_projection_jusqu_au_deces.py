@@ -148,3 +148,40 @@ def test_un_age_de_fin_avant_la_retraite_est_refuse_a_l_ecran() -> None:
     _set(app, {'Âge actuel': 60, 'Âge de départ à la retraite': 64, 'Projeter jusqu': 64})
     assert any('postérieur à la retraite' in e.value for e in app.error)
     assert app.session_state['form'] is None or 'death_age' not in (app.session_state['form'] or {})
+
+
+# --- Dépenses à la retraite -----------------------------------------------------------
+
+def test_les_depenses_changent_quand_le_dernier_adulte_part() -> None:
+    earners = [BUDGET['earners'][0], {**BUDGET['earners'][1], 'retirement_year': 18}]
+    budget = {**BUDGET, 'earners': earners}
+    before = _run({**FORM, 'death_age': 85}, budget)['budget']['table']['expenses']
+    after = _run({**FORM, 'death_age': 85},
+                 {**budget, 'retirement_expenses_ratio': 0.8})['budget']['table']['expenses']
+    # Inchangées tant qu'un adulte travaille (années 0 à 17), × 0,8 ensuite.
+    assert after.iloc[:18].tolist() == pytest.approx(before.iloc[:18].tolist())
+    assert after.iloc[18:].tolist() == pytest.approx((0.8 * before.iloc[18:]).tolist())
+
+
+def test_sans_pourcentage_les_depenses_sont_inchangees() -> None:
+    plain = _run({**FORM, 'death_age': 85}, BUDGET)['budget']['table']['expenses']
+    empty = _run({**FORM, 'death_age': 85},
+                 {**BUDGET, 'retirement_expenses_ratio': None})['budget']['table']['expenses']
+    assert empty.tolist() == pytest.approx(plain.tolist())
+
+
+@pytest.mark.parametrize('change, match', [
+    ({'expenses_follow_income': True}, 'suivent déjà'),
+    ({'retirement_expenses_ratio': -0.1}, 'positif'),
+])
+def test_depenses_a_la_retraite_refusees(change, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        _run({**FORM, 'death_age': 85},
+             {**BUDGET, 'retirement_expenses_ratio': 0.8, **change})
+
+
+def test_depenses_a_la_retraite_sans_date_de_depart_refusees() -> None:
+    earners = [BUDGET['earners'][0], {**BUDGET['earners'][1], 'retirement_year': None}]
+    with pytest.raises(ValueError, match='chaque adulte'):
+        # Sans âge de fin : le refus vient du budget lui-même.
+        _run(FORM, {**BUDGET, 'earners': earners, 'retirement_expenses_ratio': 0.8})

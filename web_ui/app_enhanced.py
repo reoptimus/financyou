@@ -928,6 +928,13 @@ def page_budget():
         help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
              "de vos revenus ?",
     )
+    retirement_share = st.number_input(
+        "Dépenses à la retraite, en % des dépenses actuelles (facultatif)", 0.0, 200.0,
+        _as_percent(saved.get('retirement_expenses_ratio')), 5.0, key="retirement_expenses",
+        help="Vide : les dépenses restent celles d'aujourd'hui. Rempli : elles changent "
+             "quand le dernier adulte part à la retraite (moins de transport, plus de "
+             "santé...). Ne se combine pas avec « les dépenses suivent les revenus ».",
+    )
     submitted = st.button("Enregistrer le budget", type="primary", key="save_budget")
     if submitted:
         if any(e['taxable_income'] is None or e['annual_growth'] is None for e in earners):
@@ -936,6 +943,15 @@ def page_budget():
         if expenses is None:
             st.error("Renseignez les dépenses courantes annuelles du foyer : votre épargne "
                      "en découle.")
+            return
+        if retirement_share is not None and follow:
+            st.error("Dépenses à la retraite saisies alors que les dépenses suivent déjà "
+                     "les revenus : décochez l'un ou videz l'autre.")
+            return
+        if retirement_share is not None and any(e['retirement_year'] is None
+                                                for e in earners):
+            st.error("Dépenses à la retraite saisies : indiquez la retraite de chaque "
+                     "adulte (« Retraite dans »).")
             return
         try:
             rent, home = build_home(home_answers)
@@ -958,6 +974,7 @@ def page_budget():
             'children_ages': ages, 'children_end_age': end_age,
             'future_children': coming, 'childcare_cost': childcare,
             'expenses_follow_income': follow, 'current_expenses': expenses,
+            'retirement_expenses_ratio': _percent(retirement_share),
         }
         st.success("Budget enregistré.")
 
