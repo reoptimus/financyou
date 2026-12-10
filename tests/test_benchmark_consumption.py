@@ -1,0 +1,52 @@
+"""Règle de consommation de comparaison, calée sur les agents FinancYou."""
+
+import numpy as np
+import pytest
+
+from investment_calculator.modules import agent_household as ah
+from investment_calculator.modules import benchmark_consumption as bc
+from investment_calculator.modules.consumption_units import load_consumption_scale
+from investment_calculator.modules.household_budget import household_budget
+from investment_calculator.modules.retirement import load_retirement_rules
+from investment_calculator.tax_regime import load_regime
+
+FR = load_regime("FR", 2026)
+SCALE = load_consumption_scale()
+RULES = load_retirement_rules("FR", 2026)
+# Valeurs d'essai pour les tests seulement, pas des hypothèses du modèle.
+B_TEST, R_TEST = 0.02, 0.0
+
+
+def test_calage_redonne_l_epargne() -> None:
+    a = bc.calibrate_income_propensity(40_000, 4_000, 100_000, B_TEST)
+    assert 40_000 - (a * 40_000 + B_TEST * 100_000) == pytest.approx(4_000)
+
+
+def test_calage_impossible() -> None:
+    with pytest.raises(ValueError, match="hors de"):
+        bc.calibrate_income_propensity(30_000, 3_000, 2_000_000, 0.05)
+
+
+def test_trajectoire_comptable() -> None:
+    df = bc.simulate_rule([30_000.0] * 5, 50_000, income_propensity=0.9,
+                          wealth_propensity=0.04, return_rate=0.02)
+    for t in range(4):
+        assert df["wealth"][t + 1] == pytest.approx(df["wealth"][t] * 1.02 + df["savings"][t])
+    assert df["consumption"][0] == pytest.approx(0.9 * 30_000 + 0.04 * 50_000)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_meme_point_de_depart_que_financyou(seed: int) -> None:
+    """L'année 0, la règle et le budget FinancYou épargnent le même montant."""
+    h = ah.draw_household("profession_intermediaire", np.random.default_rng(seed), FR, SCALE,
+                          income_growth=0.0, retirement=RULES, reference_year=2026)
+    budget = household_budget(
+        FR, h.earners, horizon=40, current_savings=h.current_savings, rent=0.0,
+        dependent_years=[18 - a for a in h.child_ages], child_ages=list(h.child_ages),
+        child_end_age=18, expenses_follow_income=False,
+    )
+    income = (budget["salaries"] + budget["pensions"] - budget["income_tax"]).to_numpy()
+    a = bc.calibrate_income_propensity(income[0], h.current_savings, h.net_wealth, B_TEST)
+    rule = bc.simulate_rule(income, h.net_wealth, income_propensity=a,
+                            wealth_propensity=B_TEST, return_rate=R_TEST)
+    assert rule["savings"][0] == pytest.approx(budget["free_savings"].iloc[0], abs=1.0)
