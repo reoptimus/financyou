@@ -131,7 +131,7 @@
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : income_tax.child_tax_advantages porte le crédit d'impôt pour frais de garde (CGI art. 200 quater B) et la réduction pour frais de scolarisation (CGI art. 199 quater F). Aucun calcul ne lisait ces champs avant cet ajout : aucune simulation archivée n'en dépend. Les âges d'entrée au collège, au lycée et dans le supérieur sont des âges usuels : la loi retient la scolarisation au 31 décembre. Le rattachement d'un enfant majeur (moins de 21 ans, ou moins de 25 ans s'il étudie) et la déduction d'une pension alimentaire versée à un enfant majeur ne sont pas modélisés.",
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout.",
     "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération).",
-    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs à valider par SebG, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998."
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998."
   ],
 
   "social_contributions": {
@@ -444,7 +444,7 @@
     }
   },
   "inheritance": {
-    "validation": { "validated_by": null, "validated_on": null },
+    "validation": { "validated_by": "SebG", "validated_on": "2026-12-10" },
     "spouse_exempt": true,
     "direct_line": {
       "allowance_per_child": 100000,

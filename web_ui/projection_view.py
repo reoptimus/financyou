@@ -21,7 +21,7 @@ from web_ui.theme import fr_amount, fr_euros, fr_percent
 
 __all__ = [
     "DEFAULT_UNIT", "ROUNDING", "UNITS", "describe_example", "headline", "in_unit",
-    "real_values_table", "rounded_euros", "unit_explanation",
+    "real_values_table", "rounded_euros", "transmission_summary", "unit_explanation",
 ]
 
 # Arrondi de lecture des montants de la phrase-réponse, en euros.
@@ -170,3 +170,43 @@ def real_values_table(values: pd.DataFrame, labels: Mapping[str, str]) -> pd.Dat
         })
     table = pd.DataFrame(rows).sort_values('median', ascending=False)
     return table.drop(columns='median').reset_index(drop=True)
+
+
+def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any]:
+    """
+    Ce que chaque enfant recevrait, en euros d'aujourd'hui (ADR 0007).
+
+    Args:
+        heirs: :class:`~investment_calculator.modules.transmission.Transmission`,
+            ``results['transmission']``.
+        age: âge actuel saisi au profil.
+        horizon: durée de la projection, en années.
+
+    Returns:
+        ``answer`` (net médian), ``range`` (9 scénarios sur 10) et ``rows`` :
+        le détail du scénario dont le net est la médiane, pour que les lignes
+        s'additionnent (des médianes prises une à une ne s'additionnent pas).
+    """
+    net = np.asarray(heirs.net_per_child)
+    middle = int(np.argsort(net)[(net.size - 1) // 2])
+    low, high = np.percentile(net, [5, 95])
+    who = "chaque enfant" if heirs.children > 1 else "votre enfant"
+    answer = (
+        f"À vos {age + horizon} ans, {who} recevrait environ "
+        f"<b>{rounded_euros(float(net[middle]))}</b> en euros d'aujourd'hui, après droits "
+        "de succession, dans le scénario médian."
+    )
+    spread = (
+        f"Dans 9 scénarios sur 10, entre <strong>{rounded_euros(float(low))}</strong> et "
+        f"<strong>{rounded_euros(float(high))}</strong>."
+    )
+    life = float(heirs.life_insurance_per_child[middle])
+    gross = float(heirs.gross_per_child[middle])
+    taxes = float(heirs.taxes_per_child[middle])
+    rows = [
+        ("Reçu avant droits", rounded_euros(gross)),
+        ("dont assurance-vie", rounded_euros(life)),
+        ("Droits de succession et prélèvement sur l'assurance-vie", rounded_euros(taxes)),
+        ("Reçu après droits", rounded_euros(gross - taxes)),
+    ]
+    return {'answer': answer, 'range': spread, 'rows': rows}

@@ -136,6 +136,7 @@ def test_essayer_avec_un_exemple_affiche_la_reponse() -> None:
     assert "À 60 ans, votre patrimoine net serait d'environ" in html
     assert "en euros d'aujourd'hui, dans le scénario médian" in html
     assert "### Face à l'inflation" in html
+    assert "Ce que vos enfants recevraient" not in html
     assert any("Argent non placé" in d.value['Placement'].tolist() for d in app.dataframe)
     assert any(i.value.startswith("Exemple fictif") for i in app.info)
     assert [t.label for t in app.tabs] == [

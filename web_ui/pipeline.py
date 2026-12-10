@@ -27,6 +27,7 @@ from investment_calculator.modules.consumption_units import (
     household_units,
     load_consumption_scale,
 )
+from investment_calculator.modules.estate_tax import load_inheritance_rules
 from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
@@ -52,6 +53,7 @@ from investment_calculator.modules.rental_property import (
 )
 from investment_calculator.modules.risk_preferences import load_glide_path
 from investment_calculator.modules.tranche_plan import plan_tranches
+from investment_calculator.modules.transmission import transmission
 from investment_calculator.modules.wealth_simulation import Holding, contribution_flows
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
 
@@ -875,4 +877,19 @@ def run_projection(
                              name='paid_in'),
     }
     results['capital_timeline'] = timeline
+    results['transmission'] = None
+    heirs = 0 if budget is None else len(budget_child_ages(budget))
+    if personal.get('death_age') is not None and heirs:
+        # Ce que chaque enfant recevrait au dernier âge de la projection (ADR 0007).
+        existing: dict[str, float] = {}
+        for holding in holdings:
+            wrapper = str(catalog.placement(holding.placement_id)['wrapper'])
+            existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
+        results['transmission'] = transmission(
+            terminal_value=plan['terminal_value'], exit_tax=plan['exit_tax'],
+            net_terminal=plan['net_terminal'], premiums_by_year=plan['premiums_by_year'],
+            existing_premiums=existing, price_index=todays['price_index'][:, -1],
+            age=int(personal['age']), children=heirs, rules=load_inheritance_rules(),
+            parents=2 if couple else 1,
+        )
     return results
