@@ -97,3 +97,31 @@ def test_cycle_de_vie_parametres_invalides(kwargs: dict[str, float]) -> None:
     args.update(kwargs)
     with pytest.raises(ValueError):
         bc.lifecycle_consumption([30_000.0] * 5, 0.0, **args)
+
+
+def test_preferences_brouillon_refusees() -> None:
+    with pytest.raises(bc.DraftPreferencesError):
+        bc.lifecycle_preferences("cadre")
+
+
+def test_preferences_cagetti_tableau_2() -> None:
+    p = bc.lifecycle_preferences("cadre", allow_draft=True)
+    assert (p.discount_factor, p.risk_aversion, p.return_rate) == (0.989, 4.26, 0.03)
+    q = bc.lifecycle_preferences("ouvrier", allow_draft=True)
+    assert (q.discount_factor, q.risk_aversion) == (0.948, 2.74)
+
+
+def test_preferences_inactif_sans_groupe() -> None:
+    with pytest.raises(KeyError, match="known_gaps"):
+        bc.lifecycle_preferences("inactif", allow_draft=True)
+
+
+def test_preferences_couvrent_les_csp_actives() -> None:
+    for csp in ("agriculteur", "artisan_commercant", "profession_liberale", "cadre",
+                "profession_intermediaire", "employe", "ouvrier"):
+        p = bc.lifecycle_preferences(csp, allow_draft=True)
+        df = bc.lifecycle_consumption([30_000.0] * 40, 10_000.0,
+                                      risk_aversion=p.risk_aversion,
+                                      discount_factor=p.discount_factor,
+                                      return_rate=p.return_rate)
+        assert (df["consumption"] > 0).all()

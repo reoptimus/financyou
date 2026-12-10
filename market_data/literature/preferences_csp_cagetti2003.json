@@ -1,0 +1,24 @@
+{
+  "id": "preferences-csp-cagetti2003",
+  "status": "draft",
+  "validation": {"validated_by": null, "validated_on": null, "method": null},
+  "source_table": "cagetti_2003_table2.csv",
+  "return_rate": 0.03,
+  "return_rate_note": "taux réel après impôt supposé par Cagetti (2003) pour estimer β et γ",
+  "csp_to_education": {
+    "cadre": "college",
+    "profession_liberale": "college",
+    "profession_intermediaire": "high_school",
+    "employe": "high_school",
+    "artisan_commercant": "high_school",
+    "agriculteur": "high_school",
+    "ouvrier": "no_high_school",
+    "retraite_cadre": "college",
+    "retraite_independant": "high_school",
+    "retraite_autre_salarie": "high_school"
+  },
+  "known_gaps": [
+    "Correspondance par diplôme dominant supposé de la CSP, sans table Insee diplôme × CSP : chaque CSP reçoit un seul groupe.",
+    "Inactifs non rattachés : aucun groupe de diplôme ne leur est attribué."
+  ]
+}

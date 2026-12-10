@@ -25,16 +25,24 @@ l'épargne. C'est l'écart que le papier mesure.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "calibrate_income_propensity", "lifecycle_consumption", "simulate_rule"]
+__all__ = ["KNOWN_GAPS", "DraftPreferencesError", "LifecyclePreferences",
+           "calibrate_income_propensity", "lifecycle_consumption", "lifecycle_preferences",
+           "simulate_rule"]
+
+LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
+PREFERENCES_FILE = "preferences_csp_cagetti2003.json"
 
 KNOWN_GAPS = [
     "Cycle de vie : revenus connus d'avance (pas d'épargne de précaution), aucune "
@@ -146,3 +154,47 @@ def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, ris
         w = (w + y[k] - consumption[k]) * (1 + return_rate)
     return pd.DataFrame({"income": y, "consumption": consumption, "savings": y - consumption,
                          "wealth": wealth})
+
+
+class DraftPreferencesError(RuntimeError):
+    """La correspondance CSP → préférences est au statut ``draft``."""
+
+
+@dataclass(frozen=True)
+class LifecyclePreferences:
+    """β, γ et r d'un agent, avec le groupe source."""
+
+    discount_factor: float
+    risk_aversion: float
+    return_rate: float
+    source_group: str
+
+
+def lifecycle_preferences(csp: str, *, allow_draft: bool = False,
+                          literature_dir: Path = LITERATURE_DIR) -> LifecyclePreferences:
+    """
+    β, γ et r du benchmark de cycle de vie pour une CSP.
+
+    Lit la correspondance CSP → diplôme (``preferences_csp_cagetti2003.json``)
+    puis les estimations de Cagetti (2003, tableau 2, médianes PSID).
+
+    Raises:
+        DraftPreferencesError: correspondance non validée, sans ``allow_draft``.
+        KeyError: CSP sans groupe (inactifs, ou CSP inconnue).
+    """
+    doc = json.loads((literature_dir / PREFERENCES_FILE).read_text(encoding="utf-8"))
+    if doc["status"] == "draft" and not allow_draft:
+        raise DraftPreferencesError(
+            f"La correspondance {doc['id']} est au statut draft : faites-la valider par une "
+            "personne, ou passez allow_draft=True pour une étude qui le déclare."
+        )
+    mapping = doc["csp_to_education"]
+    if csp not in mapping:
+        raise KeyError(f"CSP {csp!r} sans groupe de préférences : CSP couvertes "
+                       f"{sorted(mapping)} (voir known_gaps de {PREFERENCES_FILE}).")
+    table = pd.read_csv(literature_dir / doc["source_table"]).set_index("education")
+    row = table.loc[mapping[csp]]
+    return LifecyclePreferences(discount_factor=float(row["beta"]),
+                                risk_aversion=float(row["gamma"]),
+                                return_rate=float(doc["return_rate"]),
+                                source_group=str(mapping[csp]))
