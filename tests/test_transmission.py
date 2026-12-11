@@ -132,9 +132,23 @@ def _validated_social():
 
 
 def test_prelevements_au_deces_non_valides_non_comptes() -> None:
+    import copy
+    from dataclasses import replace
+
+    from investment_calculator.modules.estate_tax import load_death_social_contributions
+    from investment_calculator.tax_regime import load_regime
+
+    regime = load_regime("FR")
+    document = copy.deepcopy(regime.document)
+    document["inheritance"]["social_contributions_at_death"]["validation"]["validated_by"] = None
+    assert load_death_social_contributions(replace(regime, document=document)) is None
+
+
+def test_prelevements_au_deces_valides_par_une_personne() -> None:
+    """Règle validée par SebG le 2026-12-11."""
     from investment_calculator.modules.estate_tax import load_death_social_contributions
 
-    assert load_death_social_contributions() is None
+    assert load_death_social_contributions().validated_by == "SebG"
 
 
 def test_prelevements_au_deces_lus_dans_le_regime() -> None:
