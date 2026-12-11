@@ -114,3 +114,65 @@ def test_partage_sans_prime_positive() -> None:
 def test_saisies_refusees(rules, children, parents) -> None:
     with pytest.raises(ValueError, match="enfant"):
         _run(rules, net=100_000, children=children, parents=parents)
+
+
+# --- Prélèvements sociaux au décès (chantier 3 PR 5) -------------------------------
+
+def _validated_social():
+    import copy
+    from dataclasses import replace
+
+    from investment_calculator.modules.estate_tax import load_death_social_contributions
+    from investment_calculator.tax_regime import load_regime
+
+    regime = load_regime("FR")
+    document = copy.deepcopy(regime.document)
+    document["inheritance"]["social_contributions_at_death"]["validation"]["validated_by"] = "test"
+    return load_death_social_contributions(replace(regime, document=document))
+
+
+def test_prelevements_au_deces_non_valides_non_comptes() -> None:
+    from investment_calculator.modules.estate_tax import load_death_social_contributions
+
+    assert load_death_social_contributions() is None
+
+
+def test_prelevements_au_deces_lus_dans_le_regime() -> None:
+    social = _validated_social()
+    assert social.wrappers == ("assurance_vie", "pea")
+    assert social.rate == pytest.approx(0.172)
+
+
+def test_prelevements_au_deces_sur_les_gains(rules) -> None:
+    """
+    AV 300 000 € dont 100 000 € de gains : 17 200 € prélevés, 282 800 € versés.
+    PEA 100 000 € dont 50 000 € de gains : 8 600 € dus par la succession.
+    CTO 200 000 € dont 80 000 € de gains : rien (plus-values purgées).
+    Un enfant : succession 291 400 €, 191 400 € taxés au barème
+    (403,60 + 403,70 + 573,45 + 35 093,60 = 36 474,35 €) ; AV 282 800 − 152 500
+    = 130 300 € à 20 % = 26 060 €.
+    """
+    premiums = np.zeros(41)
+    premiums[0] = 200_000
+    result = transmission(
+        terminal_value={AV: np.array([300_000.0]), "pea": np.array([100_000.0]),
+                        "cto": np.array([200_000.0])},
+        terminal_basis={AV: np.array([200_000.0]), "pea": np.array([50_000.0]),
+                        "cto": np.array([120_000.0])},
+        exit_tax={}, net_terminal=np.array([600_000.0]),
+        premiums_by_year={AV: premiums[None, :]}, existing_premiums={},
+        price_index=np.array([1.0]), age=40, children=1, rules=rules,
+        social=_validated_social(),
+    )
+    assert result.social_contributions_per_child[0] == pytest.approx(25_800)
+    assert result.life_insurance_per_child[0] == pytest.approx(282_800)
+    assert result.gross_per_child[0] == pytest.approx(574_200)
+    assert result.taxes_per_child[0] == pytest.approx(36_474.35 + 26_060)
+    assert any("17,2 %" in gap for gap in result.known_gaps)
+
+
+def test_sans_regle_validee_la_lacune_est_dite(rules) -> None:
+    result = _run(rules, net=600_000)
+    assert result.social_contributions_per_child[0] == 0
+    assert any("non comptés" in gap and "décès" in gap for gap in result.known_gaps)
+    assert not any(gap.startswith("Un seul parent") for gap in result.known_gaps)

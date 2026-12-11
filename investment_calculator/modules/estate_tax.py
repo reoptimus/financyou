@@ -27,9 +27,11 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "KNOWN_GAPS",
     "ChildInheritance",
+    "DeathSocialContributions",
     "InheritanceRules",
     "Inheritance",
     "inheritance_by_child",
+    "load_death_social_contributions",
     "load_inheritance_rules",
 ]
 
@@ -45,6 +47,49 @@ KNOWN_GAPS = [
     "Frais de notaire, d'obsèques et dettes du défunt non déduits : la succession saisie "
     "est supposée nette.",
 ]
+
+
+@dataclass(frozen=True)
+class DeathSocialContributions:
+    """Prélèvements sociaux dus au décès sur les gains de certaines enveloppes."""
+
+    validated_by: str | None
+    wrappers: tuple[str, ...]
+    rate: float
+
+    def on_gains(self, wrapper: str, value: Any, basis: Any) -> Any:
+        """Prélèvements dus sur les gains (valeur moins prix de revient, plancher nul)."""
+        if wrapper not in self.wrappers:
+            return 0.0 * value
+        gain = value - basis
+        return self.rate * (gain * (gain > 0))
+
+
+def load_death_social_contributions(
+    regime: TaxRegime | None = None,
+) -> DeathSocialContributions | None:
+    """
+    Prélèvements sociaux dus au décès (``inheritance.social_contributions_at_death``),
+    au taux des revenus du capital du régime.
+
+    Returns:
+        ``None`` si le régime ne les décrit pas ou s'ils ne sont pas validés :
+        ils ne sont alors pas comptés, et la lacune se déclare.
+    """
+    regime = regime if regime is not None else load_regime("FR")
+    section = regime.document.get("inheritance", {}).get("social_contributions_at_death")
+    if section is None:
+        return None
+    validated_by = section["validation"].get("validated_by")
+    if not validated_by:
+        logger.info("Prélèvements sociaux au décès du régime %s non validés : non comptés",
+                    regime.id)
+        return None
+    return DeathSocialContributions(
+        validated_by=str(validated_by),
+        wrappers=tuple(str(w) for w in section["wrappers"]),
+        rate=float(regime.document["social_contributions"]["investment_income"]["rate"]),
+    )
 
 
 @dataclass(frozen=True)

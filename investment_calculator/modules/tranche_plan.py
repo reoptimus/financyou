@@ -237,6 +237,7 @@ def plan_tranches(
         # Par enveloppe, pour la transmission au décès (ADR 0007).
         'terminal_value': simulation.terminal_value,
         'premiums_by_year': simulation.premiums_by_year,
+        'terminal_basis': simulation.terminal_basis,
         'exit_tax': simulation.exit_tax,
         'internal_rate_of_return': {
             'median': float(np.median(defined)) if defined.size else None,

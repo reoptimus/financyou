@@ -29,6 +29,7 @@ from investment_calculator.modules.estate_tax import (
     KNOWN_GAPS as ESTATE_GAPS,
 )
 from investment_calculator.modules.estate_tax import (
+    DeathSocialContributions,
     InheritanceRules,
     inheritance_by_child,
 )
@@ -41,14 +42,13 @@ __all__ = ["KNOWN_GAPS", "LIFE_INSURANCE_WRAPPER", "Transmission", "split_life_i
 LIFE_INSURANCE_WRAPPER = "assurance_vie"
 """Enveloppe transmise hors succession (régime de l'assurance-vie au décès)."""
 
+# Le partage d'un couple en deux successions est modélisé ici (``parents``).
 KNOWN_GAPS = [
-    *ESTATE_GAPS,
+    *(gap for gap in ESTATE_GAPS if not gap.startswith("Un seul parent")),
     "Résidence principale et biens loués ne sont pas comptés dans la succession : seuls "
     "les placements le sont.",
     "Plan d'épargne retraite compté dans la succession : un PER assurantiel suit en "
     "réalité les règles de l'assurance-vie au décès.",
-    "Prélèvements sociaux dus au décès (unités de compte de l'assurance-vie, PEA, PER) "
-    "non comptés.",
     "Couple : le patrimoine est supposé commun pour moitié à chaque parent, les deux "
     "parents décédés à l'âge de fin de projection et les enfants héritiers directs à chaque "
     "décès (deux abattements par enfant) ; l'usufruit ou la donation au dernier vivant ne "
@@ -56,6 +56,12 @@ KNOWN_GAPS = [
     "Valeur de l'assurance-vie répartie entre primes d'avant et d'après 70 ans au prorata "
     "des primes nettes ; l'épargne existante saisie est supposée versée aujourd'hui.",
 ]
+
+
+SOCIAL_GAP = ("Prélèvements sociaux dus au décès (gains de l'assurance-vie et du PEA) non "
+              "comptés : leur règle n'est pas encore validée dans le régime fiscal.")
+SOCIAL_COUNTED = ("Prélèvements sociaux dus au décès comptés sur les gains de {wrappers}, "
+                  "au taux de {rate} ; un PER suit en réalité ses propres règles.")
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,7 @@ class Transmission:
     gross_per_child: np.ndarray
     taxes_per_child: np.ndarray
     life_insurance_per_child: np.ndarray
+    social_contributions_per_child: np.ndarray
     known_gaps: tuple[str, ...]
 
     @property
@@ -109,6 +116,8 @@ def transmission(
     children: int,
     rules: InheritanceRules,
     parents: int = 1,
+    terminal_basis: Mapping[str, np.ndarray] | None = None,
+    social: DeathSocialContributions | None = None,
 ) -> Transmission:
     """
     Transmission au dernier âge de la projection, scénario par scénario.
@@ -123,10 +132,20 @@ def transmission(
         children: nombre d'enfants héritiers.
         rules: :func:`estate_tax.load_inheritance_rules`.
         parents: 2 pour un couple (une succession par moitié), 1 sinon.
+        terminal_basis: prix de revient de chaque enveloppe à l'horizon, requis
+            avec ``social``.
+        social: prélèvements sociaux dus au décès
+            (:func:`estate_tax.load_death_social_contributions`) ; ``None`` les
+            laisse de côté, et la lacune se déclare. Ceux de l'assurance-vie
+            réduisent le capital versé ; les autres sont une dette de la
+            succession.
 
     Raises:
         ValueError: ``parents`` hors de 1 ou 2, ou aucun enfant.
     """
+    if social is not None and terminal_basis is None:
+        raise ValueError("Prélèvements sociaux au décès sans prix de revient : donnez "
+                         "terminal_basis (sortie du plan par tranches).")
     if parents not in (1, 2) or children < 1:
         raise ValueError(f"{parents} parent(s) et {children} enfant(s) : la transmission se "
                          "calcule pour 1 ou 2 parents et au moins un enfant.")
@@ -136,6 +155,15 @@ def transmission(
     life = np.asarray(terminal_value.get(LIFE_INSURANCE_WRAPPER, np.zeros_like(index)))
     # Succession : tout le reste, avant impôt de sortie (plus-values purgées au décès).
     estate = net_terminal + sum(exit_tax.values(), np.zeros_like(index)) - life
+    levies = np.zeros_like(index)
+    if social is not None and terminal_basis is not None:
+        for wrapper, value in terminal_value.items():
+            due = social.on_gains(wrapper, np.asarray(value), np.asarray(terminal_basis[wrapper]))
+            levies = levies + due
+            if wrapper == LIFE_INSURANCE_WRAPPER:
+                life = life - due
+            else:
+                estate = estate - due
     premiums = premiums_by_year.get(LIFE_INSURANCE_WRAPPER)
     if premiums is None:
         premiums = np.zeros((index.size, 1))
@@ -158,8 +186,11 @@ def transmission(
         taxes[k] = result.per_child.taxes
         insurance[k] = result.per_child.life_insurance
     gross, taxes, insurance = gross * parents, taxes * parents, insurance * parents
+    gaps = [*KNOWN_GAPS, SOCIAL_GAP if social is None else SOCIAL_COUNTED.format(
+        wrappers=", ".join(social.wrappers), rate=f"{social.rate * 100:.1f} %".replace(".", ","))]
     logger.info("Transmission à %d enfant(s) : net médian %.0f € d'aujourd'hui par enfant",
                 children, float(np.median(gross - taxes)))
     return Transmission(children=children, parents=parents, gross_per_child=gross,
                         taxes_per_child=taxes, life_insurance_per_child=insurance,
-                        known_gaps=tuple(KNOWN_GAPS))
+                        social_contributions_per_child=levies / index * parents / children,
+                        known_gaps=tuple(gaps))

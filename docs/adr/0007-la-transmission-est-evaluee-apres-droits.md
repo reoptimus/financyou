@@ -92,3 +92,14 @@ que chaque enfant recevrait (`modules/transmission.py`) :
 
 Résidence principale et biens loués ne sont pas encore comptés : lacune
 déclarée à l'écran.
+
+## Avenant du 2026-12-11 — prélèvements sociaux dus au décès
+
+`inheritance.social_contributions_at_death` décrit les enveloppes dont les
+gains supportent les prélèvements sociaux au décès (assurance-vie, PEA clos
+au décès), au taux des revenus du capital du régime. Ceux de l'assurance-vie
+réduisent le capital versé aux bénéficiaires, avant l'abattement de
+l'article 990 I ; ceux du PEA sont une dette de la succession. Le
+compte-titres n'en supporte pas : ses plus-values sont purgées au décès.
+La règle se valide à part : tant que `validated_by` est vide, les
+prélèvements ne sont pas comptés, et l'écran le dit.

@@ -450,6 +450,18 @@
             "reference": { "type": "string" }
           }
         },
+        "social_contributions_at_death": {
+          "type": "object",
+          "description": "Prélèvements sociaux dus au décès sur les gains de certaines enveloppes, au taux de social_contributions.investment_income. Validés à part : sans validated_by, ils ne sont pas comptés et la lacune est déclarée.",
+          "required": ["validation", "wrappers", "taxable_base"],
+          "additionalProperties": false,
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "wrappers": { "type": "array", "items": { "type": "string" }, "description": "Enveloppes dont les gains pas encore soumis aux prélèvements sociaux les supportent au décès." },
+            "taxable_base": { "type": "string", "enum": ["gain_only"] },
+            "reference": { "type": "string" }
+          }
+        },
         "life_insurance": {
           "type": "object",
           "required": ["age_limit", "premiums_before_limit", "premiums_after_limit"],

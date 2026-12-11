@@ -27,7 +27,10 @@ from investment_calculator.modules.consumption_units import (
     household_units,
     load_consumption_scale,
 )
-from investment_calculator.modules.estate_tax import load_inheritance_rules
+from investment_calculator.modules.estate_tax import (
+    load_death_social_contributions,
+    load_inheritance_rules,
+)
 from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
@@ -889,7 +892,9 @@ def run_projection(
             terminal_value=plan['terminal_value'], exit_tax=plan['exit_tax'],
             net_terminal=plan['net_terminal'], premiums_by_year=plan['premiums_by_year'],
             existing_premiums=existing, price_index=todays['price_index'][:, -1],
-            age=int(personal['age']), children=heirs, rules=load_inheritance_rules(),
-            parents=2 if couple else 1,
+            age=int(personal['age']), children=heirs,
+            rules=load_inheritance_rules(catalog.regime), parents=2 if couple else 1,
+            terminal_basis=plan['terminal_basis'],
+            social=load_death_social_contributions(catalog.regime),
         )
     return results

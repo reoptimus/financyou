@@ -154,3 +154,21 @@ def test_les_euros_de_l_epoque_restent_disponibles() -> None:
     html = " ".join(m.value for m in app.markdown)
     assert "en euros de l'époque, dans le scénario médian" in html
     assert "Euros d'aujourd'hui : patrimoine net médian" in html
+
+
+def test_les_prelevements_au_deces_ont_leur_ligne() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.transmission import Transmission
+    from web_ui.projection_view import transmission_summary
+
+    heirs = Transmission(
+        children=1, parents=1, gross_per_child=np.array([574_200.0]),
+        taxes_per_child=np.array([62_534.35]),
+        life_insurance_per_child=np.array([282_800.0]),
+        social_contributions_per_child=np.array([25_800.0]), known_gaps=(),
+    )
+    rows = dict(transmission_summary(heirs, age=40, horizon=50)['rows'])
+    assert rows["Reçu avant prélèvements et droits"] == "600 000\u202f€"
+    assert rows["Prélèvements sociaux dus au décès"] == "26 000\u202f€"
+    assert rows["Reçu après droits"] == "512 000\u202f€"
