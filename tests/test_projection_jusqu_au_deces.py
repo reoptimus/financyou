@@ -218,7 +218,10 @@ def test_les_enfants_recoivent_tout_le_patrimoine() -> None:
     plan = results['plan']
     index = plan['todays_euros']['price_index'][:, -1]
     estate = (plan['net_terminal'] + sum(plan['exit_tax'].values())) / index
-    np.testing.assert_allclose(heirs.gross_per_child * 2, np.clip(estate, 0, None))
+    # Les prélèvements sociaux dus au décès (validés) sont la seule part qui ne leur revient pas.
+    received = (heirs.gross_per_child + heirs.social_contributions_per_child) * 2
+    np.testing.assert_allclose(received, np.clip(estate, 0, None))
+    assert (heirs.social_contributions_per_child >= 0).all()
     assert (heirs.taxes_per_child >= 0).all()
     assert (heirs.net_per_child <= heirs.gross_per_child).all()
 
@@ -270,6 +273,8 @@ def test_l_ecran_dit_ce_que_les_enfants_recevraient() -> None:
     assert "après droits de succession, dans le scénario médian" in html
     assert any("la moitié transmise par chaque parent" in c.value for c in app.caption)
     rows = app.table[0].value.index.tolist()
-    assert rows == ["Reçu avant droits", "dont assurance-vie",
+    # L'épargne existante en PEA a des gains : prélèvements sociaux dus au décès.
+    assert rows == ["Reçu avant prélèvements et droits", "Prélèvements sociaux dus au décès",
+                    "dont assurance-vie, après prélèvements",
                     "Droits de succession et prélèvement sur l'assurance-vie",
                     "Reçu après droits"]
