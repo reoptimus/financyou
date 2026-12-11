@@ -1,0 +1,116 @@
+"""
+Transmission au décès, scénario par scénario (ADR 0007).
+
+Les montants attendus sont calculés à la main à partir du barème en ligne
+directe (service-public.fr F35794) : 200 000 € taxés par enfant donnent
+403,60 + 403,70 + 573,45 + 36 813,60 = 38 194,35 € ; 50 000 € donnent
+8 194,35 €.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from investment_calculator.modules.estate_tax import load_inheritance_rules
+from investment_calculator.modules.transmission import (
+    LIFE_INSURANCE_WRAPPER,
+    split_life_insurance,
+    transmission,
+)
+
+AV = LIFE_INSURANCE_WRAPPER
+
+
+@pytest.fixture
+def rules():
+    return load_inheritance_rules()
+
+
+def _run(rules, *, net, life=0.0, premiums=None, exit_tax=None, index=1.0, age=40,
+         children=2, parents=1, existing=0.0):
+    terminal = {AV: np.array([life])} if life else {}
+    return transmission(
+        terminal_value=terminal,
+        exit_tax=exit_tax or {},
+        net_terminal=np.array([net + life]),
+        premiums_by_year={} if premiums is None else {AV: np.array([premiums], dtype=float)},
+        existing_premiums={AV: existing},
+        price_index=np.array([index]),
+        age=age, children=children, rules=rules, parents=parents,
+    )
+
+
+def test_sans_assurance_vie(rules) -> None:
+    result = _run(rules, net=600_000)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+    assert result.net_per_child[0] == pytest.approx(261_805.65)
+
+
+def test_impot_de_sortie_non_du_au_deces(rules) -> None:
+    """Les plus-values latentes sont purgées : la succession vaut avant impôt de sortie."""
+    result = _run(rules, net=590_000, exit_tax={"cto": np.array([10_000.0])})
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+
+
+def test_droits_en_euros_d_aujourd_hui(rules) -> None:
+    """1,2 M€ de l'époque avec des prix doublés : 600 000 € d'aujourd'hui."""
+    result = _run(rules, net=1_200_000, index=2.0)
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+
+
+def test_couple_deux_successions(rules) -> None:
+    """Chaque parent transmet 300 000 € : deux fois 8 194,35 € par enfant."""
+    result = _run(rules, net=600_000, parents=2)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.taxes_per_child[0] == pytest.approx(2 * 8_194.35)
+
+
+def test_assurance_vie_avant_70_ans(rules) -> None:
+    """300 000 € d'AV avant 70 ans : 150 000 € par enfant, sous les 152 500 €."""
+    premiums = np.zeros(41)
+    premiums[0] = 300_000
+    result = _run(rules, net=300_000, life=300_000, premiums=premiums)
+    assert result.life_insurance_per_child[0] == pytest.approx(150_000)
+    assert result.taxes_per_child[0] == pytest.approx(8_194.35)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+
+
+def test_epargne_existante_comptee_a_l_annee_0(rules) -> None:
+    result = _run(rules, net=300_000, life=300_000, premiums=np.zeros(41), existing=200_000)
+    assert result.taxes_per_child[0] == pytest.approx(8_194.35)
+
+
+def test_assurance_vie_apres_70_ans(rules) -> None:
+    """À 70 ans, tout est versé après : 100 000 € de primes, 50 000 € de produits.
+
+    757 B : 100 000 − 30 500 = 69 500 € rejoignent la succession, sous
+    l'abattement de 100 000 € ; les produits sont exonérés.
+    """
+    premiums = np.zeros(21)
+    premiums[0] = 100_000
+    result = _run(rules, net=0.0, life=150_000, premiums=premiums, age=70, children=1)
+    assert result.gross_per_child[0] == pytest.approx(150_000)
+    assert result.taxes_per_child[0] == pytest.approx(0.0)
+
+
+def test_partage_au_prorata_des_primes() -> None:
+    premiums = np.zeros((1, 40))
+    premiums[0, 0] = 100
+    premiums[0, 35] = 100
+    early, late, gains = split_life_insurance(np.array([300.0]), premiums, 30)
+    assert early[0] == pytest.approx(150)
+    assert late[0] == pytest.approx(100)
+    assert gains[0] == pytest.approx(50)
+
+
+def test_partage_sans_prime_positive() -> None:
+    early, late, gains = split_life_insurance(np.array([80.0]), np.zeros((1, 5)), 2)
+    assert (early[0], late[0], gains[0]) == (80.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize(("children", "parents"), [(0, 1), (2, 3)])
+def test_saisies_refusees(rules, children, parents) -> None:
+    with pytest.raises(ValueError, match="enfant"):
+        _run(rules, net=100_000, children=children, parents=parents)

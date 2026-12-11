@@ -110,6 +110,11 @@ class TranchePlanSimulation:
     withdrawals: list[TrancheWithdrawal]
     income_tax: dict[str, np.ndarray] = field(repr=False)  # enveloppe -> impôt annuel cumulé
     exit_tax: dict[str, np.ndarray] = field(repr=False)  # enveloppe -> impôt de sortie à l'horizon
+    # Enveloppe -> valeur à l'horizon avant impôt de sortie, [scénarios].
+    terminal_value: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
+    # Enveloppe -> versements nets de chaque année, [scénarios, années + 1] : tranches
+    # restées jusqu'à l'horizon et surplus réinvestis (négatifs s'ils sont prélevés).
+    premiums_by_year: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
 
     def statistics(self) -> dict[str, object]:
         """Statistiques du patrimoine net à l'horizon et financement des retraits."""
@@ -200,13 +205,15 @@ def simulate_tranche_plan(
         ))
         paths = _add_paths(paths, projection.paths[:, :year], horizon)
 
-    final = project_positions(
-        gross, catalog, profile,
-        _paid(by_year.get(None, []), weights_by_horizon, horizon, weights_by_withdrawal),
-        horizon, holdings, **options,
-    )
-    paths = _add_paths(paths, final.paths, horizon)
+    kept_paid = _paid(by_year.get(None, []), weights_by_horizon, horizon, weights_by_withdrawal)
+    final = project_positions(gross, catalog, profile, kept_paid, horizon, holdings, **options)
     n_scenarios = len(final.scenario_ids)
+    premiums: dict[str, np.ndarray] = {}
+    for pid, flows in kept_paid.items():
+        wrapper = str(catalog.placement(pid)["wrapper"])
+        premiums.setdefault(wrapper, np.zeros((n_scenarios, horizon + 1)))
+        premiums[wrapper] += flows[None, :]
+    paths = _add_paths(paths, final.paths, horizon)
     cash_at_horizon = np.zeros(n_scenarios)
     for withdrawal in withdrawals:
         if withdrawal.year == horizon:
@@ -215,7 +222,7 @@ def simulate_tranche_plan(
         reinvested = _reinvest(
             gross, catalog, profile, final, withdrawal,
             weights_by_horizon[horizon - withdrawal.year], horizon, entry_fees,
-            annual_income_tax,
+            annual_income_tax, premiums,
         )
         paths[:, withdrawal.year:] += reinvested
     net_terminal, _, income_tax, exit_taxes = _liquidate(final, catalog, profile, horizon, exit_tax)
@@ -230,6 +237,8 @@ def simulate_tranche_plan(
         scenario_ids=final.scenario_ids, value_paths=paths, net_terminal=net_terminal,
         contributions=float(sum(t.amount for t in tranches)), unplaced=unplaced,
         withdrawals=withdrawals, income_tax=income_tax, exit_tax=exit_taxes,
+        terminal_value={w: np.asarray(b.value, dtype=float) for w, b in final.books.items()},
+        premiums_by_year=premiums,
     )
 
 
@@ -377,9 +386,13 @@ def _reinvest(
     horizon: int,
     entry_fees: bool,
     annual_income_tax: bool,
+    premiums: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
     """
     Réinvestir (ou prélever) le surplus d'un retrait jusqu'à l'horizon.
+
+    Avec ``premiums`` (enveloppe -> [scénarios, années + 1]), le montant versé
+    ou prélevé dans chaque enveloppe s'y ajoute, à l'année du retrait.
 
     L'opération est linéaire : on projette un euro versé l'année du retrait dans
     chaque placement, puis on le multiplie par le surplus de chaque scénario. Un
@@ -424,6 +437,9 @@ def _reinvest(
         book = final.books.setdefault(wrapper, _WrapperBook(
             np.zeros(len(surplus)), np.zeros(len(surplus)), np.zeros(len(surplus))
         ))
+        if premiums is not None:
+            premiums.setdefault(wrapper, np.zeros((len(surplus), horizon + 1)))
+            premiums[wrapper][:, year] += (gain + loss) * share
         for amount, projection in ((gain, with_fee), (loss, without_fee)):
             scaled = amount * share
             unit_book = projection.books[wrapper]

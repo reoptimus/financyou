@@ -234,6 +234,10 @@ def plan_tranches(
         'value_paths': simulation.value_paths,
         'scenario_ids': simulation.scenario_ids,
         'net_terminal': simulation.net_terminal,
+        # Par enveloppe, pour la transmission au décès (ADR 0007).
+        'terminal_value': simulation.terminal_value,
+        'premiums_by_year': simulation.premiums_by_year,
+        'exit_tax': simulation.exit_tax,
         'internal_rate_of_return': {
             'median': float(np.median(defined)) if defined.size else None,
             'undefined_scenarios': int(rates.size - defined.size),

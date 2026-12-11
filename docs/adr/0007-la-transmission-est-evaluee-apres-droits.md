@@ -69,3 +69,26 @@ les placements rapportent au-delà reste dans le patrimoine, et ce qui
 manque est pris sur les autres tranches (ADR 0003).
 
 Sans âge de décès, rien ne change : la courbe reste en euros courants.
+
+## Avenant du 2026-12-10 — ce que chaque enfant reçoit
+
+Section `inheritance` de fr-2026 validée par SebG le 2026-12-10. Avec un âge
+de fin de projection et au moins un enfant saisi, l'écran Projection dit ce
+que chaque enfant recevrait (`modules/transmission.py`) :
+
+- au dernier âge, le patrimoine des placements est transmis à sa valeur
+  avant impôt de sortie : les plus-values latentes ne sont pas imposées au
+  décès ;
+- l'assurance-vie est partagée entre primes d'avant et d'après 70 ans au
+  prorata des primes nettes versées dans chaque période (suivies année par
+  année par la simulation des tranches, `premiums_by_year`) ;
+- les droits se calculent en euros d'aujourd'hui, scénario par scénario,
+  comme si les seuils suivaient les prix (convention de l'impôt sur le
+  revenu, ADR 0005) ;
+- pour un couple, chaque parent transmet la moitié : les droits se calculent
+  sur chaque moitié, avec les abattements de chaque parent, les deux parents
+  étant décédés à l'âge de fin. C'est l'hypothèse la plus favorable ;
+  l'usufruit du conjoint survivant n'est pas modélisé (lacune déclarée).
+
+Résidence principale et biens loués ne sont pas encore comptés : lacune
+déclarée à l'écran.

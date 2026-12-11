@@ -61,6 +61,7 @@ from web_ui.projection_view import (
     headline,
     in_unit,
     real_values_table,
+    transmission_summary,
     unit_explanation,
 )
 from web_ui.report_pdf import projection_pdf
@@ -1295,6 +1296,10 @@ def display_results(results):
     st.plotly_chart(waterfall_chart(plan['waterfall']), use_container_width=True,
                     config=PLOTLY_CONFIG)
 
+    if results.get('transmission') is not None:
+        display_transmission(results['transmission'], age=age, horizon=horizon,
+                             couple=bool(results['inputs']['form'].get('couple')))
+
     funding = results.get('funding')
     has_projects = funding is not None and len(funding) > 0
     labels = ["Vos placements"]
@@ -1328,6 +1333,23 @@ def display_results(results):
             display_what_if(results)
     with tabs["Méthode et limites"]:
         display_method(results, show_timeline=not has_projects)
+
+
+def display_transmission(heirs, *, age, horizon, couple):
+    """Ce que les enfants recevraient au dernier âge de la projection (ADR 0007)."""
+    text = transmission_summary(heirs, age=age, horizon=horizon)
+    st.markdown("### Ce que vos enfants recevraient")
+    st.markdown(f'<p class="fy-range">{text["answer"]} {text["range"]}</p>',
+                unsafe_allow_html=True)
+    st.table(pd.DataFrame(text['rows'], columns=["Par enfant, scénario médian", "Montant"])
+             .set_index("Par enfant, scénario médian"))
+    st.caption(
+        "Toujours en euros d'aujourd'hui : les seuils des droits sont supposés suivre "
+        "les prix. Placements seulement, partagés à parts égales"
+        + (", la moitié transmise par chaque parent." if couple else ".")
+    )
+    with st.expander("Ce que ce calcul ne compte pas"):
+        st.markdown("\n".join(f"- {gap}" for gap in heirs.known_gaps))
 
 
 def display_unit():

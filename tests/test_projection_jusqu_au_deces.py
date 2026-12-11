@@ -203,3 +203,73 @@ def test_un_projet_qui_deborde_l_horizon_est_signale() -> None:
                             couple=True, budget=BUDGET, projects=[care],
                             available_savings=0.0)
     assert inside['projects_beyond_horizon'] == []
+
+
+# --- Transmission (chantier 3 PR 4) -----------------------------------------------
+
+def test_les_enfants_recoivent_tout_le_patrimoine() -> None:
+    """Deux enfants, couple : tout le patrimoine, avant impôt de sortie, leur revient."""
+    import numpy as np
+
+    budget = {**BUDGET, 'children_ages': [10, 12], 'children_end_age': 20}
+    results = _run({**FORM, 'death_age': 85}, budget)
+    heirs = results['transmission']
+    assert (heirs.children, heirs.parents) == (2, 2)
+    plan = results['plan']
+    index = plan['todays_euros']['price_index'][:, -1]
+    estate = (plan['net_terminal'] + sum(plan['exit_tax'].values())) / index
+    np.testing.assert_allclose(heirs.gross_per_child * 2, np.clip(estate, 0, None))
+    assert (heirs.taxes_per_child >= 0).all()
+    assert (heirs.net_per_child <= heirs.gross_per_child).all()
+
+
+def test_sans_enfant_ou_sans_age_de_fin_pas_de_transmission() -> None:
+    assert _run({**FORM, 'death_age': 85}, BUDGET)['transmission'] is None
+    one_child = {**BUDGET, 'children_ages': [10], 'children_end_age': 20}
+    assert _run(FORM, one_child)['transmission'] is None
+
+
+SAISIE_DECES = {
+    "format": "financyou-saisie/1",
+    "form": {"age": 40, "retirement_age": 60, "couple": True, "max_equity": None,
+             "min_bond": None, "death_age": 92},
+    "holdings": [{"placement": "pea_actions", "value": 30000.0, "contributions": 20000.0,
+                  "years_held": 6.0}],
+    "projects": [], "available_savings": 5000.0,
+    "budget": {
+        "earners": [
+            {"taxable_income": 28000.0, "annual_growth": 0.01, "retirement_year": 20,
+             "replacement_rate": 0.6},
+            {"taxable_income": 22000.0, "annual_growth": 0.01, "retirement_year": 20,
+             "replacement_rate": 0.55},
+        ],
+        "rent": 10800.0, "home": {"owner": False, "value": None, "loan": None},
+        "dependent_years": [], "children_ages": [8, 11], "children_end_age": 20,
+        "future_children": [], "childcare_cost": None, "expenses_follow_income": False,
+        "current_expenses": 30000.0, "retirement_expenses_ratio": 0.75,
+    },
+    "loans": [], "properties": [], "work_changes": [], "rental_regime": "micro_foncier",
+}
+
+
+def test_l_ecran_dit_ce_que_les_enfants_recevraient() -> None:
+    import json
+
+    from web_ui.saved_inputs import load_inputs
+
+    app = _app_profile()
+    for key, value in load_inputs(json.dumps(SAISIE_DECES)).items():
+        app.session_state[key] = value
+    app.session_state['page'] = 'Projection'
+    app.run()
+    next(b for b in app.button if b.label == "Lancer la projection").click().run()
+    assert not app.exception
+    html = " ".join(m.value for m in app.markdown)
+    assert "### Ce que vos enfants recevraient" in html
+    assert "À vos 92 ans, chaque enfant recevrait environ" in html
+    assert "après droits de succession, dans le scénario médian" in html
+    assert any("la moitié transmise par chaque parent" in c.value for c in app.caption)
+    rows = app.table[0].value.index.tolist()
+    assert rows == ["Reçu avant droits", "dont assurance-vie",
+                    "Droits de succession et prélèvement sur l'assurance-vie",
+                    "Reçu après droits"]

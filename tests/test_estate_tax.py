@@ -8,26 +8,36 @@ du barème publié (service-public.fr F35794) et des règles de l'assurance-vie
 
 from __future__ import annotations
 
+import copy
+from dataclasses import replace
+
 import pytest
 
 from investment_calculator.modules.estate_tax import (
     inheritance_by_child,
     load_inheritance_rules,
 )
+from investment_calculator.tax_regime import load_regime
 
 
 @pytest.fixture
 def rules():
-    # Valeurs proposées, en attente de validation (inheritance.validation).
-    return load_inheritance_rules(allow_unvalidated=True)
+    return load_inheritance_rules()
+
+
+def test_regles_validees_par_une_personne() -> None:
+    """Valeurs relues et validées par SebG le 2026-12-10."""
+    assert load_inheritance_rules().validated_by == "SebG"
 
 
 def test_regles_non_validees_refusees() -> None:
-    rules = load_inheritance_rules(allow_unvalidated=True)
-    if rules.validated_by:
-        pytest.skip("Section validée : le refus ne s'applique plus.")
+    regime = load_regime("FR")
+    document = copy.deepcopy(regime.document)
+    document["inheritance"]["validation"]["validated_by"] = None
+    unvalidated = replace(regime, document=document)
     with pytest.raises(ValueError, match="validated_by"):
-        load_inheritance_rules()
+        load_inheritance_rules(unvalidated)
+    assert load_inheritance_rules(unvalidated, allow_unvalidated=True).validated_by is None
 
 
 def test_tout_hors_assurance_vie(rules) -> None:
