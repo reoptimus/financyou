@@ -172,3 +172,23 @@ def test_les_prelevements_au_deces_ont_leur_ligne() -> None:
     assert rows["Reçu avant prélèvements et droits"] == "600 000\u202f€"
     assert rows["Prélèvements sociaux dus au décès"] == "26 000\u202f€"
     assert rows["Reçu après droits"] == "512 000\u202f€"
+
+
+def test_la_comparaison_par_l_assurance_vie_dit_l_ecart_et_la_frequence() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.transmission import Transmission
+    from web_ui.projection_view import life_insurance_comparison
+
+    def heirs(net):
+        values = np.array(net, dtype=float)
+        zero = np.zeros_like(values)
+        return Transmission(children=2, parents=1, gross_per_child=values,
+                            taxes_per_child=zero, life_insurance_per_child=zero,
+                            social_contributions_per_child=zero, known_gaps=())
+
+    text = life_insurance_comparison(heirs([100_000, 200_000, 300_000]),
+                                     heirs([90_000, 230_000, 310_000]))
+    assert "<b>230 000 €</b>" in text
+    assert "soit 30 000 € de plus" in text
+    assert "dans 67\u202f% des scénarios" in text

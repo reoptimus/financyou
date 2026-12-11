@@ -21,7 +21,8 @@ from web_ui.theme import fr_amount, fr_euros, fr_percent
 
 __all__ = [
     "DEFAULT_UNIT", "ROUNDING", "UNITS", "describe_example", "headline", "in_unit",
-    "real_values_table", "rounded_euros", "transmission_summary", "unit_explanation",
+    "life_insurance_comparison", "real_values_table", "rounded_euros", "transmission_summary",
+    "unit_explanation",
 ]
 
 # Arrondi de lecture des montants de la phrase-réponse, en euros.
@@ -216,3 +217,28 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
         ("Reçu après droits", rounded_euros(gross - taxes)),
     ]
     return {'answer': answer, 'range': spread, 'rows': rows}
+
+
+def life_insurance_comparison(heirs: Any, through: Any) -> str:
+    """
+    Phrase de comparaison : ce que chaque enfant recevrait si les sommes
+    gardées jusqu'au bout passaient par l'assurance-vie (ADR 0007).
+
+    Args:
+        heirs: ``results['transmission']``.
+        through: ``results['transmission_life_insurance']``.
+    """
+    plan = np.asarray(heirs.net_per_child)
+    other = np.asarray(through.net_per_child)
+    better = float(np.mean(other > plan))
+    median = float(np.median(other))
+    gap = median - float(np.median(plan))
+    direction = "de plus" if gap > 0 else "de moins"
+    return (
+        "Si les sommes gardées jusqu'au bout passaient par l'assurance-vie (mêmes classes "
+        f"d'actifs), chaque enfant recevrait environ <b>{rounded_euros(median)}</b> dans le "
+        f"scénario médian, soit {rounded_euros(abs(gap))} {direction}. L'assurance-vie ferait "
+        f"mieux dans {fr_percent(better, 0)} des scénarios : l'abattement par enfant propre à "
+        "l'assurance-vie joue en sa faveur, ses frais plus élevés et les prélèvements "
+        "sociaux sur ses gains contre elle."
+    )

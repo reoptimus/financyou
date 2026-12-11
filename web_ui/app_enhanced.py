@@ -34,6 +34,7 @@ from investment_calculator.modules.placement_optimizer import (
     optimize_horizon_resampled,
 )
 from investment_calculator.modules.purchasing_power import real_values
+from investment_calculator.modules.transmission import LIFE_INSURANCE_COMPARISON_GAPS
 from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
@@ -60,6 +61,7 @@ from web_ui.projection_view import (
     describe_example,
     headline,
     in_unit,
+    life_insurance_comparison,
     real_values_table,
     transmission_summary,
     unit_explanation,
@@ -1298,7 +1300,8 @@ def display_results(results):
 
     if results.get('transmission') is not None:
         display_transmission(results['transmission'], age=age, horizon=horizon,
-                             couple=bool(results['inputs']['form'].get('couple')))
+                             couple=bool(results['inputs']['form'].get('couple')),
+                             through=results.get('transmission_life_insurance'))
 
     funding = results.get('funding')
     has_projects = funding is not None and len(funding) > 0
@@ -1335,7 +1338,7 @@ def display_results(results):
         display_method(results, show_timeline=not has_projects)
 
 
-def display_transmission(heirs, *, age, horizon, couple):
+def display_transmission(heirs, *, age, horizon, couple, through=None):
     """Ce que les enfants recevraient au dernier âge de la projection (ADR 0007)."""
     text = transmission_summary(heirs, age=age, horizon=horizon)
     st.markdown("### Ce que vos enfants recevraient")
@@ -1348,8 +1351,13 @@ def display_transmission(heirs, *, age, horizon, couple):
         "les prix. Placements seulement, partagés à parts égales"
         + (", la moitié transmise par chaque parent." if couple else ".")
     )
+    gaps = list(heirs.known_gaps)
+    if through is not None:
+        st.markdown(f'<p class="fy-range">{life_insurance_comparison(heirs, through)}</p>',
+                    unsafe_allow_html=True)
+        gaps += LIFE_INSURANCE_COMPARISON_GAPS
     with st.expander("Ce que ce calcul ne compte pas"):
-        st.markdown("\n".join(f"- {gap}" for gap in heirs.known_gaps))
+        st.markdown("\n".join(f"- {gap}" for gap in gaps))
 
 
 def display_unit():
