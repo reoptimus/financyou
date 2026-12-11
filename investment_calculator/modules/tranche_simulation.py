@@ -115,6 +115,8 @@ class TranchePlanSimulation:
     # Enveloppe -> versements nets de chaque année, [scénarios, années + 1] : tranches
     # restées jusqu'à l'horizon et surplus réinvestis (négatifs s'ils sont prélevés).
     premiums_by_year: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
+    # Enveloppe -> prix de revient à l'horizon, [scénarios].
+    terminal_basis: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
 
     def statistics(self) -> dict[str, object]:
         """Statistiques du patrimoine net à l'horizon et financement des retraits."""
@@ -238,6 +240,7 @@ def simulate_tranche_plan(
         contributions=float(sum(t.amount for t in tranches)), unplaced=unplaced,
         withdrawals=withdrawals, income_tax=income_tax, exit_tax=exit_taxes,
         terminal_value={w: np.asarray(b.value, dtype=float) for w, b in final.books.items()},
+        terminal_basis={w: np.asarray(b.basis, dtype=float) for w, b in final.books.items()},
         premiums_by_year=premiums,
     )
 

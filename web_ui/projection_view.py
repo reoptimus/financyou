@@ -203,9 +203,15 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
     life = float(heirs.life_insurance_per_child[middle])
     gross = float(heirs.gross_per_child[middle])
     taxes = float(heirs.taxes_per_child[middle])
-    rows = [
-        ("Reçu avant droits", rounded_euros(gross)),
-        ("dont assurance-vie", rounded_euros(life)),
+    social = float(heirs.social_contributions_per_child[middle])
+    if social > 0:
+        rows = [("Reçu avant prélèvements et droits", rounded_euros(gross + social)),
+                ("Prélèvements sociaux dus au décès", rounded_euros(social)),
+                ("dont assurance-vie, après prélèvements", rounded_euros(life))]
+    else:
+        rows = [("Reçu avant droits", rounded_euros(gross)),
+                ("dont assurance-vie", rounded_euros(life))]
+    rows += [
         ("Droits de succession et prélèvement sur l'assurance-vie", rounded_euros(taxes)),
         ("Reçu après droits", rounded_euros(gross - taxes)),
     ]
