@@ -21,3 +21,23 @@ précaution (revenus incertains) que le benchmark à revenus certains n'a pas.
 
 Correspondance CSP → groupe de diplôme de Cagetti. C'est une hypothèse, pas une
 donnée. Validée par SebG le 2026-12-10, telle qu'écrite (inactifs non rattachés).
+
+## `cor_2021_patrimoine_retraites.csv`
+
+Conseil d'orientation des retraites, séance du 16 décembre 2021, document n° 3,
+« Le patrimoine des retraités » (secrétariat général, à partir de statistiques
+de l'Insee). Original : `paper/donnees-agents/sources/cor_2021-12_doc03_patrimoine_retraites.pdf`.
+
+- `capital_income` : revenus du patrimoine moyens en 2018, par ménage, cités
+  en introduction du document (4 707 € pour les retraités, soit près de 13 % de
+  leurs revenus totaux ; 3 246 € pour les actifs). Le document ne cite pas la
+  source de ces deux montants ; la définition est celle du niveau de vie
+  (ERFS), sans loyer imputé.
+- `net_wealth_excl_other` : patrimoine net hors reste moyen début 2018,
+  tableau 1 (enquête Histoire de vie et Patrimoine 2017-2018).
+- Ménage retraité : personne de référence retraitée, ou inactive de 60 ans
+  ou plus.
+
+Le rapport des deux colonnes donne un rendement courant du patrimoine net
+(1,76 % pour les retraités) : revenus perçus seulement, sans loyer imputé ni
+plus-value latente.
