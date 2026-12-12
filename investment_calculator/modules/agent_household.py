@@ -18,8 +18,8 @@ Un tirage donne, pour la CSP de la personne de référence :
    (:func:`agent_profiles.sample_wealth`, :func:`agent_profiles.sample_holdings`).
 
 Chaque étape qui relie deux tableaux publiés repose sur une hypothèse, listée
-dans ``KNOWN_GAPS``. Les retraités et inactifs ne sont pas encore tirés : leur
-revenu par ancienne CSP n'est pas dans les données (voir ``draw_household``).
+dans ``KNOWN_GAPS``. Les retraités sont tirés par :mod:`agent_retiree`, comme
+anciens actifs ; les inactifs ne sont pas tirés.
 """
 
 from __future__ import annotations
@@ -209,15 +209,14 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
             pour dater la naissance.
 
     Raises:
-        NotImplementedError: CSP de retraités ou d'inactifs, dont le revenu par
-            ancienne CSP n'est pas dans les données publiques chargées.
+        NotImplementedError: CSP de retraités (tirés par
+            :func:`agent_retiree.draw_retiree`) ou d'inactifs (non tirés).
     """
     if csp not in SAVINGS_GROUP:
         raise NotImplementedError(
-            f"CSP « {csp} » : seuls les actifs sont tirés pour l'instant "
-            f"({', '.join(SAVINGS_GROUP)}). Le revenu des retraités et inactifs par ancienne "
-            "CSP manque : il faut une source (par exemple le niveau de vie des retraités, "
-            "Insee Références « Revenus et patrimoine des ménages »)."
+            f"CSP « {csp} » : draw_household tire les actifs ({', '.join(SAVINGS_GROUP)}). "
+            "Pour les retraités, utilisez agent_retiree.draw_retiree ; les inactifs ne sont "
+            "pas tirés, faute de source sur leur revenu."
         )
     data = ap.load_agent_data(data_dir)
     men1, men5, savings = _census(data_dir)
