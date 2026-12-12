@@ -20,11 +20,10 @@ se calculent sur chaque moitié, avec les abattements de chaque parent.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
 
 from investment_calculator.modules.estate_tax import (
     KNOWN_GAPS as ESTATE_GAPS,
@@ -34,12 +33,11 @@ from investment_calculator.modules.estate_tax import (
     InheritanceRules,
     inheritance_by_child,
 )
-from investment_calculator.placement_catalog import PlacementCatalog
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "LIFE_INSURANCE_COMPARISON_GAPS", "LIFE_INSURANCE_WRAPPER",
-           "Transmission", "life_insurance_weights", "split_life_insurance", "transmission"]
+__all__ = ["KNOWN_GAPS", "LIFE_INSURANCE_WRAPPER", "Transmission", "split_life_insurance",
+           "transmission"]
 
 LIFE_INSURANCE_WRAPPER = "assurance_vie"
 """Enveloppe transmise hors succession (régime de l'assurance-vie au décès)."""
@@ -58,62 +56,6 @@ KNOWN_GAPS = [
     "Valeur de l'assurance-vie répartie entre primes d'avant et d'après 70 ans au prorata "
     "des primes nettes ; l'épargne existante saisie est supposée versée aujourd'hui.",
 ]
-
-
-# Support de l'assurance-vie qui remplace chaque classe d'actifs dans la
-# comparaison « par l'assurance-vie » : même classe si le contrat la propose,
-# sinon la plus proche. Hypothèse de modélisation, pas une règle fiscale.
-LIFE_INSURANCE_SUBSTITUTES = {
-    "equity_eu": ("equity",),
-    "bond": ("euro_fund",),
-    "money_market": ("euro_fund",),
-    "real_estate": ("real_estate_fund",),
-}
-
-LIFE_INSURANCE_COMPARISON_GAPS = [
-    "Comparaison : seules les sommes gardées jusqu'au bout passent par l'assurance-vie ; "
-    "le reste du plan (sommes retirées pour les projets, surplus réinvestis, épargne "
-    "existante) est inchangé, et la répartition n'est pas réoptimisée.",
-    "Comparaison : chaque classe d'actifs est remplacée par le support du contrat de même "
-    "classe ; à défaut, obligations et livret par le fonds en euros, immobilier par la "
-    "SCPI en unités de compte, actions européennes par les actions.",
-]
-
-
-def life_insurance_weights(
-    weights: pd.DataFrame, catalog: PlacementCatalog, available: Sequence[str],
-) -> pd.DataFrame:
-    """
-    Les mêmes répartitions par durée, chaque placement remplacé par un support
-    d'assurance-vie de la même classe d'actifs (ou de la plus proche, voir
-    :data:`LIFE_INSURANCE_SUBSTITUTES`).
-
-    Args:
-        weights: poids par placement (lignes) et par durée (colonnes).
-        catalog: catalogue des placements.
-        available: placements que le calcul sait projeter (colonnes du GSE+).
-
-    Raises:
-        ValueError: une classe d'actifs sans support d'assurance-vie projetable ;
-            le message la nomme.
-    """
-    by_class: dict[str, str] = {}
-    for pid in available:
-        placement = catalog.placement(pid)
-        if placement["wrapper"] == LIFE_INSURANCE_WRAPPER:
-            by_class.setdefault(str(placement["asset_class"]), pid)
-    rows: dict[str, pd.Series] = {}
-    for pid, row in weights.iterrows():
-        asset = str(catalog.placement(str(pid))["asset_class"])
-        target = by_class.get(asset)
-        for substitute in LIFE_INSURANCE_SUBSTITUTES.get(asset, ()):
-            target = target or by_class.get(substitute)
-        if target is None:
-            raise ValueError(f"Aucun support d'assurance-vie pour la classe « {asset} » "
-                             f"({pid}) : ajoutez-en un au catalogue ou une équivalence à "
-                             "LIFE_INSURANCE_SUBSTITUTES.")
-        rows[target] = rows.get(target, pd.Series(0.0, index=weights.columns)) + row
-    return pd.DataFrame(rows).T.reindex(columns=weights.columns).fillna(0.0)
 
 
 SOCIAL_GAP = ("Prélèvements sociaux dus au décès (gains de l'assurance-vie et du PEA) non "

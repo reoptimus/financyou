@@ -103,3 +103,27 @@ l'article 990 I ; ceux du PEA sont une dette de la succession. Le
 compte-titres n'en supporte pas : ses plus-values sont purgées au décès.
 La règle se valide à part : tant que `validated_by` est vide, les
 prélèvements ne sont pas comptés, et l'écran le dit.
+
+## Avenant du 2026-12-12 — les sommes transmises sont placées pour les enfants
+
+Choix de seb (« Comparer puis optimiser », puis accord sur le plan) : avec
+un âge de fin et des enfants, les tranches gardées jusqu'au décès ne sont
+plus réparties sur leur valeur après impôt de sortie, qui n'est pas dû au
+décès, mais sur ce que reçoivent les enfants (`modules/heir_returns.py`) :
+valeur moins prélèvements sociaux dus au décès, moins droits au taux
+marginal de l'enveloppe.
+
+- Les taux marginaux viennent du plan sans cette optimisation : tranche du
+  barème atteinte par la part de chaque enfant, tranche de l'article 990 I
+  au-delà de l'abattement.
+- Chaque support d'assurance-vie apparaît deux fois pour l'optimiseur :
+  sous l'abattement (0 %) et au-delà. Les supports sous l'abattement sont
+  bornés ensemble à la part des sommes transmises qui, à la croissance
+  médiane du meilleur support, atteint abattement × enfants × parents.
+- Les tranches gardées suivent cette répartition (clé `None` de
+  `weights_by_withdrawal`) ; les sommes retirées pour les projets gardent la
+  leur. Le plan est projeté de nouveau, et le plan sans l'optimisation est
+  gardé pour dire à l'écran ce qu'elle fait gagner.
+
+La comparaison « par l'assurance-vie » de la PR 5b quitte l'écran : elle
+répondait à la même question, moins bien.

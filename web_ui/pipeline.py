@@ -32,6 +32,7 @@ from investment_calculator.modules.estate_tax import (
     load_inheritance_rules,
 )
 from investment_calculator.modules.funding_risk import FundingRequirement
+from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
     Earner,
@@ -851,6 +852,18 @@ def run_projection(
         )
     holdings = profile_holdings(profile_results['validated_profile'])
     heirs = 0 if budget is None else len(budget_child_ages(budget))
+    setup = None
+    if personal.get('death_age') is not None and heirs:
+        # Sommes transmises réparties sur ce que reçoivent les enfants (ADR 0007).
+        existing: dict[str, float] = {}
+        for holding in holdings:
+            wrapper = str(catalog.placement(holding.placement_id)['wrapper'])
+            existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
+        setup = HeirsSetup(
+            children=heirs, parents=2 if couple else 1, age=int(personal['age']),
+            rules=load_inheritance_rules(catalog.regime),
+            social=load_death_social_contributions(catalog.regime), existing_premiums=existing,
+        )
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
@@ -861,7 +874,7 @@ def run_projection(
         marginal_income_tax_rate=marginal, n_batches=n_batches,
         glide_path=load_glide_path() if retirement_profile else None,
         risk_profile=retirement_profile, todays_euros_inflation=real,
-        compare_life_insurance=bool(personal.get('death_age') is not None and heirs),
+        heirs=setup,
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
@@ -883,26 +896,17 @@ def run_projection(
     }
     results['capital_timeline'] = timeline
     results['transmission'] = None
-    results['transmission_life_insurance'] = None
-    if personal.get('death_age') is not None and heirs:
-        # Ce que chaque enfant recevrait au dernier âge de la projection (ADR 0007),
-        # et ce qu'il recevrait si l'argent transmis passait par l'assurance-vie.
-        existing: dict[str, float] = {}
-        for holding in holdings:
-            wrapper = str(catalog.placement(holding.placement_id)['wrapper'])
-            existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
-        common = {
-            'existing_premiums': existing, 'price_index': todays['price_index'][:, -1],
-            'age': int(personal['age']), 'children': heirs,
-            'rules': load_inheritance_rules(catalog.regime), 'parents': 2 if couple else 1,
-            'social': load_death_social_contributions(catalog.regime),
-        }
-        for key, source in (('transmission', plan),
-                            ('transmission_life_insurance', plan['through_life_insurance'])):
-            results[key] = transmission(
-                terminal_value=source['terminal_value'], exit_tax=source['exit_tax'],
-                net_terminal=source['net_terminal'],
-                premiums_by_year=source['premiums_by_year'],
-                terminal_basis=source['terminal_basis'], **common,
-            )
+    results['transmission_before_heirs'] = None
+    if setup is not None:
+        # Ce que chaque enfant recevrait au dernier âge de la projection, avec et
+        # sans l'optimisation des sommes transmises (ADR 0007).
+        results['transmission'] = transmission(
+            terminal_value=plan['terminal_value'], exit_tax=plan['exit_tax'],
+            net_terminal=plan['net_terminal'], premiums_by_year=plan['premiums_by_year'],
+            terminal_basis=plan['terminal_basis'], existing_premiums=setup.existing_premiums,
+            price_index=todays['price_index'][:, -1], age=setup.age, children=setup.children,
+            rules=setup.rules, parents=setup.parents, social=setup.social,
+        )
+        if plan['before_heirs'] is not None:
+            results['transmission_before_heirs'] = plan['before_heirs']['transmission']
     return results
