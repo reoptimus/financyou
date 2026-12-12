@@ -174,11 +174,11 @@ def test_les_prelevements_au_deces_ont_leur_ligne() -> None:
     assert rows["Reçu après droits"] == "512 000\u202f€"
 
 
-def test_la_comparaison_par_l_assurance_vie_dit_l_ecart_et_la_frequence() -> None:
+def test_le_gain_de_l_optimisation_est_dit_avec_sa_frequence() -> None:
     import numpy as np
 
     from investment_calculator.modules.transmission import Transmission
-    from web_ui.projection_view import life_insurance_comparison
+    from web_ui.projection_view import heirs_optimization_gain
 
     def heirs(net):
         values = np.array(net, dtype=float)
@@ -187,8 +187,7 @@ def test_la_comparaison_par_l_assurance_vie_dit_l_ecart_et_la_frequence() -> Non
                             taxes_per_child=zero, life_insurance_per_child=zero,
                             social_contributions_per_child=zero, known_gaps=())
 
-    text = life_insurance_comparison(heirs([100_000, 200_000, 300_000]),
-                                     heirs([90_000, 230_000, 310_000]))
-    assert "<b>230 000 €</b>" in text
-    assert "soit 30 000 € de plus" in text
+    text = heirs_optimization_gain(heirs([90_000, 230_000, 310_000]),
+                                   heirs([100_000, 200_000, 300_000]))
+    assert "<b>30\u202f000\u202f€</b> de plus" in text
     assert "dans 67\u202f% des scénarios" in text

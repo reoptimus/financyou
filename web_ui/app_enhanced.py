@@ -22,6 +22,7 @@ from plotly.colors import sample_colorscale
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
     SUGGESTED_SURVIVAL_PROBABILITY,
     suggested_death_age,
@@ -34,7 +35,6 @@ from investment_calculator.modules.placement_optimizer import (
     optimize_horizon_resampled,
 )
 from investment_calculator.modules.purchasing_power import real_values
-from investment_calculator.modules.transmission import LIFE_INSURANCE_COMPARISON_GAPS
 from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
@@ -60,8 +60,8 @@ from web_ui.projection_view import (
     UNITS,
     describe_example,
     headline,
+    heirs_optimization_gain,
     in_unit,
-    life_insurance_comparison,
     real_values_table,
     transmission_summary,
     unit_explanation,
@@ -1301,7 +1301,7 @@ def display_results(results):
     if results.get('transmission') is not None:
         display_transmission(results['transmission'], age=age, horizon=horizon,
                              couple=bool(results['inputs']['form'].get('couple')),
-                             through=results.get('transmission_life_insurance'))
+                             before=results.get('transmission_before_heirs'))
 
     funding = results.get('funding')
     has_projects = funding is not None and len(funding) > 0
@@ -1338,7 +1338,7 @@ def display_results(results):
         display_method(results, show_timeline=not has_projects)
 
 
-def display_transmission(heirs, *, age, horizon, couple, through=None):
+def display_transmission(heirs, *, age, horizon, couple, before=None):
     """Ce que les enfants recevraient au dernier âge de la projection (ADR 0007)."""
     text = transmission_summary(heirs, age=age, horizon=horizon)
     st.markdown("### Ce que vos enfants recevraient")
@@ -1352,10 +1352,10 @@ def display_transmission(heirs, *, age, horizon, couple, through=None):
         + (", la moitié transmise par chaque parent." if couple else ".")
     )
     gaps = list(heirs.known_gaps)
-    if through is not None:
-        st.markdown(f'<p class="fy-range">{life_insurance_comparison(heirs, through)}</p>',
+    if before is not None:
+        st.markdown(f'<p class="fy-range">{heirs_optimization_gain(heirs, before)}</p>',
                     unsafe_allow_html=True)
-        gaps += LIFE_INSURANCE_COMPARISON_GAPS
+        gaps += HEIR_RETURNS_GAPS
     with st.expander("Ce que ce calcul ne compte pas"):
         st.markdown("\n".join(f"- {gap}" for gap in gaps))
 

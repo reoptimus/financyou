@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from investment_calculator.modules.capital_tranches import (
+    Tranche,
     index_tranches,
     split_into_tranches,
     tranche_balance,
@@ -28,6 +29,15 @@ from investment_calculator.modules.funding_risk import (
     FundingRequirement,
     funding_floors,
     funding_targets,
+)
+from investment_calculator.modules.heir_returns import (
+    HeirsSetup,
+    HeirTaxRates,
+    allowance_share,
+    build_heir_returns,
+    expand_constraints,
+    heir_tax_rates,
+    merge_beyond,
 )
 from investment_calculator.modules.household_cash_flow import Project, capital_curve
 from investment_calculator.modules.net_returns import (
@@ -62,12 +72,17 @@ from investment_calculator.modules.tranche_metrics import (
 )
 from investment_calculator.modules.tranche_simulation import KNOWN_GAPS as TRANCHE_SIMULATION_GAPS
 from investment_calculator.modules.tranche_simulation import (
+    TranchePlanSimulation,
     plan_horizons,
     simulate_tranche_plan,
 )
-from investment_calculator.modules.transmission import life_insurance_weights
+from investment_calculator.modules.transmission import (
+    Transmission,
+    transmission,
+)
 from investment_calculator.modules.wealth_simulation import Holding
 from investment_calculator.placement_catalog import PlacementCatalog
+from investment_calculator.wrapper_allocation import WeightConstraints
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +113,7 @@ def plan_tranches(
     glide_path: RetirementGlidePath | None = None,
     risk_profile: str | None = None,
     todays_euros_inflation: float | None = None,
-    compare_life_insurance: bool = False,
+    heirs: HeirsSetup | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -122,11 +137,13 @@ def plan_tranches(
     rendre au retrait son montant revalorisé (:func:`index_tranches`).
     ``results['capital']`` reste le cumul des versements en euros courants.
 
-    Avec ``compare_life_insurance``, les tranches gardées jusqu'à l'horizon
-    sont projetées une seconde fois, chaque placement remplacé par un support
-    d'assurance-vie de même classe (:func:`transmission.life_insurance_weights`) :
-    ``results['through_life_insurance']`` porte les mêmes sorties par enveloppe,
-    pour comparer ce que recevraient les enfants (ADR 0007).
+    Avec ``heirs`` (ADR 0007, avenant du 2026-12-12), les tranches gardées
+    jusqu'à l'horizon sont réparties sur ce que reçoivent les enfants
+    (:mod:`heir_returns`) plutôt que sur la valeur après impôt de sortie : le
+    plan sans cette optimisation fixe les taux marginaux des droits, puis ces
+    tranches sont réoptimisées et le plan projeté de nouveau.
+    ``results['before_heirs']`` garde le plan sans l'optimisation, et
+    ``results['heir_rates']`` les taux retenus.
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -209,22 +226,35 @@ def plan_tranches(
             base_risk_aversion=risk_aversion,
             weights_at=partial(plan_weights, net, constraints, n_batches),
         )
-    own = {y: f.weights for y, f in funding.items() if f.risk_aversion is not None} or None
+    own: dict[int | None, pd.DataFrame] | None = {
+        y: f.weights for y, f in funding.items() if f.risk_aversion is not None
+    } or None
     simulation = simulate_tranche_plan(
         gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
     )
-    through_life_insurance = None
-    if compare_life_insurance:
-        other = simulate_tranche_plan(
-            gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own,
-            kept_weights=life_insurance_weights(weights, catalog, list(gross.columns))
-            .reindex(gross.columns, fill_value=0.0),
+    index = price_index(scenarios, simulation.scenario_ids, horizon)
+    before_heirs = None
+    heir_rates = None
+    if heirs is not None and any(t.withdrawal_year is None and t.duration > 0
+                                 for t in tranches):
+        first = _transmission_of(simulation, heirs, index)
+        heir_rates = heir_tax_rates(
+            heirs.rules, heirs.social,
+            estate_share=float(np.median(first.gross_per_child
+                                         - first.life_insurance_per_child)) / heirs.parents,
+            life_insurance_share=float(np.median(first.life_insurance_per_child))
+            / heirs.parents,
         )
-        through_life_insurance = {
-            'net_terminal': other.net_terminal, 'terminal_value': other.terminal_value,
-            'terminal_basis': other.terminal_basis, 'exit_tax': other.exit_tax,
-            'premiums_by_year': other.premiums_by_year,
-        }
+        kept_weights = _heir_weights(
+            gross, catalog, profile, tranches, constraints, heirs, heir_rates, index,
+            risk_aversion=risk_aversion, n_batches=n_batches,
+        )
+        before_heirs = {'transmission': first,
+                        'statistics': wealth_statistics(simulation.net_terminal / index[:, -1])}
+        own = {**(own or {}), None: kept_weights}
+        simulation = simulate_tranche_plan(
+            gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
+        )
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
         gross, without_fees, catalog, profile, tranches, weights, holdings, own
@@ -232,7 +262,6 @@ def plan_tranches(
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
     allocation = assemble_allocation(tranches, weights, own)
-    index = price_index(scenarios, simulation.scenario_ids, horizon)
     existing_value = float(sum(h.value for h in holdings))
     results: dict[str, Any] = {
         'horizon': horizon,
@@ -258,7 +287,8 @@ def plan_tranches(
         'terminal_value': simulation.terminal_value,
         'premiums_by_year': simulation.premiums_by_year,
         'terminal_basis': simulation.terminal_basis,
-        'through_life_insurance': through_life_insurance,
+        'before_heirs': before_heirs,
+        'heir_rates': heir_rates,
         'exit_tax': simulation.exit_tax,
         'internal_rate_of_return': {
             'median': float(np.median(defined)) if defined.size else None,
@@ -335,3 +365,50 @@ def report_inputs(plan: dict[str, Any]) -> dict[str, Any]:
         'constraints_explanation': plan['constraints_explanation'],
         'known_gaps': plan['known_gaps'],
     }
+
+
+def _transmission_of(
+    simulation: TranchePlanSimulation, heirs: HeirsSetup, index: np.ndarray,
+) -> Transmission:
+    """Ce que reçoivent les enfants avec le plan simulé (:func:`transmission.transmission`)."""
+    return transmission(
+        terminal_value=simulation.terminal_value, exit_tax=simulation.exit_tax,
+        net_terminal=simulation.net_terminal, premiums_by_year=simulation.premiums_by_year,
+        terminal_basis=simulation.terminal_basis, existing_premiums=heirs.existing_premiums,
+        price_index=index[:, -1], age=heirs.age, children=heirs.children,
+        rules=heirs.rules, parents=heirs.parents, social=heirs.social,
+    )
+
+
+def _heir_weights(
+    gross: pd.DataFrame,
+    catalog: PlacementCatalog,
+    profile: TaxProfile,
+    tranches: Sequence[Tranche],
+    constraints: WeightConstraints,
+    heirs: HeirsSetup,
+    rates: HeirTaxRates,
+    index: np.ndarray,
+    *,
+    risk_aversion: float,
+    n_batches: int | None,
+) -> pd.DataFrame:
+    """Répartition, par durée, des tranches gardées jusqu'à l'horizon, sur le reçu des enfants."""
+    horizon = tranches[0].horizon
+    kept = [t for t in tranches if t.withdrawal_year is None and t.duration > 0]
+    durations = sorted({t.duration for t in kept})
+    limit_year = heirs.rules.life_insurance_age_limit - heirs.age
+    late = {d for d in durations if horizon - d >= limit_year}
+    net = build_heir_returns(gross, catalog, profile, durations, rates,
+                             first_late_horizon=max(late) if late else None)
+    amounts: dict[int, float] = {}
+    for tranche in kept:
+        amounts[tranche.duration] = amounts.get(tranche.duration, 0.0) + tranche.amount
+    growth = {d: float(np.median(index[:, horizon] / index[:, horizon - d])) for d in durations}
+    capacity = heirs.rules.before_limit_allowance * heirs.children * heirs.parents
+    share = allowance_share(net, amounts, growth, capacity, late_horizons=late)
+    weights = optimize_by_horizon(
+        net, expand_constraints(constraints, net.placement_ids, share), durations,
+        risk_aversion=risk_aversion, n_batches=n_batches,
+    )
+    return merge_beyond(weights, list(gross.columns))

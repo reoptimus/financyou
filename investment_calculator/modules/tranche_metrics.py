@@ -74,7 +74,7 @@ def tranche_waterfall(
     tranches: Sequence[Tranche],
     weights_by_horizon: pd.DataFrame,
     holdings: tuple[Holding, ...] = (),
-    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
+    weights_by_withdrawal: Mapping[int | None, pd.DataFrame] | None = None,
 ) -> TrancheWaterfall:
     """
     Décomposer le patrimoine net d'un plan par tranches.
