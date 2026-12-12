@@ -3,6 +3,7 @@ Contrôle des retraités simulés (agent_retiree) contre les publications Insee.
 
 - Fiche 1.15 de « Revenus et patrimoine des ménages » 2021 (ERFS 2018) :
   niveau de vie moyen des retraités, 24 880 € de 2018.
+- Revenus du patrimoine : rendement courant des retraités, COR décembre 2021.
 - Insee Première n° 1792 : baisse du niveau de vie moyen au passage à la
   retraite, −7,9 % entre 2010 et 2016 pour les partis de 2013.
 
@@ -43,12 +44,17 @@ def main() -> None:
                                          reference_year=2024, income_growth=args.growth)
             h = d.household
             rows.append({"csp": csp, "former": d.former_csp,
-                         "level": h.disposable_income / h.consumption_units,
-                         "drop": h.disposable_income / d.last_active_disposable - 1})
+                         "pensions_only": h.disposable_income / h.consumption_units,
+                         "level": d.living_standard,
+                         # Le niveau de vie ERFS des actifs comprend déjà leurs revenus du
+                         # patrimoine : on le compare au niveau de vie retraité complet.
+                         "drop": (h.disposable_income + d.capital_income)
+                         / d.last_active_disposable - 1})
     df = pd.DataFrame(rows)
-    by_csp = df.groupby("csp")[["level", "drop"]].mean()
+    by_csp = df.groupby("csp")[["pensions_only", "level", "drop"]].mean()
     by_csp["weight"] = shares.reindex(by_csp.index)
     w = by_csp["weight"] / by_csp["weight"].sum()
+    print(f"Rendement courant du patrimoine : {ar.capital_income_yield():.2%}")
     target = ERFS_2018_RETIREE_MEAN * price_ratio(2018, 2024)
     print(f"Évolution du revenu d'activité : {args.growth:.1%} par an\n")
     print(by_csp.round(3).to_string())
@@ -57,7 +63,7 @@ def main() -> None:
     print(f"Baisse au départ, pondérée : {(w * by_csp['drop']).sum():.1%} "
           f"(IP 1792 : {IP1792_DROP:.1%})")
     print("\nPar ancienne CSP :")
-    print(df.groupby("former")[["level", "drop"]].mean().round(3).to_string())
+    print(df.groupby("former")[["pensions_only", "level", "drop"]].mean().round(3).to_string())
 
 
 if __name__ == "__main__":

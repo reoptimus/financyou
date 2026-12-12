@@ -32,6 +32,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from investment_calculator.modules import agent_household as ah
 from investment_calculator.modules import agent_profiles as ap
@@ -47,7 +48,10 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["FORMER_CSP", "KNOWN_GAPS", "RetireeDraw", "draw_retiree", "draw_retiree_detailed"]
+__all__ = ["FORMER_CSP", "KNOWN_GAPS", "RetireeDraw", "capital_income_yield", "draw_retiree",
+           "draw_retiree_detailed"]
+
+LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
 
 KNOWN_GAPS = [
     "Ancienne CSP : répartie au prorata des ménages actifs d'aujourd'hui (MEN1 2023), pas "
@@ -62,8 +66,11 @@ KNOWN_GAPS = [
     "Pension : taux médian DREES de la génération 1946 (voir retirement.KNOWN_GAPS), "
     "constante en euros constants depuis le départ (revalorisation sur les prix) ; "
     "retraités indépendants traités avec les taux des salariés.",
-    "Impôt sur les pensions : abattement de 10 % des pensions non appliqué ; revenus du "
-    "patrimoine absents du revenu disponible.",
+    "Impôt sur les pensions : abattement de 10 % des pensions non appliqué.",
+    "Revenus du patrimoine : rendement courant moyen des ménages retraités en 2018 (COR, "
+    "déc. 2021, d'après l'Insee) appliqué au patrimoine net tiré, le même pour tous ; "
+    "comptés avant impôts et prélèvements sociaux. Ils servent au niveau de vie, pas au "
+    "budget : FinancYou projette lui-même le rendement du patrimoine.",
 ]
 
 # CSP de retraité (nomenclature du patrimoine) -> anciennes CSP actives.
@@ -108,6 +115,20 @@ class RetireeDraw:
     former_csp: str
     years_retired: int
     last_active_disposable: float  # revenu disponible l'année du départ, euros constants
+    capital_income: float  # revenus du patrimoine courants, hors budget
+
+    @property
+    def living_standard(self) -> float:
+        """Niveau de vie au sens de l'Insee : pensions nettes d'IR et revenus du patrimoine."""
+        h = self.household
+        return (h.disposable_income + self.capital_income) / h.consumption_units
+
+
+def capital_income_yield(literature_dir: Path = LITERATURE_DIR) -> float:
+    """Revenus du patrimoine / patrimoine net des ménages retraités, 2018 (COR 2021)."""
+    df = pd.read_csv(literature_dir / "cor_2021_patrimoine_retraites.csv").set_index("group")
+    return float(df.loc["retraites", "capital_income"] / df.loc["retraites",
+                                                                 "net_wealth_excl_other"])
 
 
 def draw_retiree(csp: str, rng: np.random.Generator, regime: TaxRegime,
@@ -197,6 +218,7 @@ def draw_retiree_detailed(csp: str, rng: np.random.Generator, regime: TaxRegime,
         net_wealth=float(ap.sample_wealth(csp, 1, rng, data=data)[0]), holdings=holdings,
     )
     return RetireeDraw(household=household, former_csp=former_csp,
+                       capital_income=capital_income_yield() * max(household.net_wealth, 0.0),
                        years_retired=years_retired,
                        last_active_disposable=disposable_active
                        / (1 + income_growth) ** years_retired)

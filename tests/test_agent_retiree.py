@@ -80,3 +80,15 @@ def test_niveau_de_vie_par_ancienne_csp_ordonne() -> None:
         return float(np.mean([h.disposable_income / h.consumption_units for h in hs]))
 
     assert mean_level("retraite_cadre") > mean_level("retraite_autre_salarie")
+
+
+def test_rendement_courant_cor_2021() -> None:
+    assert ar.capital_income_yield() == pytest.approx(4707 / 267_300)
+
+
+def test_niveau_de_vie_inclut_le_patrimoine() -> None:
+    d = _draw("retraite_cadre", 13)
+    h = d.household
+    assert d.capital_income == pytest.approx(ar.capital_income_yield() * h.net_wealth)
+    assert d.living_standard == pytest.approx(
+        (h.disposable_income + d.capital_income) / h.consumption_units)
