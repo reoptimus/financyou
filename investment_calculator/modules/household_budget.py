@@ -59,8 +59,10 @@ import pandas as pd
 
 from investment_calculator.modules.household_loans import Loan, loans_total
 from investment_calculator.modules.household_tax import (
+    care_home_tax_advantages,
     child_tax_advantages,
     income_tax_by_year,
+    load_care_home_reduction,
     private_landlord_amortization,
     real_regime_rental_income,
     rental_social_tax,
@@ -233,6 +235,7 @@ def household_budget(
     properties: Sequence[RentalProperty] = (),
     rental_regime: str = "micro_foncier",
     inflation: float = 0.0,
+    care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
 ) -> pd.DataFrame:
     """
     Budget du foyer, une ligne par année de 0 à ``horizon``.
@@ -267,6 +270,12 @@ def household_budget(
             chacun doit donc avoir une année de départ. Incompatible avec
             ``expenses_follow_income``, qui les fait déjà baisser avec la pension.
         properties: biens achetés à crédit pour être loués nus.
+        care_home_costs: pour chaque personne du foyer hébergée en
+            établissement, ses frais annuels de dépendance et d'hébergement,
+            aides déduites, années 0 à ``horizon``, en euros d'aujourd'hui. Ils
+            sont payés par un projet ; ici, ils n'ouvrent que la réduction
+            d'impôt du régime (:func:`household_tax.care_home_tax_advantages`),
+            comptée seulement si elle est validée.
         rental_regime: imposition de leurs loyers, ``"micro_foncier"``
             (:func:`household_tax.rental_taxable_income`) ou ``"real_regime"``
             (:func:`household_tax.real_regime_rental_income`, déficit foncier
@@ -283,7 +292,10 @@ def household_budget(
         Colonnes ``salaries``, ``pensions``, ``income_tax`` (loyers compris),
         ``rent``, ``loan_payments`` (biens loués compris), ``expenses``,
         ``rental_income`` (loyers encaissés), ``property_charges``,
-        ``rental_social_tax``, ``down_payments`` et ``free_savings``.
+        ``rental_social_tax``, ``down_payments``, ``free_savings`` et
+        ``care_home_reduction`` (part de l'impôt effacée par la réduction
+        pour frais d'Ehpad, dans la limite de l'impôt dû ; déjà déduite de
+        ``income_tax``).
 
     Raises:
         ValueError: nombre d'adultes autre que 1 ou 2, ni ou à la fois dépenses
@@ -437,8 +449,17 @@ def household_budget(
         payments = payments + sum(
             (f["interest"].to_numpy() + f["principal"].to_numpy() for f in flows), zero
         )
+    care_reduction = care_credit = zero
+    rule = load_care_home_reduction(regime) if care_home_costs else None
+    if rule is not None:
+        care_reduction, care_credit = care_home_tax_advantages(
+            rule, care_home_costs, horizon=horizon
+        )
+        care_reduction, care_credit = care_reduction * level, care_credit * level
     # Une réduction ne fait qu'annuler l'impôt ; un crédit est restitué au-delà.
-    tax = np.maximum(tax - reduction, 0.0) - credit
+    # Les avantages liés aux enfants passent avant la réduction pour l'Ehpad.
+    care_used = np.minimum(care_reduction, np.maximum(tax - reduction, 0.0)) + care_credit
+    tax = np.maximum(tax - reduction - care_reduction, 0.0) - credit - care_credit
     free = taxable - tax - rent_paid - payments - expenses + rental - charges - social - down
     if (free < 0).any():
         logger.warning(
@@ -451,6 +472,7 @@ def household_budget(
             "rent": rent_paid, "loan_payments": payments, "expenses": expenses,
             "rental_income": rental, "property_charges": charges,
             "rental_social_tax": social, "down_payments": down, "free_savings": free,
+            "care_home_reduction": care_used,
         },
         index=pd.RangeIndex(horizon + 1, name="year"),
     )

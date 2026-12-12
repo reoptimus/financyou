@@ -171,9 +171,11 @@ TEMPLATES: dict[str, ProjectTemplate] = {
         "Maison de retraite (Ehpad)",
         "Ce qui restera à votre charge chaque mois pendant le séjour : hébergement et "
         "part dépendance, aides (APA, aide au logement) déduites. Saisissez le prix de "
-        "l'établissement envisagé : aucun montant n'est proposé. La réduction d'impôt "
-        "pour frais de dépendance et d'hébergement n'est pas comptée. Pour qu'il soit "
-        "projeté, l'âge de fin du Profil doit couvrir le séjour.",
+        "l'établissement envisagé : aucun montant n'est proposé. Un projet par "
+        "personne hébergée : la réduction d'impôt pour frais de dépendance et "
+        "d'hébergement est déduite de l'impôt du budget, dans la limite de l'impôt dû, "
+        "une fois ses valeurs validées dans le régime fiscal. Pour qu'il soit projeté, "
+        "l'âge de fin du Profil doit couvrir le séjour.",
         (Field('start', "Entrée dans combien d'années", 'year'),
          Field('monthly', "Reste à charge mensuel (€)", 'amount'),
          Field('years', "Durée du séjour (ans)", 'years')),

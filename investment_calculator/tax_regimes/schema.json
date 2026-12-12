@@ -202,6 +202,19 @@
             }
           }
         },
+        "care_home_reduction": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["validation", "rate", "expense_cap_per_person", "refundable"],
+          "description": "Réduction d'impôt pour frais de dépendance et d'hébergement d'une personne accueillie en établissement pour personnes dépendantes. Validée à part : sans validated_by, elle n'est pas comptée et la lacune est déclarée.",
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "rate": { "$ref": "#/$defs/rate" },
+            "expense_cap_per_person": { "type": "number", "minimum": 0, "description": "Plafond annuel des dépenses retenues, par personne hébergée, aides déduites." },
+            "refundable": { "type": "boolean", "description": "Restituée au-delà de l'impôt dû (crédit) ou non (réduction)." },
+            "reference": { "type": "string" }
+          }
+        },
         "surtaxes": {
           "type": "array",
           "description": "Contributions additionnelles assises sur le revenu (par exemple contribution sur les hauts revenus).",

@@ -127,3 +127,18 @@ marginal de l'enveloppe.
 
 La comparaison « par l'assurance-vie » de la PR 5b quitte l'écran : elle
 répondait à la même question, moins bien.
+
+## Avenant du 2026-12-12 : réduction d'impôt pour frais d'Ehpad
+
+Demandé par seb. La réduction pour frais de dépendance et d'hébergement (CGI
+art. 199 quindecies) est une donnée du régime, `income_tax.care_home_reduction`,
+validée à part comme les prélèvements sociaux au décès : sans `validated_by`,
+elle n'est pas comptée et la lacune est déclarée dans les limites du budget.
+
+- Chaque projet « Maison de retraite » est une personne hébergée : un plafond
+  par projet. Le reste à charge saisi, en euros d'aujourd'hui, est la base,
+  supposée déjà nette des aides (APA, aide au logement).
+- La réduction diminue l'impôt du budget les années du séjour, dans la limite
+  de l'impôt dû, après les avantages liés aux enfants ; l'épargne libre de ces
+  années monte d'autant. La colonne `care_home_reduction` du budget dit ce
+  qu'elle a effacé.
