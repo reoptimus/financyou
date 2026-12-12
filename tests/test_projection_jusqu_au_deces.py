@@ -271,7 +271,7 @@ def test_l_ecran_dit_ce_que_les_enfants_recevraient() -> None:
     assert "### Ce que vos enfants recevraient" in html
     assert "À vos 92 ans, chaque enfant recevrait environ" in html
     assert "après droits de succession, dans le scénario médian" in html
-    assert "Si les sommes gardées jusqu'au bout passaient par l'assurance-vie" in html
+    assert "Les sommes gardées jusqu'au bout sont placées selon ce que vos enfants" in html
     assert any("la moitié transmise par chaque parent" in c.value for c in app.caption)
     rows = app.table[0].value.index.tolist()
     # L'épargne existante en PEA a des gains : prélèvements sociaux dus au décès.
@@ -281,21 +281,21 @@ def test_l_ecran_dit_ce_que_les_enfants_recevraient() -> None:
                     "Reçu après droits"]
 
 
-def test_la_comparaison_ne_change_que_les_sommes_gardees() -> None:
-    """Par l'assurance-vie : même plan, seules les sommes gardées jusqu'au bout changent."""
+def test_les_sommes_transmises_sont_placees_pour_les_enfants() -> None:
+    """
+    Avec des enfants, les tranches gardées jusqu'au décès ont leur propre
+    répartition (clé None) ; les enfants reçoivent davantage en médiane, et
+    l'assurance-vie versée reste sous l'abattement de chaque parent.
+    """
     import numpy as np
 
     budget = {**BUDGET, 'children_ages': [10, 12], 'children_end_age': 20}
-    results = _run({**FORM, 'death_age': 85}, budget)
-    plan, other = results['plan'], results['plan']['through_life_insurance']
-    def total(premiums):
-        return sum(p.sum(axis=1) for p in premiums.values())
-
-    # Les mêmes sommes versées, déplacées vers l'assurance-vie.
-    np.testing.assert_allclose(total(other['premiums_by_year']), total(plan['premiums_by_year']))
-    for wrapper, premiums in plan['premiums_by_year'].items():
-        if wrapper != 'assurance_vie' and wrapper in other['premiums_by_year']:
-            assert (other['premiums_by_year'][wrapper].sum(axis=1)
-                    <= premiums.sum(axis=1) + 1e-6).all()
-    assert (other['premiums_by_year']['assurance_vie'].sum(axis=1) > 0).all()
-    assert results['transmission_life_insurance'].children == 2
+    results = run_projection(build_profile_config({**FORM, 'death_age': 85}),
+                             num_scenarios=100, catalog_id='fr-2026', risk_aversion=5.0,
+                             couple=True, budget=budget)
+    after, before = results['transmission'], results['transmission_before_heirs']
+    assert np.median(after.net_per_child) > np.median(before.net_per_child)
+    rates = results['plan']['heir_rates']
+    assert (rates.estate, rates.life_insurance_beyond) == (0.20, 0.20)
+    per_parent = np.median(after.life_insurance_per_child) / 2
+    assert 0 < per_parent <= 152_500

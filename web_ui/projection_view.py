@@ -21,8 +21,8 @@ from web_ui.theme import fr_amount, fr_euros, fr_percent
 
 __all__ = [
     "DEFAULT_UNIT", "ROUNDING", "UNITS", "describe_example", "headline", "in_unit",
-    "life_insurance_comparison", "real_values_table", "rounded_euros", "transmission_summary",
-    "unit_explanation",
+    "heirs_optimization_gain", "real_values_table",
+    "rounded_euros", "transmission_summary", "unit_explanation",
 ]
 
 # Arrondi de lecture des montants de la phrase-réponse, en euros.
@@ -219,26 +219,24 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
     return {'answer': answer, 'range': spread, 'rows': rows}
 
 
-def life_insurance_comparison(heirs: Any, through: Any) -> str:
+def heirs_optimization_gain(heirs: Any, before: Any) -> str:
     """
-    Phrase de comparaison : ce que chaque enfant recevrait si les sommes
-    gardées jusqu'au bout passaient par l'assurance-vie (ADR 0007).
+    Ce que l'optimisation des sommes transmises fait gagner à chaque enfant,
+    par rapport au même plan où elles sont placées sans tenir compte des droits.
 
     Args:
-        heirs: ``results['transmission']``.
-        through: ``results['transmission_life_insurance']``.
+        heirs: ``results['transmission']`` (plan optimisé).
+        before: ``results['transmission_before_heirs']``.
     """
-    plan = np.asarray(heirs.net_per_child)
-    other = np.asarray(through.net_per_child)
-    better = float(np.mean(other > plan))
-    median = float(np.median(other))
-    gap = median - float(np.median(plan))
-    direction = "de plus" if gap > 0 else "de moins"
+    after = np.asarray(heirs.net_per_child)
+    previous = np.asarray(before.net_per_child)
+    gap = float(np.median(after)) - float(np.median(previous))
+    better = float(np.mean(after > previous))
+    direction = "de plus" if gap >= 0 else "de moins"
     return (
-        "Si les sommes gardées jusqu'au bout passaient par l'assurance-vie (mêmes classes "
-        f"d'actifs), chaque enfant recevrait environ <b>{rounded_euros(median)}</b> dans le "
-        f"scénario médian, soit {rounded_euros(abs(gap))} {direction}. L'assurance-vie ferait "
-        f"mieux dans {fr_percent(better, 0)} des scénarios : l'abattement par enfant propre à "
-        "l'assurance-vie joue en sa faveur, ses frais plus élevés et les prélèvements "
-        "sociaux sur ses gains contre elle."
+        "Les sommes gardées jusqu'au bout sont placées selon ce que vos enfants recevront, "
+        "droits et prélèvements déduits (l'assurance-vie jusqu'à son abattement, par "
+        f"exemple) : chaque enfant reçoit environ <b>{rounded_euros(abs(gap))}</b> {direction} "
+        "que si elles étaient placées comme le reste, dans le scénario médian, et davantage "
+        f"dans {fr_percent(better, 0)} des scénarios."
     )

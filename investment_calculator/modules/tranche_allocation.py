@@ -88,15 +88,18 @@ def required_horizons(tranches: Sequence[Tranche]) -> list[int]:
 def tranche_weights(
     tranche: Tranche,
     weights_by_horizon: pd.DataFrame,
-    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
+    weights_by_withdrawal: Mapping[int | None, pd.DataFrame] | None = None,
 ) -> pd.Series:
     """
     Répartition d'une tranche : celle de sa durée, ou, si l'année de son retrait
     a sa propre répartition (un projet à financer avec une probabilité donnée,
-    ADR 0006), celle de sa durée pour ce retrait.
+    ADR 0006), celle de sa durée pour ce retrait. Les tranches gardées jusqu'à
+    l'horizon (année de retrait ``None``) suivent la clé ``None`` si elle existe.
     """
     year = tranche.withdrawal_year
-    if weights_by_withdrawal and year is not None and year in weights_by_withdrawal:
+    # La clé None porte la répartition des tranches gardées jusqu'à l'horizon
+    # (transmission optimisée après droits, ADR 0007).
+    if weights_by_withdrawal and year in weights_by_withdrawal:
         return weights_by_withdrawal[year][tranche.duration]
     return weights_by_horizon[tranche.duration]
 
@@ -104,7 +107,7 @@ def tranche_weights(
 def assemble_allocation(
     tranches: Sequence[Tranche],
     weights_by_horizon: pd.DataFrame,
-    weights_by_withdrawal: Mapping[int, pd.DataFrame] | None = None,
+    weights_by_withdrawal: Mapping[int | None, pd.DataFrame] | None = None,
 ) -> TrancheAllocation:
     """
     Assemble les tranches selon les poids optimaux de leur durée.

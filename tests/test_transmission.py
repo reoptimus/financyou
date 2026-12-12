@@ -190,35 +190,3 @@ def test_sans_regle_validee_la_lacune_est_dite(rules) -> None:
     assert result.social_contributions_per_child[0] == 0
     assert any("non comptés" in gap and "décès" in gap for gap in result.known_gaps)
     assert not any(gap.startswith("Un seul parent") for gap in result.known_gaps)
-
-
-# --- Comparaison par l'assurance-vie ----------------------------------------------
-
-def test_chaque_classe_va_vers_un_support_d_assurance_vie() -> None:
-    import pandas as pd
-
-    from investment_calculator.modules.transmission import life_insurance_weights
-    from investment_calculator.placement_catalog import load_placement_catalog
-
-    catalog = load_placement_catalog("fr-2026")
-    weights = pd.DataFrame(
-        {5: [0.5, 0.2, 0.3, 0.0, 0.0], 30: [0.1, 0.4, 0.2, 0.2, 0.1]},
-        index=["cto_actions", "pea_actions", "cto_obligations", "livret_a", "scpi_direct"],
-    )
-    moved = life_insurance_weights(weights, catalog, catalog.placement_ids)
-    assert moved.loc["av_uc_actions"].tolist() == pytest.approx([0.7, 0.5])
-    assert moved.loc["av_fonds_euros"].tolist() == pytest.approx([0.3, 0.4])
-    assert moved.loc["av_scpi"].tolist() == pytest.approx([0.0, 0.1])
-    assert moved.sum().tolist() == pytest.approx([1.0, 1.0])
-
-
-def test_sans_support_projetable_refuse() -> None:
-    import pandas as pd
-
-    from investment_calculator.modules.transmission import life_insurance_weights
-    from investment_calculator.placement_catalog import load_placement_catalog
-
-    catalog = load_placement_catalog("fr-2026")
-    weights = pd.DataFrame({5: [1.0]}, index=["cto_actions"])
-    with pytest.raises(ValueError, match="equity"):
-        life_insurance_weights(weights, catalog, ["cto_actions"])
