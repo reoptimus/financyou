@@ -65,6 +65,7 @@ from investment_calculator.modules.tranche_simulation import (
     plan_horizons,
     simulate_tranche_plan,
 )
+from investment_calculator.modules.transmission import life_insurance_weights
 from investment_calculator.modules.wealth_simulation import Holding
 from investment_calculator.placement_catalog import PlacementCatalog
 
@@ -97,6 +98,7 @@ def plan_tranches(
     glide_path: RetirementGlidePath | None = None,
     risk_profile: str | None = None,
     todays_euros_inflation: float | None = None,
+    compare_life_insurance: bool = False,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -119,6 +121,12 @@ def plan_tranches(
     versements le couvrent une fois l'inflation retirée, chaque tranche devant
     rendre au retrait son montant revalorisé (:func:`index_tranches`).
     ``results['capital']`` reste le cumul des versements en euros courants.
+
+    Avec ``compare_life_insurance``, les tranches gardées jusqu'à l'horizon
+    sont projetées une seconde fois, chaque placement remplacé par un support
+    d'assurance-vie de même classe (:func:`transmission.life_insurance_weights`) :
+    ``results['through_life_insurance']`` porte les mêmes sorties par enveloppe,
+    pour comparer ce que recevraient les enfants (ADR 0007).
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -205,6 +213,18 @@ def plan_tranches(
     simulation = simulate_tranche_plan(
         gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
     )
+    through_life_insurance = None
+    if compare_life_insurance:
+        other = simulate_tranche_plan(
+            gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own,
+            kept_weights=life_insurance_weights(weights, catalog, list(gross.columns))
+            .reindex(gross.columns, fill_value=0.0),
+        )
+        through_life_insurance = {
+            'net_terminal': other.net_terminal, 'terminal_value': other.terminal_value,
+            'terminal_basis': other.terminal_basis, 'exit_tax': other.exit_tax,
+            'premiums_by_year': other.premiums_by_year,
+        }
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
         gross, without_fees, catalog, profile, tranches, weights, holdings, own
@@ -238,6 +258,7 @@ def plan_tranches(
         'terminal_value': simulation.terminal_value,
         'premiums_by_year': simulation.premiums_by_year,
         'terminal_basis': simulation.terminal_basis,
+        'through_life_insurance': through_life_insurance,
         'exit_tax': simulation.exit_tax,
         'internal_rate_of_return': {
             'median': float(np.median(defined)) if defined.size else None,

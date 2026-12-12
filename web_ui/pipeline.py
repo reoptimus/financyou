@@ -850,6 +850,7 @@ def run_projection(
                "signifie qu'il est épuisé avant l'âge de fin de projection.")
         )
     holdings = profile_holdings(profile_results['validated_profile'])
+    heirs = 0 if budget is None else len(budget_child_ages(budget))
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
@@ -860,6 +861,7 @@ def run_projection(
         marginal_income_tax_rate=marginal, n_batches=n_batches,
         glide_path=load_glide_path() if retirement_profile else None,
         risk_profile=retirement_profile, todays_euros_inflation=real,
+        compare_life_insurance=bool(personal.get('death_age') is not None and heirs),
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
@@ -881,20 +883,26 @@ def run_projection(
     }
     results['capital_timeline'] = timeline
     results['transmission'] = None
-    heirs = 0 if budget is None else len(budget_child_ages(budget))
+    results['transmission_life_insurance'] = None
     if personal.get('death_age') is not None and heirs:
-        # Ce que chaque enfant recevrait au dernier âge de la projection (ADR 0007).
+        # Ce que chaque enfant recevrait au dernier âge de la projection (ADR 0007),
+        # et ce qu'il recevrait si l'argent transmis passait par l'assurance-vie.
         existing: dict[str, float] = {}
         for holding in holdings:
             wrapper = str(catalog.placement(holding.placement_id)['wrapper'])
             existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
-        results['transmission'] = transmission(
-            terminal_value=plan['terminal_value'], exit_tax=plan['exit_tax'],
-            net_terminal=plan['net_terminal'], premiums_by_year=plan['premiums_by_year'],
-            existing_premiums=existing, price_index=todays['price_index'][:, -1],
-            age=int(personal['age']), children=heirs,
-            rules=load_inheritance_rules(catalog.regime), parents=2 if couple else 1,
-            terminal_basis=plan['terminal_basis'],
-            social=load_death_social_contributions(catalog.regime),
-        )
+        common = {
+            'existing_premiums': existing, 'price_index': todays['price_index'][:, -1],
+            'age': int(personal['age']), 'children': heirs,
+            'rules': load_inheritance_rules(catalog.regime), 'parents': 2 if couple else 1,
+            'social': load_death_social_contributions(catalog.regime),
+        }
+        for key, source in (('transmission', plan),
+                            ('transmission_life_insurance', plan['through_life_insurance'])):
+            results[key] = transmission(
+                terminal_value=source['terminal_value'], exit_tax=source['exit_tax'],
+                net_terminal=source['net_terminal'],
+                premiums_by_year=source['premiums_by_year'],
+                terminal_basis=source['terminal_basis'], **common,
+            )
     return results

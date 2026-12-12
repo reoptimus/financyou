@@ -156,6 +156,7 @@ def simulate_tranche_plan(
     entry_fees: bool = True,
     annual_income_tax: bool = True,
     exit_tax: bool = True,
+    kept_weights: pd.DataFrame | None = None,
 ) -> TranchePlanSimulation:
     """
     Projeter un plan par tranches jusqu'à son horizon.
@@ -175,6 +176,9 @@ def simulate_tranche_plan(
             d'entrée, l'impôt annuel ou l'impôt de sortie (aux retraits comme à
             l'horizon). Sert uniquement à décomposer le patrimoine
             (:func:`tranche_metrics.tranche_waterfall`), jamais à une projection.
+        kept_weights: répartition, par durée, des seules tranches gardées
+            jusqu'à l'horizon, à la place de ``weights_by_horizon`` : sert à
+            comparer une autre façon de placer l'argent transmis (ADR 0007).
 
     Raises:
         ValueError: aucune tranche, horizons différents, durée sans répartition,
@@ -207,7 +211,11 @@ def simulate_tranche_plan(
         ))
         paths = _add_paths(paths, projection.paths[:, :year], horizon)
 
-    kept_paid = _paid(by_year.get(None, []), weights_by_horizon, horizon, weights_by_withdrawal)
+    kept_paid = _paid(
+        by_year.get(None, []),
+        weights_by_horizon if kept_weights is None else kept_weights,
+        horizon, weights_by_withdrawal,
+    )
     final = project_positions(gross, catalog, profile, kept_paid, horizon, holdings, **options)
     n_scenarios = len(final.scenario_ids)
     premiums: dict[str, np.ndarray] = {}
