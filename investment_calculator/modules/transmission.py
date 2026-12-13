@@ -78,11 +78,11 @@ class Transmission:
     social_contributions_per_child: np.ndarray
     known_gaps: tuple[str, ...]
     real_estate_per_child: np.ndarray | None = None
+    """Part de la succession faite de la résidence principale et des biens loués,
+    valeur nette, avant droits ; ``None`` sans bien saisi."""
     exhausted: np.ndarray | None = None
     """Scénarios où les placements sont épuisés au décès : retraits et projets
     ont coûté plus qu'ils ne valaient, et seul l'immobilier peut rester."""
-    """Part de la succession faite de la résidence principale et des biens loués,
-    valeur nette, avant droits ; ``None`` sans bien saisi."""
 
     @property
     def net_per_child(self) -> np.ndarray:
