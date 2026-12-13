@@ -325,3 +325,48 @@ def test_la_residence_principale_entre_dans_la_succession() -> None:
     np.testing.assert_allclose(values.to_numpy(),
                                home_net_values(owner_budget['home'], scenarios, horizon)[:, -1])
     assert real_estate_at_horizon(children, scenarios, horizon, 0.0) is None
+
+
+# --- Loi de l'âge de décès (mode expert, choix de seb du 2026-12-13) -------------
+
+def test_dernier_survivant_d_un_couple_a_la_main() -> None:
+    from investment_calculator.modules.longevity import death_age_outlook
+
+    single = death_age_outlook(40, couple=False)
+    couple = death_age_outlook(40, couple=True)
+    s = single.alive_at(92)
+    assert couple.alive_at(92) == pytest.approx(1 - (1 - s) ** 2)
+    assert single.alive_at(40) == couple.alive_at(40) == 1.0
+    assert single.alive_at(39) is None and single.alive_at(105) is None
+    # Le dernier survivant vit plus longtemps qu'une personne seule.
+    assert couple.age_with(0.5) > single.age_with(0.5)
+    assert single.age_with(0.25) == suggested_death_age(40)
+
+
+def test_age_atteint_lu_dans_la_table() -> None:
+    from investment_calculator.modules.longevity import death_age_outlook
+
+    outlook = death_age_outlook(40, couple=True)
+    reached = outlook.age_with(0.25)
+    assert reached is not None
+    assert outlook.alive_at(reached) <= 0.25 < outlook.alive_at(reached - 1)
+    assert outlook.age_with(1e-9) is None
+
+
+def test_le_mode_expert_dit_la_part_des_vies_plus_longues() -> None:
+    import json
+
+    from web_ui.saved_inputs import load_inputs
+
+    app = _app_profile()
+    for key, value in load_inputs(json.dumps(SAISIE_DECES)).items():
+        app.session_state[key] = value
+    app.session_state['page'] = 'Projection'
+    app.run()
+    next(b for b in app.button if b.label == "Lancer la projection").click().run()
+    assert not app.exception
+    html = " ".join(m.value for m in app.markdown)
+    assert "Le plan finance votre retraite jusqu'à 92 ans" in html
+    assert "l'un de vous deux au moins serait encore en vie à 92 ans" in html
+    assert any(m.label == "Encore en vie avec une chance sur 2" and m.value == "92 ans"
+               for m in app.metric)
