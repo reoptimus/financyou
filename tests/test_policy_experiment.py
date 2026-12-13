@@ -1,0 +1,77 @@
+"""Régimes contrefactuels et réponse d'un agent à une réforme."""
+
+import pytest
+
+from investment_calculator.modules import policy_experiment as pe
+from investment_calculator.modules.net_returns import TaxProfile
+from investment_calculator.modules.placements import build_gross_placements
+from investment_calculator.modules.scenario_generator import ScenarioGenerator
+from investment_calculator.placement_catalog import load_placement_catalog
+
+CATALOG = load_placement_catalog("fr-2026")
+
+
+def _wrapper(catalog, wrapper_id):  # type: ignore[no-untyped-def]
+    return next(w for w in catalog.regime.document["wrappers"] if w["id"] == wrapper_id)
+
+
+@pytest.fixture(scope="module")
+def gross():  # type: ignore[no-untyped-def]
+    gen = ScenarioGenerator(random_seed=42).generate({
+        "num_scenarios": 200, "time_horizon": 30, "timestep": 1.0, "use_stochastic": True,
+        "currency": "EUR", "filter_explosive_rates": False,
+        "yield_curve_id": "eiopa-fr-2026-09"})
+    return build_gross_placements(gen["scenarios"], CATALOG)
+
+
+def test_contrefactuel_ne_touche_pas_au_regime_valide() -> None:
+    reform = pe.counterfactual_catalog(CATALOG, "pea-300k", contribution_limits={"pea": 300_000},
+                                       allowance_factors={"assurance_vie": 2.0})
+    assert _wrapper(reform, "pea")["contribution_limit"] == 300_000
+    assert _wrapper(CATALOG, "pea")["contribution_limit"] == 150_000
+    rules = [r for r in _wrapper(reform, "assurance_vie")["withdrawal_rules"] if "allowance" in r]
+    assert rules and all(r["allowance"]["amount_single"] == 9200 for r in rules)
+    assert reform.regime.id == "fr-2026+reforme:pea-300k"
+    assert CATALOG.regime.id == "fr-2026"
+
+
+def test_plafond_supprime() -> None:
+    reform = pe.counterfactual_catalog(CATALOG, "x", contribution_limits={"pea": None})
+    assert _wrapper(reform, "pea")["contribution_limit"] is None
+
+
+@pytest.mark.parametrize("kwargs", [{"contribution_limits": {"inconnue": 1.0}},
+                                    {"contribution_limits": {"pea": 0.0}},
+                                    {"allowance_factors": {"assurance_vie": -1.0}},
+                                    {"allowance_factors": {"pea": 2.0}}])
+def test_reformes_invalides(kwargs) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises((KeyError, ValueError)):
+        pe.counterfactual_catalog(CATALOG, "x", **kwargs)
+
+
+def test_reforme_neutre_gain_nul(gross) -> None:  # type: ignore[no-untyped-def]
+    same = pe.counterfactual_catalog(CATALOG, "neutre")
+    profile = TaxProfile(invested_amount=300_000, marginal_income_tax_rate=0.3)
+    e = pe.reform_effect(gross, CATALOG, same, profile, horizon=20,
+                         total_contributions=300_000, risk_aversion=3.0)
+    assert e.gain == pytest.approx(0.0, abs=1e-12)
+
+
+def test_relever_le_plafond_ne_coute_rien(gross) -> None:  # type: ignore[no-untyped-def]
+    """Plus de place dans le PEA élargit l'ensemble admissible : le gain est ≥ 0."""
+    reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
+    for total in (50_000, 600_000):
+        profile = TaxProfile(invested_amount=total, marginal_income_tax_rate=0.3)
+        e = pe.reform_effect(gross, CATALOG, reform, profile,
+                             horizon=20, total_contributions=total, risk_aversion=3.0)
+        assert e.gain >= -1e-9
+    assert e.gain > 0  # à 600 000 € le plafond de 150 000 € mord
+
+
+def test_baisser_le_plafond_coute_quand_il_mord(gross) -> None:  # type: ignore[no-untyped-def]
+    reform = pe.counterfactual_catalog(CATALOG, "75k", contribution_limits={"pea": 75_000})
+    e = pe.reform_effect(gross, CATALOG, reform, TaxProfile(invested_amount=400_000,
+                                                                marginal_income_tax_rate=0.3),
+                         horizon=20, total_contributions=400_000, risk_aversion=3.0)
+    assert e.gain < 0
+    assert e.weights_reform["pea_actions"] * 400_000 <= 75_000 + 1.0
