@@ -157,12 +157,15 @@ def latex_numbers(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: in
     def pct(x: float) -> str:
         return f"{100 * x:.1f}".replace(".", "{,}") + r"\,\%"
 
+    max_points = max(abs(r["drawn"][k] - r["published"][k]) for r in rows.values()
+                     for k in ("life_insurance", "securities"))
     macros = {
         "CalN": f"{n:,}".replace(",", r"\,"), "CalSeed": str(seed),
         "CalMaxGapWealthMedian": pct(max_gap("wealth_median")),
         "CalMaxGapLsMedian": pct(max_gap("ls_median")),
         "CalMaxGapLsMean": pct(max_gap("ls_mean")),
         "CalGapWealthMeanAgr": pct(gap("agriculteur", "wealth_mean")),
+        "CalMaxGapHoldingsPts": f"{100 * max_points:.1f}".replace(".", "{,}"),
         "CalSizeAgrT": _dec(rows["agriculteur"]["drawn"]["size_mean"]),
         "CalSizeAgrP": _dec(rows["agriculteur"]["published"]["size_mean"]),
         "CalSizeArtT": _dec(rows["artisan_commercant"]["drawn"]["size_mean"]),
