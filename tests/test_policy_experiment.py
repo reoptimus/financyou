@@ -1,5 +1,6 @@
 """Régimes contrefactuels et réponse d'un agent à une réforme."""
 
+import pandas as pd
 import pytest
 
 from investment_calculator.modules import policy_experiment as pe
@@ -75,3 +76,35 @@ def test_baisser_le_plafond_coute_quand_il_mord(gross) -> None:  # type: ignore[
                          horizon=20, total_contributions=400_000, risk_aversion=3.0)
     assert e.gain < 0
     assert e.weights_reform["pea_actions"] * 400_000 <= 75_000 + 1.0
+
+
+def test_reforme_neutre_cout_nul(gross) -> None:  # type: ignore[no-untyped-def]
+    same = pe.counterfactual_catalog(CATALOG, "neutre")
+    profile = TaxProfile(invested_amount=300_000, marginal_income_tax_rate=0.3)
+    e = pe.reform_effect(gross, CATALOG, same, profile, horizon=20,
+                         total_contributions=300_000, risk_aversion=3.0)
+    assert e.expected_tax_base > 0
+    assert e.fiscal_cost == pytest.approx(0.0, abs=1e-6)
+
+
+def test_supprimer_l_abattement_av_ne_coute_rien_a_l_etat(gross) -> None:  # type: ignore[no-untyped-def]
+    """Un agent très averse détient de l'AV : sans abattement, l'État y gagne."""
+    reform = pe.counterfactual_catalog(CATALOG, "av0", allowance_factors={"assurance_vie": 0.0})
+    profile = TaxProfile(invested_amount=100_000, marginal_income_tax_rate=0.3)
+    e = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                         total_contributions=100_000, risk_aversion=30.0)
+    assert e.weights_base.filter(like="av_").sum() > 0.1
+    assert e.fiscal_cost < 0
+    assert e.gain < 0
+
+
+def test_agregation_par_csp() -> None:
+    costs = pd.DataFrame({"csp": ["cadre", "cadre", "ouvrier"], "agent": [0, 1, 0],
+                          "horizon": [10, 20, 10], "v": [100.0, 0.0, 50.0]})
+    households = pd.Series({"cadre": 1000.0, "ouvrier": 10.0})
+    out = pe.aggregate_fiscal_cost(costs, households)
+    assert out.loc["cadre", "v"] == pytest.approx(1000 * (10.0 + 0.0) / 2)
+    assert out.loc["ouvrier", "v"] == pytest.approx(10 * 5.0)
+    assert out.loc["total", "v"] == pytest.approx(5000 + 50)
+    with pytest.raises(KeyError):
+        pe.aggregate_fiscal_cost(costs, pd.Series({"cadre": 1.0}))
