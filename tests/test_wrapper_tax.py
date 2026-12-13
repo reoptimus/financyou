@@ -63,7 +63,7 @@ def test_assurance_vie_allowance_and_reduced_rate(regime):
     res = liquidation_tax(regime, 'assurance_vie', contributions=100_000, final_value=150_000,
                           holding_years=10)
     assert res.income_tax[0] == pytest.approx((50_000 - allowance) * rule['income_tax_rate'])
-    assert res.social_tax[0] == pytest.approx(50_000 * regime.social_rate)
+    assert res.social_tax[0] == pytest.approx(50_000 * regime.reduced_social_rate)
 
 
 def test_assurance_vie_couple_doubles_the_allowance(regime):

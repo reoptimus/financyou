@@ -154,16 +154,16 @@ def test_prelevements_au_deces_valides_par_une_personne() -> None:
 def test_prelevements_au_deces_lus_dans_le_regime() -> None:
     social = _validated_social()
     assert social.wrappers == ("assurance_vie", "pea")
-    assert social.rate == pytest.approx(0.172)
+    assert social.rates == pytest.approx({"assurance_vie": 0.172, "pea": 0.186})
 
 
 def test_prelevements_au_deces_sur_les_gains(rules) -> None:
     """
-    AV 300 000 € dont 100 000 € de gains : 17 200 € prélevés, 282 800 € versés.
-    PEA 100 000 € dont 50 000 € de gains : 8 600 € dus par la succession.
+    AV 300 000 € dont 100 000 € de gains : 17 200 € prélevés (17,2 %), 282 800 € versés.
+    PEA 100 000 € dont 50 000 € de gains : 9 300 € dus par la succession (18,6 %).
     CTO 200 000 € dont 80 000 € de gains : rien (plus-values purgées).
-    Un enfant : succession 291 400 €, 191 400 € taxés au barème
-    (403,60 + 403,70 + 573,45 + 35 093,60 = 36 474,35 €) ; AV 282 800 − 152 500
+    Un enfant : succession 290 700 €, 190 700 € taxés au barème
+    (403,60 + 403,70 + 573,45 + 34 953,60 = 36 334,35 €) ; AV 282 800 − 152 500
     = 130 300 € à 20 % = 26 060 €.
     """
     premiums = np.zeros(41)
@@ -178,11 +178,12 @@ def test_prelevements_au_deces_sur_les_gains(rules) -> None:
         price_index=np.array([1.0]), age=40, children=1, rules=rules,
         social=_validated_social(),
     )
-    assert result.social_contributions_per_child[0] == pytest.approx(25_800)
+    assert result.social_contributions_per_child[0] == pytest.approx(26_500)
     assert result.life_insurance_per_child[0] == pytest.approx(282_800)
-    assert result.gross_per_child[0] == pytest.approx(574_200)
-    assert result.taxes_per_child[0] == pytest.approx(36_474.35 + 26_060)
-    assert any("17,2 %" in gap for gap in result.known_gaps)
+    assert result.gross_per_child[0] == pytest.approx(573_500)
+    assert result.taxes_per_child[0] == pytest.approx(36_334.35 + 26_060)
+    assert any("assurance_vie (17,2 %)" in gap and "pea (18,6 %)" in gap
+               for gap in result.known_gaps)
 
 
 def test_sans_regle_validee_la_lacune_est_dite(rules) -> None:

@@ -238,7 +238,7 @@ class TestTaxConfigFromRegime(unittest.TestCase):
         tax_config = TaxConfig.from_regime(regime, reference_household_income=50_000)
 
         effective_pfu_rate = tax_config.long_term_cap_gains_rate + tax_config.social_security_rate
-        self.assertAlmostEqual(effective_pfu_rate, 0.30, places=6)
+        self.assertAlmostEqual(effective_pfu_rate, 0.314, places=6)  # LFSS 2026
         self.assertLess(effective_pfu_rate, 0.40)
 
     def test_from_regime_rejette_un_revenu_de_reference_invalide(self):

@@ -77,7 +77,19 @@
       "label": "impots.gouv.fr — Principales nouveautés Revenus 2025 (hausse de la CSG sur les revenus du capital, LFSS 2026)",
       "url": "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_som/nouveautes.pdf",
       "consulted_on": "2026-08-27",
-      "covers": ["social_contributions.investment_income.rate", "flat_tax.social_rate"]
+      "covers": ["social_contributions.investment_income.rate", "social_contributions.investment_income_reduced", "flat_tax.social_rate"]
+    },
+    {
+      "label": "Service-public.fr — Prélèvements sociaux (CSG, CRDS...) sur les revenus du patrimoine et de placements (F2329, vérifié le 30 juin 2026) : 18,6 % en cas général et LMNP, 17,2 % pour l'assurance-vie, le PEL/CEL, les revenus fonciers et les plus-values immobilières ; cite la loi n° 2025-1403 du 30/12/2025, art. 12",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2329",
+      "consulted_on": "2026-12-13",
+      "covers": ["social_contributions.investment_income.rate", "social_contributions.investment_income_reduced", "flat_tax.social_rate", "wrappers[assurance_vie].withdrawal_rules", "wrappers[immobilier_direct].withdrawal_rules"]
+    },
+    {
+      "label": "Previssima — Contribution financière pour l'autonomie : le BOSS clarifie les règles (source secondaire, 02/06/2026 ; résume les questions-réponses du BOSS de mai 2026 : PER bancaires et assurantiels soumis à 18,6 %, PEA sur les gains depuis le 1er janvier 2026). Le BOSS n'a pas pu être consulté directement.",
+      "url": "https://www.previssima.fr/actualite/csg-sur-les-revenus-du-capital-le-boss-clarifie-les-regles.html",
+      "consulted_on": "2026-12-13",
+      "covers": ["wrappers[per].withdrawal_rules", "wrappers[pea].withdrawal_rules"]
     },
     {
       "label": "economie.gouv.fr — Impôt : quelles sont les aides fiscales liées à la famille ? (crédit d'impôt frais de garde, réduction frais de scolarisation)",
@@ -137,7 +149,9 @@
 
   "known_gaps": [
     "STATUT BROUILLON : les valeurs de ce fichier ont été rédigées par un agent et n'ont pas encore été confrontées à des cas d'or par un humain. Ne pas utiliser en production (le chargeur le refuse par défaut).",
-    "INCERTITUDE MAJEURE, DÉCOUVERTE TARDIVE (étape 1.A.3), NON CORRIGÉE : la LFSS pour 2026 (adoptée le 16/12/2025) porte la CSG sur certains revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % au lieu de 17,2 %, applicable dès les plus-values et revenus 2025 pour les plus-values mobilières, dividendes, CTO, PEA, PER, épargne salariale, LMNP et crypto-actifs. L'assurance-vie, l'épargne réglementée et l'immobilier non meublé restent à 17,2 %. social_contributions.investment_income.rate et flat_tax.social_rate valent ici 0,172 partout, ce qui sous-estime l'impôt dû sur cto, pea et per. Voir docs/validation/1a-cas-d-or.md et tests/golden/fr-2026.json (cas prelevements_sociaux_18_6_pourcent_2025).",
+    "Correction hors règle du millésime (à approuver par SebG, PR du 2026-12-13) : la LFSS pour 2026 (loi n° 2025-1403 du 30 décembre 2025, art. 12 ; CSS art. L136-8) porte la CSG sur les revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % : social_contributions.investment_income.rate et flat_tax.social_rate valent désormais 0,186 (PFU 31,4 %). Restent à 17,2 % (social_contributions.investment_income_reduced, règles social_rate « reduced ») : l'assurance-vie, les revenus fonciers et les plus-values immobilières. Le PEA et le PER (bancaire comme assurantiel, selon le BOSS de mai 2026 lu par une source secondaire) suivent le taux général. La part déductible de la CSG reste de 6,8 %. Valeur précédente : 0,172 partout. Les simulations archivées calculées avec l'ancienne valeur ne sont pas rejouables à l'identique.",
+    "PEA : la hausse de CSG ne frappe que les gains acquis depuis le 1er janvier 2026 ; ceux acquis avant restent à 17,2 %. Le moteur applique 18,6 % à tout le gain, ce qui surestime légèrement les prélèvements sur un PEA ouvert avant 2026 qui a déjà des plus-values.",
+    "PER : à la sortie en capital, les prélèvements sociaux ne frappent que la part de gain ; le moteur les applique à tout le retrait (taxable_base full_withdrawal), ce qui les surestime. Non corrigé ici.",
     "Plafonnement du quotient familial : seul le cas général (CGI art. 197 I-2°) est modélisé (household_quotient.cap_per_half_share, TaxRegime.income_tax_due). Les plafonds et réductions complémentaires des cas particuliers (parent isolé, veuf avec enfant à charge, garde alternée au quart de part, invalides ou anciens combattants) ne le sont pas.",
     "Contribution différentielle sur les hauts revenus (CDHR, art. 224 CGI) : son existence et ses paramètres pour les revenus 2025 n'ont pas pu être confirmés auprès d'une source primaire consultée directement — voir docs/validation/1a-cas-d-or.md. Elle n'est donc pas modélisée, à la différence de la CEHR (art. 223 sexies, income_tax.surtaxes) qui l'est.",
     "PER : le plafond de déduction dépend des revenus professionnels de l'année précédente et n'est pas modélisable par une constante ; une formule est proposée (wrappers[per].contribution_deduction_formula), mais les paramètres propres aux travailleurs non salariés (tns_base_rate, tns_upper_band_rate, année de référence du PASS retenue) n'ont pas pu être confirmés sur le texte BOFiP intégral — confiance faible sur ce point précis, voir le rapport de validation.",
@@ -150,14 +164,20 @@
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout.",
     "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération).",
     "Ajout hors règle du millésime (demandé par SebG le 2026-12-12 ; valeurs validées par SebG le 2026-12-13, income_tax.care_home_reduction.validation) : income_tax.care_home_reduction porte la réduction d'impôt pour frais de dépendance et d'hébergement en établissement (CGI art. 199 quindecies). Aucun calcul ne la comptait avant sa validation : aucune simulation archivée n'en dépend. Le moteur suppose que le reste à charge saisi est déjà net des aides (APA, aide au logement) et que l'établissement ouvre droit à la réduction (Ehpad, unité de soins de longue durée).",
-    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998. Ajout du 2026-12-11 (PR 5 du même plan ; règle validée par SebG le 2026-12-11, inheritance.social_contributions_at_death.validation) : prélèvements sociaux dus au décès sur les gains de l'assurance-vie et du PEA, au taux de social_contributions.investment_income. Le relèvement de la CSG sur les revenus du capital par la LFSS 2026 (18,6 % hors assurance-vie, selon des sources secondaires) n'est pas porté par ce millésime : à vérifier."
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998. Ajout du 2026-12-11 (PR 5 du même plan ; règle validée par SebG le 2026-12-11, inheritance.social_contributions_at_death.validation) : prélèvements sociaux dus au décès sur les gains de l'assurance-vie et du PEA, au taux de social_contributions.investment_income. Depuis le 2026-12-13, le taux suit l'enveloppe : 17,2 % sur l'assurance-vie, 18,6 % sur le PEA (relèvement de la CSG par la LFSS 2026)."
   ],
 
   "social_contributions": {
     "investment_income": {
-      "label": "Prélèvements sociaux sur les revenus du capital",
+      "label": "Prélèvements sociaux sur les revenus du capital, taux général (CSG 10,6 %, CRDS 0,5 %, prélèvement de solidarité 7,5 %)",
+      "rate": 0.186,
+      "applies_to": ["capital_gains", "dividends", "interest"],
+      "deductible_share": 0.068
+    },
+    "investment_income_reduced": {
+      "label": "Prélèvements sociaux maintenus à 17,2 % (CSG 9,2 %) : revenus fonciers, plus-values immobilières, assurance-vie et contrats de capitalisation, épargne logement",
       "rate": 0.172,
-      "applies_to": ["capital_gains", "dividends", "interest", "rental_income"],
+      "applies_to": ["rental_income"],
       "deductible_share": 0.068
     }
   },
@@ -221,7 +241,7 @@
     "enabled": true,
     "label": "Prélèvement forfaitaire unique",
     "income_tax_rate": 0.128,
-    "social_rate": 0.172,
+    "social_rate": 0.186,
     "applies_to": ["capital_gains", "dividends", "interest"],
     "progressive_option": true
   },
@@ -285,7 +305,7 @@
           "label": "Rachat après huit ans, primes versées inférieures au seuil",
           "when": { "holding_years": { "gte": 8 }, "premiums_paid": { "lte": 150000 } },
           "income_tax_rate": 0.075,
-          "social_rate": "standard",
+          "social_rate": "reduced",
           "allowance": {
             "amount_single": 4600,
             "amount_couple": 9200,
@@ -298,7 +318,7 @@
           "label": "Rachat après huit ans, part des primes au-delà du seuil",
           "when": { "holding_years": { "gte": 8 } },
           "income_tax_rate": 0.128,
-          "social_rate": "standard",
+          "social_rate": "reduced",
           "allowance": {
             "amount_single": 4600,
             "amount_couple": 9200,
@@ -310,7 +330,7 @@
         {
           "label": "Rachat avant huit ans",
           "income_tax_rate": 0.128,
-          "social_rate": "standard",
+          "social_rate": "reduced",
           "taxable_base": "proportional_gain"
         }
       ]
@@ -385,7 +405,7 @@
         {
           "label": "Cession, plus-value après abattements",
           "income_tax_rate": 0.19,
-          "social_rate": "standard",
+          "social_rate": "reduced",
           "taxable_base": "gain_only"
         }
       ]

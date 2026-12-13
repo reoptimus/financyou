@@ -115,7 +115,14 @@
       "required": ["investment_income"],
       "additionalProperties": false,
       "properties": {
-        "investment_income": { "$ref": "#/$defs/socialContribution" },
+        "investment_income": {
+          "$ref": "#/$defs/socialContribution",
+          "description": "Taux général des revenus du capital. Une règle de retrait y renvoie par social_rate « standard »."
+        },
+        "investment_income_reduced": {
+          "$ref": "#/$defs/socialContribution",
+          "description": "Taux dérogatoire de certains revenus du capital (en France depuis la LFSS 2026 : assurance-vie, revenus fonciers, plus-values immobilières). Une règle de retrait y renvoie par social_rate « reduced » ; une catégorie de revenu ne peut figurer que dans un seul applies_to."
+        },
         "earned_income": { "$ref": "#/$defs/socialContribution" }
       }
     },
@@ -465,7 +472,7 @@
         },
         "social_contributions_at_death": {
           "type": "object",
-          "description": "Prélèvements sociaux dus au décès sur les gains de certaines enveloppes, au taux de social_contributions.investment_income. Validés à part : sans validated_by, ils ne sont pas comptés et la lacune est déclarée.",
+          "description": "Prélèvements sociaux dus au décès sur les gains de certaines enveloppes, au taux social des règles de retrait de chaque enveloppe. Validés à part : sans validated_by, ils ne sont pas comptés et la lacune est déclarée.",
           "required": ["validation", "wrappers", "taxable_base"],
           "additionalProperties": false,
           "properties": {
@@ -657,8 +664,9 @@
               "social_rate": {
                 "oneOf": [
                   { "$ref": "#/$defs/rate" },
-                  { "enum": ["standard", "none"] }
-                ]
+                  { "enum": ["standard", "reduced", "none"] }
+                ],
+                "description": "Taux social de la règle, ou renvoi : standard (social_contributions.investment_income), reduced (social_contributions.investment_income_reduced), none."
               },
               "penalty_rate": { "$ref": "#/$defs/rate" },
               "allowance": {

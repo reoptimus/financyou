@@ -20,7 +20,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from investment_calculator.tax_regime import TaxRegime, apply_brackets, load_regime
+from investment_calculator.tax_regime import TaxRegime, TaxRegimeError, apply_brackets, load_regime
 
 logger = logging.getLogger(__name__)
 
@@ -55,14 +55,14 @@ class DeathSocialContributions:
 
     validated_by: str | None
     wrappers: tuple[str, ...]
-    rate: float
+    rates: dict[str, float]
 
     def on_gains(self, wrapper: str, value: Any, basis: Any) -> Any:
         """Prélèvements dus sur les gains (valeur moins prix de revient, plancher nul)."""
         if wrapper not in self.wrappers:
             return 0.0 * value
         gain = value - basis
-        return self.rate * (gain * (gain > 0))
+        return self.rates[wrapper] * (gain * (gain > 0))
 
 
 def load_death_social_contributions(
@@ -70,7 +70,7 @@ def load_death_social_contributions(
 ) -> DeathSocialContributions | None:
     """
     Prélèvements sociaux dus au décès (``inheritance.social_contributions_at_death``),
-    au taux des revenus du capital du régime.
+    au taux social de chaque enveloppe.
 
     Returns:
         ``None`` si le régime ne les décrit pas ou s'ils ne sont pas validés :
@@ -88,8 +88,27 @@ def load_death_social_contributions(
     return DeathSocialContributions(
         validated_by=str(validated_by),
         wrappers=tuple(str(w) for w in section["wrappers"]),
-        rate=float(regime.document["social_contributions"]["investment_income"]["rate"]),
+        rates={str(w): _wrapper_social_rate(regime, str(w)) for w in section["wrappers"]},
     )
+
+
+def _wrapper_social_rate(regime: TaxRegime, wrapper: str) -> float:
+    """
+    Taux social d'une enveloppe, lu dans ses règles de retrait : en France, 17,2 %
+    sur l'assurance-vie, 18,6 % sur le PEA depuis la LFSS 2026.
+
+    Raises:
+        TaxRegimeError: les règles de l'enveloppe ne s'accordent pas sur un taux.
+    """
+    rates = {regime.resolve_social_rate(rule)
+             for rule in regime.wrapper(wrapper).get("withdrawal_rules") or []}
+    if len(rates) != 1:
+        raise TaxRegimeError(
+            f"Prélèvements sociaux au décès : les règles de retrait de {wrapper!r} "
+            f"donnent {sorted(rates)} comme taux social, au lieu d'un seul. Donnez à "
+            "toutes ses règles le même social_rate dans le régime."
+        )
+    return rates.pop()
 
 
 @dataclass(frozen=True)
