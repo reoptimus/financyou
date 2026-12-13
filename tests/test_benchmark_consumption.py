@@ -140,3 +140,20 @@ def test_preferences_couvrent_les_csp_actives() -> None:
                                       discount_factor=p.discount_factor,
                                       return_rate=p.return_rate)
         assert (df["consumption"] > 0).all()
+
+
+@pytest.mark.parametrize("wealth,b", [(0.0, 0.037), (100_000.0, 0.037), (200_000.0, 0.013),
+                                      (400_000.0, 0.010), (5_000_000.0, 0.006)])
+def test_b_selon_le_rang_de_patrimoine(wealth: float, b: float) -> None:
+    """Arrondel et al. (2015), tableau 4 A ; médiane 124 800 €, D9 633 200 € (2021)."""
+    assert bc.wealth_propensity_by_rank(wealth) == b
+
+
+def test_bornes_de_centile_lues_dans_la_loi_de_patrimoine() -> None:
+    from investment_calculator.modules import agent_profiles as ap
+
+    assert ap.wealth_quantile("ensemble", 0.5) == pytest.approx(124_800)
+    assert ap.wealth_quantile("ensemble", 0.9) == pytest.approx(633_200)
+    assert 124_800 < ap.wealth_quantile("ensemble", 0.7) < 633_200
+    assert bc.wealth_propensity_by_rank(ap.wealth_quantile("ensemble", 0.7) - 1) == 0.013
+    assert bc.wealth_propensity_by_rank(ap.wealth_quantile("ensemble", 0.7) + 1) == 0.010

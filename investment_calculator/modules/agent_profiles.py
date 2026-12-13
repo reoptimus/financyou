@@ -31,7 +31,8 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 __all__ = ["CSP_GROUPS", "KNOWN_GAPS", "AgentData", "csp_survival", "load_agent_data",
-           "pareto_tail_index", "sample_holdings", "sample_living_standard", "sample_wealth"]
+           "pareto_tail_index", "sample_holdings", "sample_living_standard", "sample_wealth",
+           "wealth_quantile"]
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "market_data" / "insee" / "agents"
 
@@ -150,6 +151,19 @@ def pareto_tail_index(csp: str, *, kind: str = "net", data: AgentData | None = N
             "(moyenne du dernier décile ≤ D9). Vérifiez le tableau de patrimoine."
         )
     return float(ratio / (ratio - 1))
+
+
+def wealth_quantile(csp: str, u: float, *, kind: str = "net",
+                    data: AgentData | None = None) -> float:
+    """Quantile de rang ``u`` de la loi de patrimoine de :func:`sample_wealth`."""
+    if not 0 < u < 1:
+        raise ValueError(f"Rang {u} : donnez une valeur dans ]0, 1[.")
+    data = data or load_agent_data()
+    row = data.wealth.loc[csp]
+    if u < 0.9:
+        return float(_body_quantile(row, kind, np.array([u]))[0])
+    alpha = pareto_tail_index(csp, kind=kind, data=data)
+    return float(row[f"{kind}_d9"] * (0.1 / (1 - u)) ** (1 / alpha))
 
 
 def sample_wealth(csp: str, n: int, rng: np.random.Generator, *, kind: str = "net",
