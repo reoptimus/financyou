@@ -1348,7 +1348,10 @@ def display_transmission(heirs, *, age, horizon, couple, before=None):
              .set_index("Par enfant, scénario médian"))
     st.caption(
         "Toujours en euros d'aujourd'hui : les seuils des droits sont supposés suivre "
-        "les prix. Placements seulement, partagés à parts égales"
+        "les prix. Placements"
+        + (", résidence principale et biens loués"
+           if heirs.real_estate_per_child is not None else " seulement")
+        + ", partagés à parts égales"
         + (", la moitié transmise par chaque parent." if couple else ".")
     )
     gaps = list(heirs.known_gaps)

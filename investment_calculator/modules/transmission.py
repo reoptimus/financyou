@@ -45,8 +45,10 @@ LIFE_INSURANCE_WRAPPER = "assurance_vie"
 # Le partage d'un couple en deux successions est modélisé ici (``parents``).
 KNOWN_GAPS = [
     *(gap for gap in ESTATE_GAPS if not gap.startswith("Un seul parent")),
-    "Résidence principale et biens loués ne sont pas comptés dans la succession : seuls "
-    "les placements le sont.",
+    "Résidence principale et biens loués comptés dans la succession pour leur valeur nette "
+    "(valeur selon les scénarios immobiliers, moins le capital restant dû), sans "
+    "l'abattement réservé à une résidence principale occupée au décès par le conjoint ou "
+    "un enfant mineur, ni frais de partage ou de notaire.",
     "Plan d'épargne retraite compté dans la succession : un PER assurantiel suit en "
     "réalité les règles de l'assurance-vie au décès.",
     "Couple : le patrimoine est supposé commun pour moitié à chaque parent, les deux "
@@ -75,6 +77,9 @@ class Transmission:
     life_insurance_per_child: np.ndarray
     social_contributions_per_child: np.ndarray
     known_gaps: tuple[str, ...]
+    real_estate_per_child: np.ndarray | None = None
+    """Part de la succession faite de la résidence principale et des biens loués,
+    valeur nette, avant droits ; ``None`` sans bien saisi."""
 
     @property
     def net_per_child(self) -> np.ndarray:
@@ -118,6 +123,7 @@ def transmission(
     parents: int = 1,
     terminal_basis: Mapping[str, np.ndarray] | None = None,
     social: DeathSocialContributions | None = None,
+    real_estate: np.ndarray | None = None,
 ) -> Transmission:
     """
     Transmission au dernier âge de la projection, scénario par scénario.
@@ -139,6 +145,10 @@ def transmission(
             laisse de côté, et la lacune se déclare. Ceux de l'assurance-vie
             réduisent le capital versé ; les autres sont une dette de la
             succession.
+        real_estate: valeur nette de la résidence principale et des biens
+            loués à l'horizon, par scénario, en euros de l'époque : elle entre
+            dans la succession, sans impôt de plus-value ni prélèvements
+            sociaux (plus-value purgée au décès).
 
     Raises:
         ValueError: ``parents`` hors de 1 ou 2, ou aucun enfant.
@@ -155,6 +165,8 @@ def transmission(
     life = np.asarray(terminal_value.get(LIFE_INSURANCE_WRAPPER, np.zeros_like(index)))
     # Succession : tout le reste, avant impôt de sortie (plus-values purgées au décès).
     estate = net_terminal + sum(exit_tax.values(), np.zeros_like(index)) - life
+    if real_estate is not None:
+        estate = estate + np.asarray(real_estate, dtype=float)
     levies = np.zeros_like(index)
     if social is not None and terminal_basis is not None:
         for wrapper, value in terminal_value.items():
@@ -193,4 +205,7 @@ def transmission(
     return Transmission(children=children, parents=parents, gross_per_child=gross,
                         taxes_per_child=taxes, life_insurance_per_child=insurance,
                         social_contributions_per_child=levies / index * parents / children,
-                        known_gaps=tuple(gaps))
+                        known_gaps=tuple(gaps),
+                        real_estate_per_child=(None if real_estate is None else
+                                               np.asarray(real_estate) / index * parents
+                                               / children))

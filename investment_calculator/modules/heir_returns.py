@@ -27,6 +27,7 @@ comme le multiple net de GSE++ l'est pour les sommes retirées.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -96,6 +97,27 @@ class HeirsSetup:
     rules: InheritanceRules
     social: DeathSocialContributions | None
     existing_premiums: dict[str, float]
+    real_estate: pd.Series | None = None
+    """Valeur nette de la résidence principale et des biens loués à l'horizon,
+    en euros de l'époque, indexée par ``scenario_id`` ; ``None`` sans bien."""
+
+    def real_estate_values(self, scenario_ids: Sequence[str]) -> np.ndarray | None:
+        """
+        :attr:`real_estate` dans l'ordre ``scenario_ids`` du plan.
+
+        Raises:
+            ValueError: un scénario du plan n'a pas de valeur immobilière.
+        """
+        if self.real_estate is None:
+            return None
+        values = self.real_estate.reindex(list(scenario_ids))
+        if values.isna().any():
+            raise ValueError(
+                "Valeur immobilière absente pour des scénarios du plan : calculez-la sur "
+                "les mêmes scénarios que le plan."
+            )
+        result: np.ndarray = values.to_numpy(dtype=float)
+        return result
 
 
 @dataclass(frozen=True)

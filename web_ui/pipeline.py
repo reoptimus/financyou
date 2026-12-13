@@ -282,6 +282,16 @@ def property_equity_bands(
     saisi en euros d'aujourd'hui est acheté en euros de son année d'achat
     (:func:`in_current_euros`), comme dans le budget.
     """
+    return _bands(property_net_values(budget, scenarios, horizon, inflation))
+
+
+def property_net_values(
+    budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
+) -> np.ndarray:
+    """
+    Valeur nette des biens loués, ``[scénarios, années 0 à horizon]``, scénarios
+    dans l'ordre de ``scenario_id`` : voir :func:`property_equity_bands`.
+    """
     returns = _real_estate_returns(scenarios, horizon)
     rental_yield = load_market_assumptions().real_estate_rental_yield
     equity = np.zeros((returns.shape[0], horizon + 1))
@@ -289,7 +299,7 @@ def property_equity_bands(
         prop = in_current_euros(build_property(row), inflation)
         outstanding = property_flows(prop, horizon)['outstanding'].to_numpy()
         equity += property_values(prop, returns, rental_yield) - outstanding
-    return _bands(equity)
+    return equity
 
 
 def dependent_years_from_ages(ages: Sequence[int], end_age: int | None) -> list[int]:
@@ -507,6 +517,20 @@ def home_equity_bands(
     Raises:
         ValueError: valeur du bien absente ou négative.
     """
+    return _bands(home_net_values(home, scenarios, horizon))
+
+
+def home_net_values(
+    home: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int
+) -> np.ndarray:
+    """
+    Valeur nette de la résidence principale, ``[scénarios, années 0 à
+    horizon]``, scénarios dans l'ordre de ``scenario_id`` : voir
+    :func:`home_equity_bands`.
+
+    Raises:
+        ValueError: valeur du bien absente ou négative.
+    """
     value = home.get('value')
     if value is None or not math.isfinite(float(value)) or float(value) < 0:
         raise ValueError(
@@ -522,7 +546,26 @@ def home_equity_bands(
     loan = home_loan(home)
     if loan is not None:
         values -= loan_schedule(loan, horizon)['outstanding'].to_numpy()
-    return _bands(values)
+    return values
+
+
+def real_estate_at_horizon(
+    budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+) -> pd.Series | None:
+    """
+    Valeur nette, à l'horizon, de la résidence principale (si le foyer en est
+    propriétaire) et des biens loués, en euros de l'époque, indexée par
+    ``scenario_id`` ; ``None`` sans aucun bien (ADR 0007, avenant du 2026-12-13).
+    """
+    home = budget.get('home')
+    owner = bool(home and home.get('owner'))
+    if not owner and not budget.get('properties'):
+        return None
+    total = property_net_values(budget, scenarios, horizon, inflation)[:, -1]
+    if home and owner:
+        total = total + home_net_values(home, scenarios, horizon)[:, -1]
+    ids = np.sort(scenarios['scenario_id'].unique())
+    return pd.Series(total, index=ids, name='real_estate')
 
 
 def capital_timeline(
@@ -898,6 +941,8 @@ def run_projection(
             children=heirs, parents=2 if couple else 1, age=int(personal['age']),
             rules=load_inheritance_rules(catalog.regime),
             social=load_death_social_contributions(catalog.regime), existing_premiums=existing,
+            real_estate=(None if budget is None else real_estate_at_horizon(
+                budget, scenario_results['scenarios'], horizon, inflation)),
         )
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
@@ -941,6 +986,7 @@ def run_projection(
             terminal_basis=plan['terminal_basis'], existing_premiums=setup.existing_premiums,
             price_index=todays['price_index'][:, -1], age=setup.age, children=setup.children,
             rules=setup.rules, parents=setup.parents, social=setup.social,
+            real_estate=setup.real_estate_values(plan['scenario_ids']),
         )
         if plan['before_heirs'] is not None:
             results['transmission_before_heirs'] = plan['before_heirs']['transmission']

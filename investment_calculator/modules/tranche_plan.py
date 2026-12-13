@@ -377,6 +377,7 @@ def _transmission_of(
         terminal_basis=simulation.terminal_basis, existing_premiums=heirs.existing_premiums,
         price_index=index[:, -1], age=heirs.age, children=heirs.children,
         rules=heirs.rules, parents=heirs.parents, social=heirs.social,
+        real_estate=heirs.real_estate_values(simulation.scenario_ids),
     )
 
 

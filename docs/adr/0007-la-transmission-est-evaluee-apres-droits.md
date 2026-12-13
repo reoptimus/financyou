@@ -142,3 +142,23 @@ elle n'est pas comptée et la lacune est déclarée dans les limites du budget.
   de l'impôt dû, après les avantages liés aux enfants ; l'épargne libre de ces
   années monte d'autant. La colonne `care_home_reduction` du budget dit ce
   qu'elle a effacé.
+
+## Avenant du 2026-12-13 : résidence principale et biens loués dans la succession
+
+Accord de seb le 2026-12-13. Jusqu'ici, seuls les placements entraient dans la
+succession : un raccourci, pas une règle fiscale.
+
+- La valeur nette, à l'âge de fin de projection, de la résidence principale
+  (si le foyer en est propriétaire) et des biens loués entre dans la
+  succession, scénario par scénario, au barème en ligne directe. Il s'agit de
+  la valeur selon les scénarios immobiliers, comme sur la page Budget, moins
+  le capital restant dû. Pour un couple, chaque parent en transmet la moitié.
+- Au décès, il n'y a ni impôt de plus-value ni prélèvements sociaux, puisque
+  la plus-value est purgée.
+- L'abattement sur la résidence principale n'est pas compté : il suppose
+  qu'elle soit occupée au décès par le conjoint ou un enfant mineur, ce qui
+  n'est plus le cas au décès du dernier parent. Les frais de partage ne sont
+  pas comptés non plus. Ces deux points sont des lacunes déclarées.
+- L'immobilier grossit la succession. Le taux marginal des droits, qui sert à
+  placer les sommes gardées pour les enfants, en tient compte.
+- Sans bien saisi, rien ne change.
