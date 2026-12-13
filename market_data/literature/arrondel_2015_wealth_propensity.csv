@@ -1,0 +1,5 @@
+net_wealth_percentile_from,net_wealth_percentile_to,wealth_propensity,std_err
+0,50,0.037,0.005
+50,70,0.013,0.002
+70,90,0.010,0.001
+90,100,0.006,0.001

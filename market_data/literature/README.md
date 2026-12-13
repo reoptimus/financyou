@@ -41,3 +41,19 @@ de l'Insee). Original : `paper/donnees-agents/sources/cor_2021-12_doc03_patrimoi
 Le rapport des deux colonnes donne un rendement courant du patrimoine net
 (1,76 % pour les retraités) : revenus perçus seulement, sans loyer imputé ni
 plus-value latente.
+
+## `arrondel_2015_wealth_propensity.csv`
+
+Arrondel, L., Lamarche, P. et Savignac, F. (2015), « Wealth effects on
+consumption across the wealth distribution: empirical evidence », Banque de
+France, document de travail n° 552 (révisé en décembre 2015), tableau 4,
+spécification (A), p. 32. Original :
+`paper/donnees-agents/sources/arrondel_lamarche_savignac_2015_bdf_wp552.pdf`.
+
+Propension à consommer le patrimoine net (b de C/Y = a + b·W/Y) par groupe de
+centile de patrimoine net : enquête Patrimoine 2010 de l'Insee, consommation
+non durable, revenu hors revenus du patrimoine. Le dernier groupe de l'article
+est p90-p99 ; il est appliqué ici jusqu'au 100e centile.
+
+Choix de seb (2026-12-13) : b selon le rang de patrimoine, plutôt que la
+valeur unique 0,006 du tableau 3a.

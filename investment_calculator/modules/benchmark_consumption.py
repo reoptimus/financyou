@@ -35,19 +35,26 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from investment_calculator.modules import agent_profiles as ap
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["KNOWN_GAPS", "DraftPreferencesError", "LifecyclePreferences",
            "calibrate_income_propensity", "lifecycle_consumption", "lifecycle_preferences",
-           "simulate_rule"]
+           "simulate_rule", "wealth_propensity_by_rank"]
 
 LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
 PREFERENCES_FILE = "preferences_csp_cagetti2003.json"
+WEALTH_PROPENSITY_FILE = "arrondel_2015_wealth_propensity.csv"
 
 KNOWN_GAPS = [
     "Cycle de vie : revenus connus d'avance (pas d'épargne de précaution), aucune "
     "contrainte d'emprunt, aucun legs ; la survie n'entre que dans l'impatience, sans "
     "rente viagère : le patrimoine est épuisé à la fin de l'horizon donné.",
+    "Règle fixe : b est lu une fois, au rang du patrimoine initial de l'agent dans la "
+    "distribution de l'ensemble des ménages (Patrimoine 2021), puis gardé constant ; "
+    "l'estimation d'Arrondel et al. (2015) porte sur l'enquête 2010, la consommation "
+    "non durable et un revenu hors revenus du patrimoine.",
 ]
 
 
@@ -198,3 +205,20 @@ def lifecycle_preferences(csp: str, *, allow_draft: bool = False,
                                 risk_aversion=float(row["gamma"]),
                                 return_rate=float(doc["return_rate"]),
                                 source_group=str(mapping[csp]))
+
+
+def wealth_propensity_by_rank(net_wealth: float, *,
+                              literature_dir: Path = LITERATURE_DIR) -> float:
+    """
+    b de la règle fixe selon le rang du patrimoine net parmi l'ensemble des
+    ménages : Arrondel, Lamarche et Savignac (2015), BdF DT 552, tableau 4 (A).
+
+    Les bornes de centile sont lues dans la loi de patrimoine de l'ensemble
+    des ménages (:func:`agent_profiles.wealth_quantile`, Patrimoine 2021).
+    """
+    table = pd.read_csv(literature_dir / WEALTH_PROPENSITY_FILE)
+    for _, row in table.iterrows():
+        upper = float(row["net_wealth_percentile_to"])
+        if upper >= 100 or net_wealth < ap.wealth_quantile("ensemble", upper / 100):
+            return float(row["wealth_propensity"])
+    raise ValueError(f"{WEALTH_PROPENSITY_FILE} : le dernier groupe doit aller jusqu'à 100.")

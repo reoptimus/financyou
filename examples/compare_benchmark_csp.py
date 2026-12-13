@@ -6,6 +6,9 @@ Pour chaque foyer actif tiré (agent_household, départ fr-2026) :
 
 - FinancYou : budget du foyer (household_budget), épargne libre de chaque
   année jusqu'à 100 ans, dépenses constantes ;
+- règle fixe C = a·Y + b·W : b selon le rang du patrimoine net de l'agent
+  (Arrondel et al. 2015, tableau 4 A), a calé pour redonner l'épargne
+  FinancYou de l'année 0 ;
 - cycle de vie : même revenu disponible (salaires + pensions − impôt), même
   horizon, consommation c_t = c_0·(β^t·s_t·(1+r)^t)^(1/γ), survie s_t de la
   CSP (moyenne hommes-femmes).
@@ -73,6 +76,13 @@ def main() -> None:
                 income, 0.0, risk_aversion=pref.risk_aversion,
                 discount_factor=pref.discount_factor, return_rate=pref.return_rate,
                 survival=survival(csp, h.age, len(income)))["savings"].to_numpy()
+            b = bc.wealth_propensity_by_rank(h.net_wealth)
+            a = bc.calibrate_income_propensity(income[0], fy[0], 0.0, b)
+            rule = bc.simulate_rule(income, 0.0, income_propensity=a, wealth_propensity=b,
+                                    return_rate=pref.return_rate)
+            w_rule = np.append(rule["wealth"].to_numpy(),
+                               rule["wealth"].iloc[-1] * (1 + pref.return_rate)
+                               + rule["savings"].iloc[-1])
             retire = min(e.retirement_year or horizon for e in h.earners)
             w_fy, w_lc = wealth_path(fy, pref.return_rate), wealth_path(lc, pref.return_rate)
             at_85 = min(85 - h.age, horizon)
@@ -81,17 +91,21 @@ def main() -> None:
                 "rate_fy": fy[0] / income[0], "rate_lc": lc[0] / income[0],
                 "wealth_retire_fy": w_fy[retire], "wealth_retire_lc": w_lc[retire],
                 "wealth_85_fy": w_fy[at_85], "wealth_85_lc": w_lc[at_85],
+                "wealth_retire_rule": w_rule[retire], "wealth_85_rule": w_rule[at_85], "b": b,
                 "income": income[0],
             })
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     med = df.groupby("csp").median(numeric_only=True)
-    print("Médianes par CSP (patrimoine en euros 2024 constants, accumulé depuis 0) :\n")
+    print("Médianes par CSP (FY FinancYou, CV cycle de vie, RF règle fixe ; patrimoine en "
+          "euros 2024 constants, accumulé depuis 0) :\n")
     out = pd.DataFrame({
         "taux_epargne_FY": med["rate_fy"], "taux_epargne_CV": med["rate_lc"],
         "patrimoine_retraite_FY": med["wealth_retire_fy"],
         "patrimoine_retraite_CV": med["wealth_retire_lc"],
+        "patrimoine_retraite_RF": med["wealth_retire_rule"],
         "patrimoine_85ans_FY": med["wealth_85_fy"], "patrimoine_85ans_CV": med["wealth_85_lc"],
+        "patrimoine_85ans_RF": med["wealth_85_rule"], "b_median": med["b"],
     })
     print(out.round(3).to_string())
     print("\nPart des foyers dont le cycle de vie épargne plus que FinancYou l'année 0 :")
