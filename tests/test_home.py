@@ -8,7 +8,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from investment_calculator.market_assumptions import load_market_assumptions
 from web_ui.pipeline import build_home, build_profile_config, home_loan, run_projection
 
 OWNER = {'status': 'owner', 'value': 300_000.0, 'paid': False,
@@ -72,12 +71,11 @@ def test_le_credit_de_la_residence_entre_dans_le_budget() -> None:
     # 12 000 × (1 − 1,02^−15) / 0,02 = 154 191,1 €.
     bands = results['budget']['home_equity']
     np.testing.assert_allclose(bands.loc[0], 300_000.0 - 154_191.10, atol=0.1)
-    # Ensuite, la valeur suit l'indice immobilier du GSE, net du rendement locatif.
+    # Ensuite, la valeur suit l'indice de prix des logements du GSE, sans loyer retranché.
     scenarios = results['scenarios']['scenarios']
     returns = scenarios.pivot(index='scenario_id', columns='time_period',
-                              values='real_estate_return').to_numpy()
-    rental_yield = load_market_assumptions().real_estate_rental_yield
-    final = 300_000.0 * np.prod(1 + returns[:, :15] - rental_yield, axis=1)
+                              values='house_price_return').to_numpy()
+    final = 300_000.0 * np.prod(1 + returns[:, :15], axis=1)
     assert bands.loc[15, 'median'] == pytest.approx(np.median(final))
     assert bands.loc[15, 'p5'] < bands.loc[15, 'median'] < bands.loc[15, 'p95']
 

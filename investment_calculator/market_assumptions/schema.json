@@ -4,7 +4,7 @@
   "title": "Hypothèses de marché et de comportement FinancYou",
   "description": "Décrit des hypothèses de MARCHÉ et de COMPORTEMENT (rendement, répartition, comportement de réalisation), PAS de la fiscalité. Voir docs/adr/0001-le-regime-fiscal-est-une-donnee-d-entree.md, section « ce qui n'est pas de la fiscalité ». Le moteur fiscal (investment_calculator/modules/tax_engine.py) ne doit contenir aucune de ces valeurs en dur ; il charge ce document.",
   "type": "object",
-  "required": ["schema_version", "id", "status", "equity", "real_estate", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations"],
+  "required": ["schema_version", "id", "status", "equity", "real_estate", "house_price", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations"],
   "additionalProperties": false,
 
   "properties": {
@@ -58,6 +58,33 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Revenus distribués chaque année, en fraction de la valeur des parts. Ce sont des revenus fonciers pour un associé qui détient ses parts en direct."
+        }
+      }
+    },
+
+    "house_price": {
+      "type": "object",
+      "required": ["real_trend", "deviation_volatility", "mean_reversion"],
+      "additionalProperties": false,
+      "description": "Prix d'un logement détenu (résidence principale, bien loué), distinct du rendement total real_estate_return, loyers compris, qui sert aux placements immobiliers. Prix nominal = inflation du scénario × exp(tendance réelle × t + écart), l'écart réel suivant un processus d'Ornstein-Uhlenbeck parti de 0. Aucun loyer n'en est retranché : un bien loué perçoit les loyers saisis.",
+      "properties": {
+        "real_trend": {
+          "type": "number",
+          "minimum": -0.1,
+          "maximum": 0.1,
+          "description": "Croissance réelle médiane du prix, par an, au-delà de l'inflation du scénario (0,01 = 1 %)."
+        },
+        "deviation_volatility": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Écart-type de long terme de l'écart réel logarithmique du prix autour de sa tendance."
+        },
+        "mean_reversion": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "description": "Vitesse de rappel annuelle de l'écart réel vers la tendance (demi-vie ln 2 / a années)."
         }
       }
     },

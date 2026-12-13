@@ -54,6 +54,12 @@
       "covers": ["real_estate.dynamics.rate_correlation"]
     },
     {
+      "label": "Prix du logement. Tendance réelle de 0 % retenue par Sébastien Gallet le 2026-12-13 (choix « 0 % au-dessus de l'inflation »). Appuis : indice INSEE des logements anciens (idBank 010567059, market_data/insee) déflaté par l'IPC annuel (idBank 001759970) : +2,3 %/an au-delà de l'inflation de 1996 à 2025, −0,4 %/an de 2007 à 2025, écart-type annuel 5,2 %, autocorrélation 0,71 ; J. Friggit (IGEDD), rapport prix des logements / revenu par ménage resté entre 0,84 et 1,03 de 1965 à 2000 (base 2000 = 1) et à 1,55 en 2024-2025, loyers suivant le revenu depuis 1970. L'écart-type de long terme (20 %) et la vitesse de rappel (0,10, demi-vie 7 ans) sont un ordre de grandeur lu sur ce couloir, pas une estimation statistique.",
+      "url": "https://www.igedd.developpement-durable.gouv.fr/IMG/pdf/prix-immobilier-friggit-ceseridf-2025_cle2d7a8c-1.pdf",
+      "consulted_on": "2026-12-13",
+      "covers": ["house_price.real_trend", "house_price.deviation_volatility", "house_price.mean_reversion"]
+    },
+    {
       "label": "ASPIM/IEIF — Communiqué du 10/02/2026, marché des SCPI au 4e trimestre 2025 : taux de distribution moyen 2025 de 4,91 %",
       "url": "https://www.aspim.fr/content/uploads/2026/02/ASPIM_CP-4T-2025_V4.pdf",
       "consulted_on": "2026-10-24",
@@ -74,6 +80,7 @@
     "rates.hull_white.mean_reversion_speed (a = 0,0058333) n'est pas ajusté sur le marché : c'est la valeur fixée par le calibrage R de 2018 (a_sigma.Rda), retenue par Sébastien Gallet le 2026-11-04. Avec un a aussi faible, la variance du taux court croît presque linéairement avec l'horizon (écart-type d'environ 3,7 % à 30 ans).",
     "rates.hull_white est calé sur la courbe EIOPA d'avril 2018 (yield_curve_id eiopa-fr-2018-04), la courbe par défaut du chemin stochastique. Une simulation sur une autre courbe garde ces paramètres sans recalibrage : il faudrait une surface de swaptions du même millésime que la courbe.",
     "bond.fund_maturity_years (8 ans) est une hypothèse de modélisation, pas une donnée de marché sourcée : maturité de l'obligation que le fonds obligataire du chemin stochastique achète au pair chaque année (HullWhiteModel.bond_fund_returns). Retenue par Sébastien Gallet le 2026-10-25 comme ordre de grandeur de la duration des actifs des fonds euros d'assurance vie (hors unités de compte), composés d'environ 80 % d'obligations. DÉFICIT À COMBLER : sourcer une duration précise (rapports ACPR ou FFA sur les placements des assureurs) ; une analyse de sensibilité est recommandée avant publication.",
+    "house_price.deviation_volatility (20 %) et house_price.mean_reversion (0,10) ne sont pas estimés : ils reprennent l'ampleur du couloir prix / revenu de Friggit (1965-2025), dont la série annuelle n'a pas pu être téléchargée. L'indice est national : le risque propre à un logement (quartier, état, ville) n'est pas modélisé. Il part d'un écart nul, sans supposer de retour du rapport prix / revenu (1,55 en 2025) vers sa moyenne 1965-2000. Il ne dépend ni des taux ni des actions du scénario, seulement de son inflation.",
     "real_estate_fund.distribution_rate (4,91 %) est la moyenne de place d'une seule année (2025, ASPIM/IEIF), appliquée chaque année de la projection et à toute SCPI. C'est une statistique de l'association professionnelle, pas une valeur de loi ni une moyenne longue.",
     "real_estate.dynamics.rate_correlation (−3,9 %) vient d'une étude publiée (Armel et Planchet 2018), pas d'une estimation propre au dépôt : elle porte sur l'Euribor 12 mois, et la même étude donne +3,9 % dans sa matrice LMM sans expliquer le changement de signe. Les autres coefficients de la matrice de CorrelatedRandomGenerator restent les valeurs par défaut d'Ahlgrim et al., non vérifiées pour la France.",
     "correlations n'est actuellement consommé par aucun des deux chemins de génération de ScenarioGenerator (_generate_simple, _generate_stochastic construit sa propre corrélation via CorrelatedRandomGenerator, qui ignore ce champ) : c'est une configuration sans effet observable, pas seulement une hypothèse non validée. Corrigé indépendamment de la présente extraction — voir docs/journal-1b-calibration.md."
@@ -86,6 +93,12 @@
 
   "real_estate_fund": {
     "distribution_rate": 0.0491
+  },
+
+  "house_price": {
+    "real_trend": 0.0,
+    "deviation_volatility": 0.20,
+    "mean_reversion": 0.10
   },
 
   "real_estate": {

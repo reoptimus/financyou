@@ -1050,7 +1050,7 @@ def page_rentals():
     explain(
         "L'apport, les annuités, les loyers, les charges et l'impôt entrent dans le "
         "budget du foyer. Les hypothèses du bien sont les vôtres, sans valeur par "
-        "défaut ; sa valeur suit ensuite les scénarios immobiliers du GSE."
+        "défaut ; sa valeur suit ensuite le prix des logements dans les scénarios du GSE."
     )
     if st.session_state.budget is None:
         st.info("Ces biens ne comptent qu'avec un budget du foyer enregistré.")

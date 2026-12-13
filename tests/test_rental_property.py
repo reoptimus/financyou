@@ -74,16 +74,16 @@ def test_cash_purchase_has_no_loan() -> None:
 
 
 def test_values_follow_the_gse_price_index() -> None:
-    """Rendement total du GSE moins le rendement locatif du modèle, dès l'achat."""
-    returns = np.array([[0.05, 0.06, 0.02, 0.04], [0.01, -0.03, 0.03, 0.05]])
-    values = property_values(_flat(purchase_year=1), returns, rental_yield=0.03)
+    """Indice de prix des logements du GSE, sans loyer retranché, dès l'achat."""
+    returns = np.array([[0.02, 0.03, -0.01, 0.01], [-0.02, -0.06, 0.0, 0.02]])
+    values = property_values(_flat(purchase_year=1), returns)
     np.testing.assert_allclose(values[0], [0, 140_000, 140_000 * 1.03, 140_000 * 1.03 * 0.99,
                                            140_000 * 1.03 * 0.99 * 1.01])
     np.testing.assert_allclose(values[1], [0, 140_000, 140_000 * 0.94, 140_000 * 0.94,
                                            140_000 * 0.94 * 1.02])
-    assert not property_values(_flat(purchase_year=5), returns, 0.03).any()
+    assert not property_values(_flat(purchase_year=5), returns).any()
     with pytest.raises(ValueError, match="scénarios, années"):
-        property_values(_flat(), returns[0], 0.03)
+        property_values(_flat(), returns[0])
 
 
 @pytest.mark.parametrize(
