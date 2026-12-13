@@ -7,6 +7,8 @@ main à partir des frais d'entrée du catalogue.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -97,3 +99,16 @@ def test_sans_prelevements_valides() -> None:
 def test_identifiants() -> None:
     assert base_placement(beyond_allowance_id("av_fonds_euros")) == "av_fonds_euros"
     assert base_placement("cto_actions") == "cto_actions"
+
+
+def test_valeur_immobiliere_dans_l_ordre_du_plan() -> None:
+    from investment_calculator.modules.estate_tax import load_inheritance_rules
+    from investment_calculator.modules.heir_returns import HeirsSetup
+
+    setup = HeirsSetup(children=2, parents=1, age=40, rules=load_inheritance_rules(),
+                       social=None, existing_premiums={},
+                       real_estate=pd.Series([1.0, 2.0], index=['s1', 's2']))
+    assert setup.real_estate_values(['s2', 's1']).tolist() == [2.0, 1.0]
+    with pytest.raises(ValueError, match="mêmes scénarios"):
+        setup.real_estate_values(['s3'])
+    assert replace(setup, real_estate=None).real_estate_values(['s1']) is None

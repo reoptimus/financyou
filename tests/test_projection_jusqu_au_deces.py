@@ -299,3 +299,29 @@ def test_les_sommes_transmises_sont_placees_pour_les_enfants() -> None:
     assert (rates.estate, rates.life_insurance_beyond) == (0.20, 0.20)
     per_parent = np.median(after.life_insurance_per_child) / 2
     assert 0 < per_parent <= 152_500
+
+
+def test_la_residence_principale_entre_dans_la_succession() -> None:
+    """Même budget, sans loyer : propriétaire ou non d'une résidence payée."""
+    import numpy as np
+
+    from web_ui.pipeline import home_net_values, real_estate_at_horizon
+
+    form = {**FORM, 'death_age': 90}
+    children = {**BUDGET, 'children_ages': [10, 12], 'children_end_age': 20}
+    tenant = _run(form, {**children, 'home': {'owner': False, 'value': None, 'loan': None}})
+    owner_budget = {**children, 'home': {'owner': True, 'value': 300_000.0, 'loan': None}}
+    owner = _run(form, owner_budget)
+    assert tenant['transmission'].real_estate_per_child is None
+    estate = owner['transmission'].real_estate_per_child
+    assert estate is not None and (estate > 0).all()
+    assert np.median(owner['transmission'].gross_per_child) > np.median(
+        tenant['transmission'].gross_per_child)
+    # La valeur comptée est la dernière année de la valeur nette du logement.
+    scenarios = owner['scenarios']['scenarios']
+    horizon = 90 - FORM['age']
+    values = real_estate_at_horizon(owner_budget, scenarios, horizon, 0.0)
+    assert values is not None
+    np.testing.assert_allclose(values.to_numpy(),
+                               home_net_values(owner_budget['home'], scenarios, horizon)[:, -1])
+    assert real_estate_at_horizon(children, scenarios, horizon, 0.0) is None

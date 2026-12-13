@@ -190,3 +190,31 @@ def test_sans_regle_validee_la_lacune_est_dite(rules) -> None:
     assert result.social_contributions_per_child[0] == 0
     assert any("non comptés" in gap and "décès" in gap for gap in result.known_gaps)
     assert not any(gap.startswith("Un seul parent") for gap in result.known_gaps)
+
+
+def test_immobilier_dans_la_succession(rules) -> None:
+    """400 000 € placés et 200 000 € de biens : comme 600 000 € de succession."""
+    result = transmission(
+        terminal_value={}, exit_tax={}, net_terminal=np.array([400_000.0]),
+        premiums_by_year={}, existing_premiums={}, price_index=np.array([1.0]),
+        age=40, children=2, rules=rules, real_estate=np.array([200_000.0]),
+    )
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.real_estate_per_child is not None
+    assert result.real_estate_per_child[0] == pytest.approx(100_000)
+
+
+def test_immobilier_en_euros_d_aujourd_hui_et_par_parent(rules) -> None:
+    """Prix doublés, couple : 400 000 € de biens de l'époque, 100 000 € par enfant."""
+    result = transmission(
+        terminal_value={}, exit_tax={}, net_terminal=np.array([800_000.0]),
+        premiums_by_year={}, existing_premiums={}, price_index=np.array([2.0]),
+        age=40, children=2, rules=rules, parents=2, real_estate=np.array([400_000.0]),
+    )
+    assert result.real_estate_per_child[0] == pytest.approx(100_000)
+    assert result.taxes_per_child[0] == pytest.approx(2 * 8_194.35)
+
+
+def test_sans_bien_rien_ne_change(rules) -> None:
+    assert _run(rules, net=600_000).real_estate_per_child is None

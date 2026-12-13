@@ -191,3 +191,19 @@ def test_le_gain_de_l_optimisation_est_dit_avec_sa_frequence() -> None:
                                    heirs([100_000, 200_000, 300_000]))
     assert "<b>30\u202f000\u202f€</b> de plus" in text
     assert "dans 67\u202f% des scénarios" in text
+
+
+def test_la_part_immobiliere_a_sa_ligne() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.transmission import Transmission
+    from web_ui.projection_view import transmission_summary
+
+    heirs = Transmission(
+        children=2, parents=1, gross_per_child=np.array([300_000.0]),
+        taxes_per_child=np.array([38_194.35]), life_insurance_per_child=np.array([0.0]),
+        social_contributions_per_child=np.array([0.0]), known_gaps=(),
+        real_estate_per_child=np.array([100_000.0]),
+    )
+    rows = dict(transmission_summary(heirs, age=40, horizon=50)['rows'])
+    assert rows["dont résidence principale et biens loués, valeur nette"] == "100\u202f000\u202f€"

@@ -212,6 +212,10 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
     else:
         rows = [("Reçu avant droits", rounded_euros(gross)),
                 ("dont assurance-vie", rounded_euros(life))]
+    estate = getattr(heirs, 'real_estate_per_child', None)
+    if estate is not None:
+        rows.append(("dont résidence principale et biens loués, valeur nette",
+                     rounded_euros(float(estate[middle]))))
     rows += [
         ("Droits de succession et prélèvement sur l'assurance-vie", rounded_euros(taxes)),
         ("Reçu après droits", rounded_euros(gross - taxes)),
