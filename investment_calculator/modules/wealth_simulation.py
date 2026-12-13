@@ -100,6 +100,18 @@ class _WrapperBook:
     paid: float = 0.0
     annual_income: bool = False
     lots: list[RealEstateLot] = field(default_factory=list)
+    value_by_year: np.ndarray | None = None
+    """Valeur de l'enveloppe à chaque date, [scénarios, années + 1] (ADR 0007)."""
+    basis_by_year: np.ndarray | None = None
+    """Prix de revient à chaque date, [scénarios, années + 1]."""
+
+    def add_years(self, value: np.ndarray, basis: np.ndarray) -> None:
+        """Ajouter des trajectoires de valeur et de prix de revient, [scénarios, dates]."""
+        if self.value_by_year is None or self.basis_by_year is None:
+            self.value_by_year = np.zeros_like(value, dtype=float)
+            self.basis_by_year = np.zeros_like(basis, dtype=float)
+        self.value_by_year = self.value_by_year + value
+        self.basis_by_year = self.basis_by_year + basis
 
 
 @dataclass(frozen=True)
@@ -319,6 +331,10 @@ def project_positions(
                 initial_years=years0,
             )
             paths[:] += position.value
+            # Prix de revient d'un fonds distribuant : les versements cumulés.
+            cumulative = basis0 + np.cumsum(np.asarray(paid, dtype=float))
+            book.add_years(position.value,
+                           np.broadcast_to(cumulative, position.value.shape).copy())
             book.value += position.value[:, horizon]
             book.taxed += position.income_tax.sum(axis=1)
             book.paid += basis0 + float(paid.sum())
@@ -342,6 +358,9 @@ def project_positions(
         basis = np.full(n_scenarios, basis0 + paid[0])
         taxed = np.zeros(n_scenarios)
         paths[:, 0] += value
+        values = np.empty((n_scenarios, horizon + 1))
+        bases = np.empty((n_scenarios, horizon + 1))
+        values[:, 0], bases[:, 0] = value, basis
         for t in range(horizon):
             grown = value * (1.0 + returns[:, t])
             if income_yield is not None:
@@ -352,6 +371,8 @@ def project_positions(
             value = np.clip(grown, 0.0, None) + paid[t + 1] * (1.0 - fee)
             basis += paid[t + 1]
             paths[:, t + 1] += value
+            values[:, t + 1], bases[:, t + 1] = value, basis
+        book.add_years(values, bases)
         book.value += value
         book.basis += basis
         book.taxed += taxed

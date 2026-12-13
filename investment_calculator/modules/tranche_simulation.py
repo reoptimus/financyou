@@ -53,7 +53,7 @@ from investment_calculator.placement_catalog import PlacementCatalog
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "KNOWN_GAPS", "TranchePlanSimulation", "TrancheWithdrawal", "plan_horizons",
+    "KNOWN_GAPS", "TranchePlanSimulation", "TrancheWithdrawal", "WrapperState", "plan_horizons",
     "simulate_tranche_plan", "withdrawal_net_value",
 ]
 
@@ -117,6 +117,15 @@ class TranchePlanSimulation:
     premiums_by_year: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
     # Enveloppe -> prix de revient à l'horizon, [scénarios].
     terminal_basis: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
+    # Enveloppe -> valeur et prix de revient à chaque date, [scénarios, années + 1],
+    # avant impôt de sortie : tranches pas encore retirées, gardées et surplus
+    # réinvestis (ADR 0007, âge de décès tiré au hasard).
+    value_by_year: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
+    basis_by_year: dict[str, np.ndarray] = field(repr=False, default_factory=dict)
+    # Versements de chaque groupe de tranches retirées ensemble : (année de retrait,
+    # enveloppe -> versements par date, [années + 1]).
+    withdrawn_premiums: list[tuple[int, dict[str, np.ndarray]]] = field(
+        repr=False, default_factory=list)
 
     def statistics(self) -> dict[str, object]:
         """Statistiques du patrimoine net à l'horizon et financement des retraits."""
@@ -129,6 +138,54 @@ class TranchePlanSimulation:
                 for w in self.withdrawals
             ],
         }
+
+    def state_at(self, year: int) -> WrapperState:
+        """
+        Valeur, prix de revient et versements nets encore investis, enveloppe par
+        enveloppe, à la date ``year`` (un décès cette année-là), avant impôt de
+        sortie. À l'horizon, ce sont ``terminal_value`` et ``terminal_basis``.
+
+        Raises:
+            ValueError: date hors de 0 à l'horizon.
+        """
+        horizon = self.value_paths.shape[1] - 1
+        if not 0 <= year <= horizon:
+            raise ValueError(f"Date {year} hors du plan : choisissez-la de 0 à {horizon}.")
+        if year == horizon:
+            return WrapperState(dict(self.terminal_value), dict(self.terminal_basis),
+                                {w: p.copy() for w, p in self.premiums_by_year.items()})
+        n_scenarios = len(self.scenario_ids)
+        premiums: dict[str, np.ndarray] = {}
+        for wrapper, flows in self.premiums_by_year.items():
+            alive = np.zeros((n_scenarios, horizon + 1))
+            alive[:, : year + 1] = flows[:, : year + 1]
+            premiums[wrapper] = alive
+        for withdrawal_year, paid in self.withdrawn_premiums:
+            if withdrawal_year <= year:
+                continue
+            for wrapper, flows in paid.items():
+                alive = premiums.setdefault(wrapper, np.zeros((n_scenarios, horizon + 1)))
+                alive[:, : year + 1] += flows[None, : year + 1]
+        return WrapperState(
+            {w: v[:, year].copy() for w, v in self.value_by_year.items()},
+            {w: b[:, year].copy() for w, b in self.basis_by_year.items()},
+            premiums,
+        )
+
+
+@dataclass(frozen=True)
+class WrapperState:
+    """Enveloppes à une date : valeur, prix de revient, versements nets par date."""
+
+    value: dict[str, np.ndarray]
+    basis: dict[str, np.ndarray]
+    premiums_by_year: dict[str, np.ndarray]
+
+    @property
+    def total(self) -> np.ndarray:
+        """Valeur de toutes les enveloppes, avant impôt de sortie, [scénarios]."""
+        values = list(self.value.values())
+        return np.asarray(sum(values[1:], values[0].copy()) if values else np.zeros(0))
 
 
 def plan_horizons(tranches: Sequence[Tranche]) -> list[int]:
@@ -192,17 +249,18 @@ def simulate_tranche_plan(
 
     withdrawals: list[TrancheWithdrawal] = []
     paths: np.ndarray | None = None
+    group_years: list[tuple[int, PositionProjection, dict[str, np.ndarray]]] = []
     by_year: dict[int | None, list[Tranche]] = {}
     for tranche in tranches:
         if tranche.duration > 0:
             by_year.setdefault(tranche.withdrawal_year, []).append(tranche)
     for year in sorted(y for y in by_year if y is not None):
         group = by_year[year]
+        group_paid = _paid(group, weights_by_horizon, year, weights_by_withdrawal)
         projection, net, taxes = _withdraw(
-            gross, catalog, profile, group,
-            _paid(group, weights_by_horizon, year, weights_by_withdrawal), year, exit_tax,
-            options,
+            gross, catalog, profile, group, group_paid, year, exit_tax, options,
         )
+        group_years.append((year, projection, group_paid))
         withdrawals.append(TrancheWithdrawal(
             year=year, amount=float(sum(t.due for t in group)), net_value=net,
             tax=sum(taxes.values(), np.zeros_like(net)),
@@ -230,6 +288,8 @@ def simulate_tranche_plan(
         )
         paths[:, withdrawal.year:] += reinvested
     net_terminal, _, income_tax, exit_taxes = _liquidate(final, catalog, profile, horizon, exit_tax)
+    value_by_year, basis_by_year, withdrawn_premiums = _years_of(
+        final, group_years, catalog, horizon)
     unplaced = float(sum(t.amount for t in tranches if t.duration == 0))
     paths[:, horizon] += unplaced + cash_at_horizon
     net_terminal = net_terminal + unplaced + cash_at_horizon
@@ -244,7 +304,47 @@ def simulate_tranche_plan(
         terminal_value={w: np.asarray(b.value, dtype=float) for w, b in final.books.items()},
         terminal_basis={w: np.asarray(b.basis, dtype=float) for w, b in final.books.items()},
         premiums_by_year=premiums,
+        value_by_year=value_by_year, basis_by_year=basis_by_year,
+        withdrawn_premiums=withdrawn_premiums,
     )
+
+
+def _years_of(
+    final: PositionProjection,
+    group_years: Sequence[tuple[int, PositionProjection, dict[str, np.ndarray]]],
+    catalog: PlacementCatalog,
+    horizon: int,
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], list[tuple[int, dict[str, np.ndarray]]]]:
+    """
+    Enveloppes à chaque date : celles gardées jusqu'à l'horizon (surplus
+    réinvestis compris), et celles des tranches pas encore retirées, jusqu'à
+    l'année avant leur retrait.
+    """
+    n_scenarios = len(final.scenario_ids)
+    values: dict[str, np.ndarray] = {}
+    bases: dict[str, np.ndarray] = {}
+
+    def add(wrapper: str, value: np.ndarray, basis: np.ndarray, end: int) -> None:
+        values.setdefault(wrapper, np.zeros((n_scenarios, horizon + 1)))
+        bases.setdefault(wrapper, np.zeros((n_scenarios, horizon + 1)))
+        values[wrapper][:, :end] += value[:, :end]
+        bases[wrapper][:, :end] += basis[:, :end]
+
+    for wrapper, book in final.books.items():
+        if book.value_by_year is not None and book.basis_by_year is not None:
+            add(wrapper, book.value_by_year, book.basis_by_year, horizon + 1)
+    withdrawn: list[tuple[int, dict[str, np.ndarray]]] = []
+    for year, projection, paid in group_years:
+        for wrapper, book in projection.books.items():
+            if book.value_by_year is not None and book.basis_by_year is not None:
+                add(wrapper, book.value_by_year, book.basis_by_year, year)
+        flows: dict[str, np.ndarray] = {}
+        for pid, amounts in paid.items():
+            wrapper = str(catalog.placement(pid)["wrapper"])
+            padded = flows.setdefault(wrapper, np.zeros(horizon + 1))
+            padded[: len(amounts)] += amounts
+        withdrawn.append((year, flows))
+    return values, bases, withdrawn
 
 
 def _liquidate(
@@ -454,5 +554,8 @@ def _reinvest(
             book.taxed = book.taxed + scaled * unit_book.taxed
             book.paid = np.asarray(book.paid, dtype=float) + scaled
             book.annual_income = book.annual_income or unit_book.annual_income
+            if unit_book.value_by_year is not None and unit_book.basis_by_year is not None:
+                book.add_years(scaled[:, None] * unit_book.value_by_year,
+                               scaled[:, None] * unit_book.basis_by_year)
             added += scaled[:, None] * projection.paths[:, year:]
     return added
