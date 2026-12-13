@@ -53,7 +53,7 @@ __all__ = [
 ]
 
 KNOWN_GAPS = [
-    "La valeur du bien suit l'indice immobilier national du GSE : l'écart propre au "
+    "La valeur du bien suit l'indice national de prix des logements du GSE : l'écart propre au "
     "bien (quartier, état) n'est pas modélisé. Le loyer saisi ne dépend pas du "
     "scénario.",
     "La revente, ses frais et l'impôt sur la plus-value ne sont pas encore portés : la "
@@ -237,37 +237,34 @@ def property_flows(prop: RentalProperty, horizon: int) -> pd.DataFrame:
     return flows
 
 
-def property_values(
-    prop: RentalProperty, real_estate_returns: np.ndarray, rental_yield: float
-) -> np.ndarray:
+def property_values(prop: RentalProperty, house_price_returns: np.ndarray) -> np.ndarray:
     """
     Valeur du bien en début de chaque année, scénario par scénario.
 
-    Le rendement immobilier du GSE est un rendement total, loyers compris :
-    comme pour une part de SCPI (:mod:`real_estate_fund`), le prix ne
-    s'apprécie que du rendement total diminué du rendement locatif du modèle.
+    Le prix suit l'indice de prix des logements du GSE
+    (``house_price_return``, :mod:`~investment_calculator.modules.house_prices`),
+    distinct du rendement total immobilier : les loyers du bien sont ceux saisis
+    (:func:`property_flows`), rien n'est retranché du prix.
 
     Args:
-        real_estate_returns: ``real_estate_return`` du GSE, [scénarios,
+        house_price_returns: ``house_price_return`` du GSE, [scénarios,
             années] ; la colonne ``k`` couvre l'année ``k`` à ``k + 1``.
-        rental_yield: rendement locatif du modèle immobilier (hypothèses de
-            marché), retranché du rendement total.
 
     Returns:
         [scénarios, années + 1], nul avant l'achat.
     """
-    returns = np.asarray(real_estate_returns, dtype=float)
+    returns = np.asarray(house_price_returns, dtype=float)
     if returns.ndim != 2:
         raise ValueError(
-            "Rendements immobiliers attendus en [scénarios, années] : passez la série "
-            "real_estate_return du GSE, une ligne par scénario."
+            "Rendements du prix des logements attendus en [scénarios, années] : "
+            "passez la série house_price_return du GSE, une ligne par scénario."
         )
     n_scenarios, horizon = returns.shape
     values = np.zeros((n_scenarios, horizon + 1))
     start = prop.purchase_year
     if start > horizon:
         return values
-    growth = np.cumprod(1.0 + returns[:, start:] - rental_yield, axis=1)
+    growth = np.cumprod(1.0 + returns[:, start:], axis=1)
     values[:, start] = prop.market_value
     values[:, start + 1:] = prop.market_value * growth
     return values

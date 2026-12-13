@@ -262,9 +262,9 @@ def _bands(equity: np.ndarray) -> pd.DataFrame:
     )
 
 
-def _real_estate_returns(scenarios: pd.DataFrame, horizon: int) -> np.ndarray:
+def _house_price_returns(scenarios: pd.DataFrame, horizon: int) -> np.ndarray:
     returns: np.ndarray = scenarios.pivot(
-        index='scenario_id', columns='time_period', values='real_estate_return'
+        index='scenario_id', columns='time_period', values='house_price_return'
     ).to_numpy()[:, :horizon]
     return returns
 
@@ -276,7 +276,7 @@ def property_equity_bands(
     Valeur nette des biens loués en début d'année : 5e centile, médiane et 95e
     centile sur les scénarios du GSE.
 
-    La valeur de chaque bien suit l'indice immobilier de chaque scénario
+    La valeur de chaque bien suit l'indice de prix des logements de chaque scénario
     (:func:`property_values`) ; on en retranche le capital restant dû. C'est
     une valeur avant frais et impôt de revente. Avec ``inflation``, le bien
     saisi en euros d'aujourd'hui est acheté en euros de son année d'achat
@@ -292,13 +292,12 @@ def property_net_values(
     Valeur nette des biens loués, ``[scénarios, années 0 à horizon]``, scénarios
     dans l'ordre de ``scenario_id`` : voir :func:`property_equity_bands`.
     """
-    returns = _real_estate_returns(scenarios, horizon)
-    rental_yield = load_market_assumptions().real_estate_rental_yield
+    returns = _house_price_returns(scenarios, horizon)
     equity = np.zeros((returns.shape[0], horizon + 1))
     for row in budget.get('properties', []):
         prop = in_current_euros(build_property(row), inflation)
         outstanding = property_flows(prop, horizon)['outstanding'].to_numpy()
-        equity += property_values(prop, returns, rental_yield) - outstanding
+        equity += property_values(prop, returns) - outstanding
     return equity
 
 
@@ -508,9 +507,10 @@ def home_equity_bands(
     Valeur nette de la résidence principale en début d'année : 5e centile,
     médiane et 95e centile sur les scénarios du GSE.
 
-    Comme pour un bien loué (:func:`property_values`), le prix suit le
-    rendement immobilier total du GSE diminué du rendement locatif du modèle :
-    le loyer que l'on ne paie pas n'est pas une plus-value. On retranche le
+    Comme pour un bien loué (:func:`property_values`), le prix suit l'indice
+    de prix des logements du GSE (``house_price_return``) : l'inflation du
+    scénario et un écart réel autour d'une tendance (hypothèses de marché,
+    clé ``house_price``). Le loyer que l'on ne paie pas n'y entre pas. On retranche le
     capital restant dû du crédit (prochaines annuités actualisées à son taux).
     C'est une valeur avant frais de revente.
 
@@ -537,9 +537,8 @@ def home_net_values(
             f"Valeur de la résidence principale invalide ({value!r}) : saisissez "
             "son prix net vendeur estimé, en euros."
         )
-    returns = _real_estate_returns(scenarios, horizon)
-    rental_yield = load_market_assumptions().real_estate_rental_yield
-    growth = np.cumprod(1.0 + returns - rental_yield, axis=1)
+    returns = _house_price_returns(scenarios, horizon)
+    growth = np.cumprod(1.0 + returns, axis=1)
     values = np.empty((returns.shape[0], horizon + 1))
     values[:, 0] = float(value)
     values[:, 1:] = float(value) * growth

@@ -70,6 +70,10 @@ import numpy as np
 import pandas as pd
 
 from investment_calculator.market_assumptions import load_market_assumptions
+from investment_calculator.modules.house_prices import (
+    HOUSE_PRICE_SEED_OFFSET,
+    house_price_returns,
+)
 
 # Import from existing modules
 from investment_calculator.stochastic_models import (
@@ -152,6 +156,10 @@ class ScenarioGenerator:
             're_rate_correlation': assumptions.real_estate_rate_correlation,
             're_rental_yield': assumptions.real_estate_rental_yield,
             're_inflation_adj': assumptions.real_estate_inflation_adjustment,
+            # Prix d'un logement détenu, distinct du rendement total immobilier.
+            'house_price_real_trend': assumptions.house_price_real_trend,
+            'house_price_deviation_volatility': assumptions.house_price_deviation_volatility,
+            'house_price_mean_reversion': assumptions.house_price_mean_reversion,
         }
 
         # Défaut versionné (étape 1.B.4). Note : à l'écriture, aucun des deux
@@ -200,6 +208,29 @@ class ScenarioGenerator:
         )
 
         return results
+
+    def _add_house_price_returns(
+        self, scenarios_df: pd.DataFrame, n_scenarios: int, n_steps: int,
+        timestep: float, params: dict,
+    ) -> None:
+        """
+        Ajoute la colonne ``house_price_return`` : rendement nominal du prix d'un
+        logement détenu (:mod:`~investment_calculator.modules.house_prices`).
+
+        Les chocs viennent d'un générateur à part, de graine dérivée de
+        ``random_seed`` : les autres séries gardent exactement leurs tirages.
+        """
+        seed = None if self.random_seed is None else self.random_seed + HOUSE_PRICE_SEED_OFFSET
+        inflation = scenarios_df['inflation'].to_numpy().reshape(n_scenarios, n_steps)
+        returns = house_price_returns(
+            inflation,
+            real_trend=params['house_price_real_trend'],
+            deviation_volatility=params['house_price_deviation_volatility'],
+            mean_reversion=params['house_price_mean_reversion'],
+            timestep=timestep,
+            rng=np.random.default_rng(seed),
+        )
+        scenarios_df['house_price_return'] = returns.reshape(-1)
 
     def _validate_config(self, config: dict) -> dict:
         """
@@ -336,6 +367,7 @@ class ScenarioGenerator:
             'inflation': inflation_rates,
             'gdp_growth': gdp_growth
         })
+        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, timestep, params)
 
         # Create deflators (simple discount factors)
         deflators_array = np.zeros((n_scenarios, n_steps))
@@ -583,6 +615,7 @@ class ScenarioGenerator:
             'inflation': inflation_rates_list,
             'gdp_growth': gdp_growth_list
         })
+        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params)
 
         # Create deflators DataFrame
         # Colonne t_k = D(k*dt), fin de la période k ; D(0) = 1 n'est pas repris.
