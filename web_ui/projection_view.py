@@ -201,6 +201,16 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
         f"Dans 9 scénarios sur 10, entre <strong>{rounded_euros(float(low))}</strong> et "
         f"<strong>{rounded_euros(float(high))}</strong>."
     )
+    exhausted = getattr(heirs, 'exhausted', None)
+    if exhausted is not None and np.any(exhausted):
+        share = float(np.mean(exhausted))
+        spread += (
+            f" Dans <strong>{fr_percent(share, 0)}</strong> des scénarios, vos placements "
+            "sont épuisés avant : retraits et projets ont coûté plus qu'ils ne valaient, et "
+            "vos enfants n'en reçoivent rien" + (", hors immobilier." if
+                                                 heirs.real_estate_per_child is not None
+                                                 else ".")
+        )
     life = float(heirs.life_insurance_per_child[middle])
     gross = float(heirs.gross_per_child[middle])
     taxes = float(heirs.taxes_per_child[middle])
