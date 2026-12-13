@@ -5,7 +5,7 @@ cycle de vie CRRA (Cagetti 2003, β et γ par diplôme, r = 3 %).
 Pour chaque foyer actif tiré (agent_household, départ fr-2026) :
 
 - FinancYou : budget du foyer (household_budget), épargne libre de chaque
-  année jusqu'à 100 ans, dépenses constantes ;
+  année jusqu'à 100 ans, dépenses proportionnelles aux revenus (pension comprise) ;
 - règle fixe C = a·Y + b·W : b selon le rang du patrimoine net de l'agent
   (Arrondel et al. 2015, tableau 4 A), a calé pour redonner l'épargne
   FinancYou de l'année 0 ;
@@ -69,7 +69,7 @@ def main() -> None:
             budget = household_budget(
                 regime, h.earners, horizon=horizon, current_savings=h.current_savings,
                 rent=0.0, dependent_years=[18 - a for a in h.child_ages],
-                child_ages=list(h.child_ages), child_end_age=18, expenses_follow_income=False)
+                child_ages=list(h.child_ages), child_end_age=18, expenses_follow_income=True)
             income = (budget["salaries"] + budget["pensions"] - budget["income_tax"]).to_numpy()
             fy = budget["free_savings"].to_numpy()
             lc = bc.lifecycle_consumption(
