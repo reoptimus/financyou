@@ -17,9 +17,9 @@ validations : les validations sur des cibles indépendantes sont dans
 ``check_retirees.py``.
 
 Usage : python examples/paper_agent_tables.py [--n 5000] [--seed 42] [--out DIR]
-Écrit ``tab_calage_fr.tex``, ``numbers_calage_fr.tex`` (macros des chiffres
-cités dans le texte) et ``calage.json`` dans ``--out`` (défaut :
-``outputs/paper_agents``).
+Écrit ``tab_calage_fr.tex``, ``tab_preferences_fr.tex``,
+``numbers_calage_fr.tex`` (macros des chiffres cités dans le texte) et
+``calage.json`` dans ``--out`` (défaut : ``outputs/paper_agents``).
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ import pandas as pd
 
 from investment_calculator.modules import agent_household as ah
 from investment_calculator.modules import agent_profiles as ap
+from investment_calculator.modules import benchmark_consumption as bc
 from investment_calculator.modules.consumption_units import load_consumption_scale
 from investment_calculator.tax_regime import load_regime
 
@@ -115,6 +116,35 @@ def latex_table(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int)
     return "\n".join(lines)
 
 
+def latex_preferences() -> str:
+    """Préférences par CSP (Cagetti 2003) et b par rang de patrimoine (Arrondel et al. 2015)."""
+    lines = [
+        r"\begin{table}[!htbp]\centering\footnotesize",
+        r"\caption{Préférences des agents actifs : $\gamma$ (aversion au risque, aussi $\lambda$ "
+        r"de l'optimisation de portefeuille) et $\beta$ (facteur d'escompte du cycle de vie), "
+        r"médianes PSID de \citet[tableau 2]{cagetti2003} selon le diplôme rattaché à la CSP ; "
+        r"$r$ = taux réel supposé par Cagetti.}\label{tab:prefs}",
+        r"\begin{tabular}{llrrr}", r"\toprule",
+        r"CSP & Diplôme rattaché & $\gamma$ & $\beta$ & $r$ \\", r"\midrule",
+    ]
+    names = {"college": "supérieur", "high_school": "bac", "no_high_school": "sans diplôme"}
+    for csp in ah.SAVINGS_GROUP:
+        p = bc.lifecycle_preferences(csp)
+        beta = f"{p.discount_factor:.3f}".replace(".", "{,}")
+        lines.append(f"{LABELS[csp]} & {names[p.source_group]} & {_dec(p.risk_aversion)} & "
+                     f"{beta} & {_pct(p.return_rate)}\\,\\% \\\\")
+    lines += [r"\midrule", r"\multicolumn{5}{l}{Règle fixe $C=aY+bW$ : $b$ par rang de "
+              r"patrimoine net, \citet[tableau 4, A]{arrondel2015}} \\"]
+    table = pd.read_csv(bc.LITERATURE_DIR / "arrondel_2015_wealth_propensity.csv")
+    for _, row in table.iterrows():
+        lo, hi = int(row["net_wealth_percentile_from"]), int(row["net_wealth_percentile_to"])
+        b = f"{row['wealth_propensity']:.3f}".replace(".", "{,}")
+        lines.append(rf"\multicolumn{{2}}{{l}}{{\quad centiles {lo} à {hi}}} & "
+                     rf"\multicolumn{{3}}{{r}}{{$b = {b}$}} \\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
+    return "\n".join(lines)
+
+
 def latex_numbers(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int) -> str:
     """Macros LaTeX des chiffres cités dans le texte de la section."""
     def gap(csp: str, key: str) -> float:
@@ -161,6 +191,7 @@ def main() -> None:
                                                 encoding="utf-8")
     (args.out / "numbers_calage_fr.tex").write_text(latex_numbers(rows, args.n, args.seed),
                                                     encoding="utf-8")
+    (args.out / "tab_preferences_fr.tex").write_text(latex_preferences(), encoding="utf-8")
     (args.out / "calage.json").write_text(
         json.dumps({"n": args.n, "seed": args.seed, "rows": rows}, indent=2,
                    ensure_ascii=False), encoding="utf-8")
