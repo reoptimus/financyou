@@ -102,6 +102,7 @@ def latex_table(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int)
         rf"par CSP de la personne de référence ; {n} foyers par CSP, graine {seed}. "
         r"Patrimoine net en k\euro{} de 2021, niveau de vie en k\euro{} de 2024 par unité de "
         r"consommation, détention en \%.}\label{tab:calage}",
+        r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{l" + "rr" * len(cols) + "}", r"\toprule",
         r" & \multicolumn{2}{c}{Patr. médian} & \multicolumn{2}{c}{Patr. moyen} & "
         r"\multicolumn{2}{c}{Patr. D9} & \multicolumn{2}{c}{NdV médian} & "
@@ -112,7 +113,7 @@ def latex_table(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int)
     for csp, r in rows.items():
         cells = [f"{fmt(r['drawn'][c])} & {fmt(r['published'][c])}" for c, fmt in cols]
         lines.append(LABELS[csp] + " & " + " & ".join(cells) + r" \\")
-    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
+    lines += [r"\bottomrule", r"\end{tabular}}", r"\end{table}", ""]
     return "\n".join(lines)
 
 
@@ -133,8 +134,8 @@ def latex_preferences() -> str:
         beta = f"{p.discount_factor:.3f}".replace(".", "{,}")
         lines.append(f"{LABELS[csp]} & {names[p.source_group]} & {_dec(p.risk_aversion)} & "
                      f"{beta} & {_pct(p.return_rate)}\\,\\% \\\\")
-    lines += [r"\midrule", r"\multicolumn{5}{l}{Règle fixe $C=aY+bW$ : $b$ par rang de "
-              r"patrimoine net, \citet[tableau 4, A]{arrondel2015}} \\"]
+    lines += [r"\midrule", r"\multicolumn{5}{p{0.75\textwidth}}{Règle fixe $C=aY+bW$ : "
+              r"$b$ par rang de patrimoine net, \citet[tableau 4, A]{arrondel2015}} \\"]
     table = pd.read_csv(bc.LITERATURE_DIR / "arrondel_2015_wealth_propensity.csv")
     for _, row in table.iterrows():
         lo, hi = int(row["net_wealth_percentile_from"]), int(row["net_wealth_percentile_to"])
