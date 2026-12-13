@@ -542,12 +542,6 @@ def rental_social_tax(regime: TaxRegime, taxable_rent: Sequence[float]) -> np.nd
         NotImplementedError: le régime n'applique pas ses prélèvements sociaux
             aux revenus fonciers (``applies_to`` sans ``rental_income``).
     """
-    social = regime.document["social_contributions"]["investment_income"]
-    if "rental_income" not in social.get("applies_to", []):
-        raise NotImplementedError(
-            f"Le régime {regime.id} ne dit pas si ses prélèvements sociaux frappent les "
-            "loyers. S'ils les frappent, ajoutez rental_income à "
-            "social_contributions.investment_income.applies_to."
-        )
-    tax: np.ndarray = np.asarray(taxable_rent, dtype=float) * regime.social_rate
+    rate = regime.social_rate_for("rental_income")
+    tax: np.ndarray = np.asarray(taxable_rent, dtype=float) * rate
     return tax

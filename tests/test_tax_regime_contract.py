@@ -217,12 +217,13 @@ def test_le_prelevement_forfaitaire_ne_double_compte_pas_les_contributions_socia
     Régression du défaut le plus coûteux de l'ancien moteur.
 
     L'ancien code appliquait 30 % puis ajoutait 17,2 % par-dessus, portant le
-    taux à 47,2 %. Le taux global doit être exactement 30 %.
+    taux à 47,2 %. Le taux global doit être exactement celui du PFU : 31,4 %
+    depuis la LFSS 2026 (12,8 % + 18,6 %).
     """
     fr = load_regime("FR", 2026, allow_draft=True)
     assert fr.flat_tax_income_rate == pytest.approx(0.128)
-    assert fr.social_rate == pytest.approx(0.172)
-    assert fr.flat_tax_total_rate() == pytest.approx(0.30)
+    assert fr.social_rate == pytest.approx(0.186)
+    assert fr.flat_tax_total_rate() == pytest.approx(0.314)
     assert fr.flat_tax_total_rate() < fr.flat_tax_income_rate + 2 * fr.social_rate
 
 
