@@ -37,8 +37,9 @@ __all__ = ["KNOWN_GAPS", "ReformEffect", "counterfactual_catalog", "reform_effec
 
 KNOWN_GAPS = [
     "Épargne existante : les versements déjà faits sur un PEA ne sont pas connus par agent "
-    "(l'enquête Patrimoine donne la détention, pas l'encours) ; seuls les versements à "
-    "venir comptent contre le plafond, qui mord donc moins souvent que dans la réalité.",
+    "(l'enquête Patrimoine donne la détention, pas l'encours) ; reform_effect les accepte "
+    "(existing_contributions) mais run_reform_experiment les suppose nuls, faute de "
+    "source : le plafond y mord donc moins souvent que dans la réalité.",
     "Coût budgétaire de la réforme non calculé : seul le gain des ménages, en équivalent "
     "certain, est mesuré.",
     "Comportement : l'agent réoptimise son allocation, pas son montant d'épargne, qui reste "
@@ -113,10 +114,11 @@ class ReformEffect:
 
 
 def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
-             horizon: int, total: float, risk_aversion: float) -> tuple[pd.Series, float]:
+             horizon: int, total: float, risk_aversion: float,
+             existing: Mapping[str, float] | None) -> tuple[pd.Series, float]:
     net = build_net_returns(gross, catalog, profile, [horizon])
     constraints = placement_constraints(catalog, net.placement_ids, total_contributions=total,
-                                        n_periods=horizon)
+                                        n_periods=horizon, existing_contributions=existing)
     best = optimize_horizon(net, horizon, constraints, objective="mean_variance",
                             risk_aversion=risk_aversion)
     ce = best.expected_return - 0.5 * risk_aversion * horizon * best.volatility**2
@@ -125,18 +127,29 @@ def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile
 
 def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: PlacementCatalog,
                   profile: TaxProfile, *, horizon: int, total_contributions: float,
-                  risk_aversion: float) -> ReformEffect:
+                  risk_aversion: float,
+                  existing_contributions: Mapping[str, float] | None = None) -> ReformEffect:
     """
     Optimum moyenne-variance (λ = ``risk_aversion``, ADR 0004) d'un agent sous
     les deux régimes, à mêmes scénarios (``gross``, GSE+) et mêmes versements.
 
     ``profile.invested_amount`` fixe la part des gains couverte par les
     abattements ; ``total_contributions`` les plafonds d'enveloppe.
+    ``existing_contributions`` (``{"pea": 40000}``) : versements déjà faits par
+    enveloppe, imputés sur les plafonds à vie sous les deux régimes ; absent,
+    ils sont supposés nuls (voir ``KNOWN_GAPS``).
+
+    Raises:
+        ValueError: versement existant négatif.
     """
+    for wrapper_id, paid in (existing_contributions or {}).items():
+        if paid < 0:
+            raise ValueError(f"Versements existants {paid} sur {wrapper_id} : donnez un montant "
+                             "positif ou nul.")
     w_base, ce_base = _optimum(gross, base, profile, horizon, total_contributions,
-                               risk_aversion)
+                               risk_aversion, existing_contributions)
     w_reform, ce_reform = _optimum(gross, reform, profile, horizon, total_contributions,
-                                   risk_aversion)
+                                   risk_aversion, existing_contributions)
     return ReformEffect(horizon=horizon, total_contributions=total_contributions,
                         weights_base=w_base, weights_reform=w_reform,
                         certainty_equivalent_base=ce_base,

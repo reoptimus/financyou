@@ -75,3 +75,27 @@ def test_baisser_le_plafond_coute_quand_il_mord(gross) -> None:  # type: ignore[
                          horizon=20, total_contributions=400_000, risk_aversion=3.0)
     assert e.gain < 0
     assert e.weights_reform["pea_actions"] * 400_000 <= 75_000 + 1.0
+
+
+def test_versements_existants_reduisent_la_place_du_pea(gross) -> None:  # type: ignore[no-untyped-def]
+    """Sans versement existant, 100 000 € tiennent dans le PEA ; avec 120 000 € déjà
+    versés, il ne reste que 30 000 € de place et relever le plafond rapporte."""
+    reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
+    profile = TaxProfile(invested_amount=100_000, marginal_income_tax_rate=0.3)
+    free = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                            total_contributions=100_000, risk_aversion=3.0)
+    full = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                            total_contributions=100_000, risk_aversion=3.0,
+                            existing_contributions={"pea": 120_000})
+    pea_base = full.weights_base.filter(like="pea").sum() * 100_000
+    assert pea_base <= 30_000 + 1.0
+    assert full.gain >= free.gain - 1e-9
+    if free.weights_base.filter(like="pea").sum() * 100_000 > 30_000 + 1.0:
+        assert full.gain > 0
+
+
+def test_versements_existants_negatifs_refuses(gross) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(ValueError, match="positif ou nul"):
+        pe.reform_effect(gross, CATALOG, CATALOG, TaxProfile(invested_amount=1000),
+                         horizon=10, total_contributions=1000, risk_aversion=3.0,
+                         existing_contributions={"pea": -1.0})
