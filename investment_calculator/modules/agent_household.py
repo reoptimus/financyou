@@ -19,7 +19,7 @@ Un tirage donne, pour la CSP de la personne de référence :
 
 Chaque étape qui relie deux tableaux publiés repose sur une hypothèse, listée
 dans ``KNOWN_GAPS``. Les retraités sont tirés par :mod:`agent_retiree`, comme
-anciens actifs ; les inactifs ne sont pas tirés.
+anciens actifs ; les inactifs ne sont pas tirés (voir ``INACTIVE_GAP``).
 """
 
 from __future__ import annotations
@@ -47,7 +47,22 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "AgentHousehold", "draw_household", "taxable_from_disposable"]
+__all__ = ["INACTIVE_GAP", "KNOWN_GAPS", "AgentHousehold", "draw_household",
+           "taxable_from_disposable"]
+
+# Lacune déclarée, citée telle quelle dans le papier. Les chiffres sont lus dans
+# patrimoine_csp_2021.csv et detention_actifs_csp_2021.csv (CSP « inactif ») ;
+# un test vérifie qu'ils y sont toujours.
+INACTIVE_GAP = (
+    "Inactifs n'ayant jamais travaillé (personne de référence) : exclus du modèle. Ils "
+    "représentent 3,8 % des ménages (Insee Première n° 1899, 2021), avec un patrimoine net "
+    "médian de 4 800 € (moyen 66 600 €) ; 3,4 % détiennent des valeurs mobilières et 16,9 % "
+    "une assurance-vie. Aucun tableau public ne donne le niveau de vie des ménages dont la "
+    "personne de référence est inactive (la fiche 1.15 de Revenus et patrimoine 2021 porte "
+    "sur des individus, étudiants inclus), ni leur taux d'épargne (IF338) ni leurs "
+    "préférences de cycle de vie (Cagetti 2003). Les résultats agrégés portent sur les "
+    "autres ménages."
+)
 
 KNOWN_GAPS = [
     "Âge : aucun tableau public ne croise CSP et âge. Un actif reçoit l'âge d'une personne "
@@ -74,6 +89,7 @@ KNOWN_GAPS = [
     "Sexe des adultes : lu dans le type de foyer MEN5 ; un couple compte un homme et une "
     "femme ; pour un foyer sans famille, le taux de remplacement est la moyenne des taux "
     "des hommes et des femmes.",
+    INACTIVE_GAP,
 ]
 
 # Les niveaux de vie ERFS du fichier sont en euros 2024 constants.

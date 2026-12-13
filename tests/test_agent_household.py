@@ -80,3 +80,24 @@ def test_branche_sur_le_budget(seed: int) -> None:
 def test_retraites_pas_encore_tires() -> None:
     with pytest.raises(NotImplementedError, match="retraités"):
         _draw("retraite_cadre", 0)
+
+
+def test_inactifs_exclus_et_declares() -> None:
+    """Les inactifs ne sont pas tirés, et la lacune cite les chiffres des données."""
+    import pandas as pd
+
+    with pytest.raises(NotImplementedError, match="inactifs"):
+        _draw("inactif", 0)
+    assert ah.INACTIVE_GAP in ah.KNOWN_GAPS
+    wealth = pd.read_csv(ah.ap.DATA_DIR / "patrimoine_csp_2021.csv").set_index("csp")
+    holdings = pd.read_csv(ah.ap.DATA_DIR / "detention_actifs_csp_2021.csv").set_index("csp")
+    cited = {
+        "3,8 % des ménages": holdings.at["inactif", "share_households"] == 3.8,
+        "médian de 4 800 €": wealth.at["inactif", "net_median"] == 4800,
+        "moyen 66 600 €": wealth.at["inactif", "net_mean"] == 66600,
+        "3,4 % détiennent des valeurs mobilières": holdings.at["inactif", "securities"] == 3.4,
+        "16,9 % une assurance-vie": holdings.at["inactif", "life_insurance"] == 16.9,
+    }
+    for text, matches in cited.items():
+        assert text in ah.INACTIVE_GAP
+        assert matches, f"« {text} » ne correspond plus aux données"
