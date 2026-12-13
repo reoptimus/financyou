@@ -35,12 +35,19 @@ def _retiree_budget(regime: TaxRegime, pension: float, stays: list, **kwargs) ->
 STAY = [0.0, 24_000.0, 24_000.0, 0.0]
 
 
+def test_validee_par_une_personne() -> None:
+    """Valeurs relues et validées par SebG le 2026-12-13."""
+    rule = load_care_home_reduction(FR)
+    assert rule is not None and rule.validated_by == "SebG"
+
+
 def test_non_validee_elle_n_est_pas_comptee() -> None:
-    """fr-2026 porte la règle sans validated_by : l'impôt ne bouge pas."""
-    assert FR.document["income_tax"]["care_home_reduction"]["validation"]["validated_by"] is None
-    assert load_care_home_reduction(FR) is None
-    with_stay = _retiree_budget(FR, 40_000.0, [STAY])
-    without = _retiree_budget(FR, 40_000.0, [])
+    document = copy.deepcopy(FR.document)
+    document["income_tax"]["care_home_reduction"]["validation"]["validated_by"] = None
+    unvalidated = replace(FR, document=document)
+    assert load_care_home_reduction(unvalidated) is None
+    with_stay = _retiree_budget(unvalidated, 40_000.0, [STAY])
+    without = _retiree_budget(unvalidated, 40_000.0, [])
     np.testing.assert_allclose(with_stay["income_tax"], without["income_tax"])
     np.testing.assert_allclose(with_stay["care_home_reduction"], 0.0)
 
