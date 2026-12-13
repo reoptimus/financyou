@@ -1,0 +1,146 @@
+"""
+Tables de la section « population d'agents » du manuscrit (cadrage JEDC).
+
+Pour chaque CSP active, ``--n`` foyers sont tirés (agent_household, graine
+fixée) et leurs marges sont comparées à celles des tableaux publics qui ont
+servi au tirage :
+
+- patrimoine net : D1, médiane, D9 et moyenne (enquête Patrimoine 2020-2021) ;
+- niveau de vie : médiane et moyenne (ERFS 2024), revenu disponible tiré
+  divisé par les unités de consommation du foyer ;
+- détention d'assurance-vie et de valeurs mobilières (Patrimoine 2021) ;
+- taille moyenne du foyer (recensement 2023, MEN1, somme des PCS détaillées de
+  la CSP), « 6 personnes ou plus » compté 6 des deux côtés.
+
+Ce sont des contrôles de calage (les cibles sont celles du tirage), pas des
+validations : les validations sur des cibles indépendantes sont dans
+``check_retirees.py``.
+
+Usage : python examples/paper_agent_tables.py [--n 5000] [--seed 42] [--out DIR]
+Écrit ``tab_calage_fr.tex`` et ``calage.json`` dans ``--out`` (défaut :
+``outputs/paper_agents``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from investment_calculator.modules import agent_household as ah
+from investment_calculator.modules import agent_profiles as ap
+from investment_calculator.modules.consumption_units import load_consumption_scale
+from investment_calculator.tax_regime import load_regime
+
+LABELS = {
+    "agriculteur": "Agriculteurs", "artisan_commercant": "Artisans, commerçants",
+    "profession_liberale": "Prof. libérales", "cadre": "Cadres",
+    "profession_intermediaire": "Prof. intermédiaires", "employe": "Employés",
+    "ouvrier": "Ouvriers",
+}
+SIZE_VALUES = dict(zip(ah.SIZE_COLUMNS, (1, 2, 3, 4, 5, 6), strict=True))
+
+
+def published(csp: str, data: ap.AgentData, sizes: pd.DataFrame) -> dict[str, float]:
+    """Cibles publiées de la CSP, dans la nomenclature du tirage."""
+    w = data.wealth.loc[csp]
+    ls = data.living_standard.loc[ap.CSP_GROUPS[csp]["income"]]
+    groups = list(ap.CSP_GROUPS[csp]["holdings"])
+    h = data.holdings.loc[groups]
+    weights = h["share_households"] / h["share_households"].sum()
+    size_row = sizes.loc[[csp], list(ah.SIZE_COLUMNS)].astype(float).sum()
+    return {
+        "wealth_d1": float(w["net_d1"]), "wealth_median": float(w["net_median"]),
+        "wealth_d9": float(w["net_d9"]), "wealth_mean": float(w["net_mean"]),
+        "ls_median": float(ls["median"]), "ls_mean": float(ls["mean"]),
+        "life_insurance": float((h["life_insurance"] * weights).sum()) / 100,
+        "securities": float((h["securities"] * weights).sum()) / 100,
+        "size_mean": float(sum(SIZE_VALUES[c] * v for c, v in size_row.items()) / size_row.sum()),
+    }
+
+
+def drawn(households: list[ah.AgentHousehold]) -> dict[str, float]:
+    """Mêmes marges sur les foyers tirés."""
+    wealth = np.array([h.net_wealth for h in households])
+    ls = np.array([h.disposable_income / h.consumption_units for h in households])
+    size = np.array([min(h.adults + len(h.child_ages), 6) for h in households])
+    return {
+        "wealth_d1": float(np.quantile(wealth, 0.1)),
+        "wealth_median": float(np.median(wealth)),
+        "wealth_d9": float(np.quantile(wealth, 0.9)), "wealth_mean": float(wealth.mean()),
+        "ls_median": float(np.median(ls)), "ls_mean": float(ls.mean()),
+        "life_insurance": float(np.mean([h.holdings["life_insurance"] for h in households])),
+        "securities": float(np.mean([h.holdings["securities"] for h in households])),
+        "size_mean": float(size.mean()),
+    }
+
+
+def _k(x: float) -> str:
+    """Montant en milliers d'euros, séparateur décimal français."""
+    return f"{x / 1000:.1f}".replace(".", "{,}")
+
+
+def _pct(x: float) -> str:
+    return f"{100 * x:.0f}"
+
+
+def _dec(x: float) -> str:
+    return f"{x:.2f}".replace(".", "{,}")
+
+
+def latex_table(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int) -> str:
+    cols = [("wealth_median", _k), ("wealth_mean", _k), ("wealth_d9", _k), ("ls_median", _k),
+            ("ls_mean", _k), ("life_insurance", _pct), ("securities", _pct), ("size_mean", _dec)]
+    lines = [
+        r"\begin{table}[!htbp]\centering\footnotesize",
+        r"\caption{Contrôle de calage : marges des foyers tirés (T) et marges publiées (P), "
+        rf"par CSP de la personne de référence ; {n} foyers par CSP, graine {seed}. "
+        r"Patrimoine net en k\euro{} de 2021, niveau de vie en k\euro{} de 2024 par unité de "
+        r"consommation, détention en \%.}\label{tab:calage}",
+        r"\begin{tabular}{l" + "rr" * len(cols) + "}", r"\toprule",
+        r" & \multicolumn{2}{c}{Patr. médian} & \multicolumn{2}{c}{Patr. moyen} & "
+        r"\multicolumn{2}{c}{Patr. D9} & \multicolumn{2}{c}{NdV médian} & "
+        r"\multicolumn{2}{c}{NdV moyen} & \multicolumn{2}{c}{Ass.-vie} & "
+        r"\multicolumn{2}{c}{Val. mob.} & \multicolumn{2}{c}{Taille} \\",
+        " & " + " & ".join(["T & P"] * len(cols)) + r" \\", r"\midrule",
+    ]
+    for csp, r in rows.items():
+        cells = [f"{fmt(r['drawn'][c])} & {fmt(r['published'][c])}" for c, fmt in cols]
+        lines.append(LABELS[csp] + " & " + " & ".join(cells) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, default=5000, help="foyers par CSP")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--out", type=Path, default=Path("outputs/paper_agents"))
+    args = parser.parse_args()
+    regime, scale = load_regime("FR", 2026), load_consumption_scale()
+    data = ap.load_agent_data()
+    sizes = pd.read_csv(ap.DATA_DIR / "menages_taille_csp_2023.csv").set_index("csp")
+    rng = np.random.default_rng(args.seed)
+    rows = {}
+    for csp in ah.SAVINGS_GROUP:
+        households = [ah.draw_household(csp, rng, regime, scale, income_growth=0.0)
+                      for _ in range(args.n)]
+        rows[csp] = {"drawn": drawn(households), "published": published(csp, data, sizes)}
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "tab_calage_fr.tex").write_text(latex_table(rows, args.n, args.seed),
+                                                encoding="utf-8")
+    (args.out / "calage.json").write_text(
+        json.dumps({"n": args.n, "seed": args.seed, "rows": rows}, indent=2,
+                   ensure_ascii=False), encoding="utf-8")
+    table = pd.DataFrame({(csp, side): r[side] for csp, r in rows.items()
+                          for side in ("drawn", "published")}).T
+    pd.set_option("display.width", 220)
+    print(table.round(3).to_string())
+    print(f"\nÉcrit dans {args.out}/")
+
+
+if __name__ == "__main__":
+    main()
