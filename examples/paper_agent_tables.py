@@ -17,7 +17,8 @@ validations : les validations sur des cibles indépendantes sont dans
 ``check_retirees.py``.
 
 Usage : python examples/paper_agent_tables.py [--n 5000] [--seed 42] [--out DIR]
-Écrit ``tab_calage_fr.tex`` et ``calage.json`` dans ``--out`` (défaut :
+Écrit ``tab_calage_fr.tex``, ``numbers_calage_fr.tex`` (macros des chiffres
+cités dans le texte) et ``calage.json`` dans ``--out`` (défaut :
 ``outputs/paper_agents``).
 """
 
@@ -114,6 +115,32 @@ def latex_table(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int)
     return "\n".join(lines)
 
 
+def latex_numbers(rows: dict[str, dict[str, dict[str, float]]], n: int, seed: int) -> str:
+    """Macros LaTeX des chiffres cités dans le texte de la section."""
+    def gap(csp: str, key: str) -> float:
+        r = rows[csp]
+        return r["drawn"][key] / r["published"][key] - 1
+
+    def max_gap(key: str) -> float:
+        return max(abs(gap(c, key)) for c in rows)
+
+    def pct(x: float) -> str:
+        return f"{100 * x:.1f}".replace(".", "{,}") + r"\,\%"
+
+    macros = {
+        "CalN": f"{n:,}".replace(",", r"\,"), "CalSeed": str(seed),
+        "CalMaxGapWealthMedian": pct(max_gap("wealth_median")),
+        "CalMaxGapLsMedian": pct(max_gap("ls_median")),
+        "CalMaxGapLsMean": pct(max_gap("ls_mean")),
+        "CalGapWealthMeanAgr": pct(gap("agriculteur", "wealth_mean")),
+        "CalSizeAgrT": _dec(rows["agriculteur"]["drawn"]["size_mean"]),
+        "CalSizeAgrP": _dec(rows["agriculteur"]["published"]["size_mean"]),
+        "CalSizeArtT": _dec(rows["artisan_commercant"]["drawn"]["size_mean"]),
+        "CalSizeArtP": _dec(rows["artisan_commercant"]["published"]["size_mean"]),
+    }
+    return "\n".join(rf"\newcommand{{\{k}}}{{{v}}}" for k, v in macros.items()) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=5000, help="foyers par CSP")
@@ -132,6 +159,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "tab_calage_fr.tex").write_text(latex_table(rows, args.n, args.seed),
                                                 encoding="utf-8")
+    (args.out / "numbers_calage_fr.tex").write_text(latex_numbers(rows, args.n, args.seed),
+                                                    encoding="utf-8")
     (args.out / "calage.json").write_text(
         json.dumps({"n": args.n, "seed": args.seed, "rows": rows}, indent=2,
                    ensure_ascii=False), encoding="utf-8")
