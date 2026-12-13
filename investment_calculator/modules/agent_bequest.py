@@ -15,7 +15,8 @@ patrimoine net, année par année, calculée par l'appelant. Ce module :
 Pour un couple, ce qui se passe au premier décès dépend du régime
 matrimonial et de l'option du conjoint survivant : c'est un choix de
 modélisation que l'appelant fait explicitement (``first_death_rule``), sans
-valeur par défaut (T16, à trancher par seb) :
+valeur par défaut (T16). Cas central choisi par seb le 2026-12-13 :
+``"spouse_takes_all"`` ; ``"half_to_children"`` sert de robustesse.
 
 - ``"spouse_takes_all"`` : le survivant reçoit tout, exonéré ; une seule
   succession au second décès, un abattement par enfant ;

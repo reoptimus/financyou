@@ -11,9 +11,10 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
 - âge au décès de chaque adulte selon la mortalité de son ancienne CSP ;
 - droits de succession par fr-2026 (section inheritance validée).
 
-Le nombre d'enfants et la règle du premier décès (T16) n'ont pas encore de
-source ni de décision : le script les fait varier (1 à 3 enfants, les deux
-règles) au lieu d'en choisir. Ce sont des grilles, pas des hypothèses.
+Règle du premier décès (T16) : seb a choisi le 2026-12-13 « le survivant garde
+tout » (spouse_takes_all) comme cas central ; « half_to_children » reste
+affichée en robustesse. Le nombre d'enfants n'a pas encore de source : le
+script le fait varier de 1 à 3 au lieu d'en choisir un.
 
 Usage : python examples/run_bequests.py [--n 500]
 """
@@ -75,8 +76,9 @@ def main() -> None:
                                  "duties": duties, "pays": duties > 0})
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
-    print("Successions des foyers retraités (euros 2024 constants ; seb doit encore choisir "
-          "le nombre d'enfants et la règle du premier décès) :\n")
+    print("Successions des foyers retraités (euros 2024 constants ; cas central des couples : "
+          "spouse_takes_all, choix de seb ; half_to_children en robustesse ; nombre "
+          "d'enfants sans source, en grille) :\n")
     g = df.groupby(["csp", "rule", "children"])
     out = pd.DataFrame({
         "foyers": g.size(),
