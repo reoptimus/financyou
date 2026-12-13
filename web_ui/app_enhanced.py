@@ -1779,7 +1779,7 @@ def display_budget(budget):
         'rent': 'Loyer', 'loan_payments': 'Annuités', 'expenses': 'Dépenses',
         'rental_income': 'Loyers encaissés', 'property_charges': 'Charges des biens',
         'rental_social_tax': 'Prélèvements sociaux (loyers)', 'down_payments': 'Apports',
-        'free_savings': 'Épargne libre',
+        'free_savings': 'Épargne libre', 'care_home_reduction': 'Réduction Ehpad',
     })
     indicators = budget.get('indicators')
     if indicators is not None:
@@ -1816,6 +1816,14 @@ def display_budget(budget):
         st.plotly_chart(band_chart(budget['home_equity'].rename(columns={
             'p5': '5 % des scénarios', 'median': 'Médiane', 'p95': '95 % des scénarios',
         }), SCENARIO_BAND_COLORS), use_container_width=True, config=PLOTLY_CONFIG)
+    care = table['Réduction Ehpad']
+    if care.sum() > 0:
+        st.caption(
+            f"Réduction d'impôt pour frais d'Ehpad : {fr_euros(care.sum())} sur le séjour, "
+            "en euros de chaque année, déjà déduits de l'impôt (colonne « Réduction Ehpad »)."
+        )
+    else:
+        table = table.drop(columns='Réduction Ehpad')
     st.dataframe(table.rename_axis("Année").style.format(fr_amount),
                  use_container_width=True)
     with st.expander("Limites connues du budget"):

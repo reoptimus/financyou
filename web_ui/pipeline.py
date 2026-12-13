@@ -46,7 +46,11 @@ from investment_calculator.modules.household_cash_flow import (
     project_flows,
 )
 from investment_calculator.modules.household_loans import Loan, debt_ratio, loan_schedule
-from investment_calculator.modules.household_tax import household_shares, marginal_rate
+from investment_calculator.modules.household_tax import (
+    household_shares,
+    load_care_home_reduction,
+    marginal_rate,
+)
 from investment_calculator.modules.placement_plan import profile_holdings
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
@@ -121,6 +125,7 @@ def build_projects(rows: Sequence[Mapping[str, Any]]) -> list[Project]:
                 fixed_annual_payment=bool(row.get('fixed_annual_payment',
                                                   row.get('template') == 'loan')),
                 funding_probability=funding_probability(row.get('funding_priority')),
+                care_home=row.get('template') == 'care_home',
             ))
         except ValueError as error:
             raise ValueError(f"Projet « {row['name']} » : {error}") from error
@@ -153,6 +158,7 @@ def work_changes_by_earner(
 def build_budget(
     budget: Mapping[str, Any], *, catalog: PlacementCatalog, horizon: int,
     annual_savings_now: float | None = None, inflation: float = 0.0,
+    care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
 ) -> pd.DataFrame:
     """
     Budget du foyer à partir de la saisie de la page Budget.
@@ -174,6 +180,9 @@ def build_budget(
 
     Avec ``inflation`` (hypothèses de marché), la saisie est en euros
     d'aujourd'hui et le budget en euros de chaque année (ADR 0005).
+
+    ``care_home_costs`` : frais d'Ehpad de chaque personne hébergée, en euros
+    d'aujourd'hui (voir :func:`care_home_costs`), pour la réduction d'impôt.
 
     Raises:
         ValueError: saisie refusée par :mod:`household_budget` ; le message dit
@@ -218,8 +227,30 @@ def build_budget(
         properties=properties,
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
         inflation=inflation,
+        care_home_costs=care_home_costs,
     )
     return table
+
+
+CARE_HOME_NOT_COUNTED = (
+    "Réduction d'impôt pour frais d'Ehpad non comptée : ses valeurs, dans le régime "
+    "fiscal, n'ont pas encore été validées. L'impôt des années de séjour est donc "
+    "surestimé du montant de cette réduction."
+)
+CARE_HOME_COUNTED = (
+    "Réduction d'impôt pour frais d'Ehpad comptée, dans la limite de l'impôt dû : "
+    "chaque projet « Maison de retraite » est une personne hébergée, son reste à charge "
+    "est supposé net des aides (APA, aide au logement) et l'établissement ouvrir droit "
+    "à la réduction (Ehpad, unité de soins de longue durée)."
+)
+
+
+def care_home_costs(projects: Sequence[Project], horizon: int) -> list[np.ndarray]:
+    """
+    Frais annuels de chaque projet « Maison de retraite », années 0 à
+    ``horizon``, en euros d'aujourd'hui : un projet par personne hébergée.
+    """
+    return [project_flows(replace(p, inflation=0.0), horizon) for p in projects if p.care_home]
 
 
 def _bands(equity: np.ndarray) -> pd.DataFrame:
@@ -806,11 +837,15 @@ def run_projection(
         # Sans versements au profil, aucune épargne actuelle n'est connue : le
         # budget exige alors ses dépenses courantes.
         has_schedule = bool(profile_config.get('contribution_schedule'))
+        stays = care_home_costs(projects, horizon)
         table = build_budget(budget, catalog=catalog, horizon=horizon,
                              annual_savings_now=float(flows[0]) if has_schedule else None,
-                             inflation=inflation)
+                             inflation=inflation, care_home_costs=stays)
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
                 + (RENTAL_GAPS if budget.get('properties') else []))
+        if stays:
+            counted = load_care_home_reduction(catalog.regime) is not None
+            gaps = [*gaps, CARE_HOME_COUNTED if counted else CARE_HOME_NOT_COUNTED]
         budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
                                           'indicators': budget_indicators(table)}
         if budget.get('properties'):

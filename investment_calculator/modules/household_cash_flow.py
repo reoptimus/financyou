@@ -74,6 +74,9 @@ class Project:
         funding_probability: part des scénarios dans lesquels l'argent retiré
             pour ce projet doit suffire à le payer (ADR 0006, enjeu) ; ``None`` :
             aucune exigence, l'aversion de la durée s'applique.
+        care_home: frais de dépendance et d'hébergement d'une personne du
+            foyer en établissement (modèle « Maison de retraite ») : ils
+            ouvrent la réduction d'impôt du régime, comptée au budget.
     """
 
     name: str
@@ -85,6 +88,7 @@ class Project:
     inflation: float = 0.0
     fixed_annual_payment: bool = False
     funding_probability: float | None = None
+    care_home: bool = False
 
     def __post_init__(self) -> None:
         if self.funding_probability is not None and not 0 < self.funding_probability < 1:

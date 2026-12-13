@@ -55,8 +55,11 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "KNOWN_GAPS",
+    "CareHomeReduction",
     "HouseholdShares",
+    "care_home_tax_advantages",
     "child_tax_advantages",
+    "load_care_home_reduction",
     "household_shares",
     "income_tax_by_year",
     "marginal_rate",
@@ -299,6 +302,78 @@ def child_tax_advantages(
                 school = advantages["schooling_reduction"]
                 target = credit if school["refundable"] else reduction
                 target[year] += float(reached[-1]["amount"])
+    return reduction, credit
+
+
+@dataclass(frozen=True)
+class CareHomeReduction:
+    """
+    Réduction d'impôt pour frais de dépendance et d'hébergement en
+    établissement (``income_tax.care_home_reduction`` du régime), validée.
+    """
+
+    validated_by: str
+    rate: float
+    expense_cap_per_person: float
+    refundable: bool
+
+
+def load_care_home_reduction(regime: TaxRegime) -> CareHomeReduction | None:
+    """
+    Règle de la réduction d'impôt pour frais d'Ehpad, ou ``None`` si le régime
+    ne la décrit pas ou si personne ne l'a validée : elle n'est alors pas
+    comptée, et l'appelant déclare la lacune.
+    """
+    section = regime.document["income_tax"].get("care_home_reduction")
+    if section is None:
+        logger.info("Le régime %s ne décrit pas la réduction pour frais d'Ehpad", regime.id)
+        return None
+    validated_by = section["validation"].get("validated_by")
+    if not validated_by:
+        logger.info("Réduction pour frais d'Ehpad du régime %s non validée : non comptée",
+                    regime.id)
+        return None
+    return CareHomeReduction(
+        validated_by=str(validated_by),
+        rate=float(section["rate"]),
+        expense_cap_per_person=float(section["expense_cap_per_person"]),
+        refundable=bool(section["refundable"]),
+    )
+
+
+def care_home_tax_advantages(
+    rule: CareHomeReduction, costs_by_person: Sequence[Sequence[float] | np.ndarray], *,
+    horizon: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Réduction (ou crédit) d'impôt pour frais d'Ehpad, années 0 à ``horizon``.
+
+    Args:
+        costs_by_person: pour chaque personne hébergée, ses frais annuels de
+            dépendance et d'hébergement, aides déduites, années 0 à
+            ``horizon``, en euros d'aujourd'hui : le plafond du régime
+            s'applique à ces montants.
+
+    Returns:
+        ``(reduction, credit)`` en euros d'aujourd'hui : une réduction ne fait
+        qu'annuler l'impôt, un crédit est restitué au-delà (champ
+        ``refundable`` du régime).
+
+    Raises:
+        ValueError: une série de frais n'a pas ``horizon + 1`` années, ou
+            porte un montant négatif.
+    """
+    reduction = np.zeros(horizon + 1)
+    credit = np.zeros(horizon + 1)
+    for costs in costs_by_person:
+        values = np.asarray(costs, dtype=float)
+        if values.shape != (horizon + 1,) or (values < 0).any():
+            raise ValueError(
+                f"Frais d'Ehpad sur {values.size} années : donnez un montant positif ou "
+                f"nul par année, de 0 à {horizon}."
+            )
+        target = credit if rule.refundable else reduction
+        target += np.minimum(values, rule.expense_cap_per_person) * rule.rate
     return reduction, credit
 
 
