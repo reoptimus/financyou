@@ -54,15 +54,19 @@ class DeathSocialContributions:
     """Prélèvements sociaux dus au décès sur les gains de certaines enveloppes."""
 
     validated_by: str | None
-    wrappers: tuple[str, ...]
-    rate: float
+    rates: dict[str, float]
+
+    @property
+    def wrappers(self) -> tuple[str, ...]:
+        """Enveloppes dont les gains supportent les prélèvements au décès."""
+        return tuple(self.rates)
 
     def on_gains(self, wrapper: str, value: Any, basis: Any) -> Any:
         """Prélèvements dus sur les gains (valeur moins prix de revient, plancher nul)."""
-        if wrapper not in self.wrappers:
+        if wrapper not in self.rates:
             return 0.0 * value
         gain = value - basis
-        return self.rate * (gain * (gain > 0))
+        return self.rates[wrapper] * (gain * (gain > 0))
 
 
 def load_death_social_contributions(
@@ -70,7 +74,8 @@ def load_death_social_contributions(
 ) -> DeathSocialContributions | None:
     """
     Prélèvements sociaux dus au décès (``inheritance.social_contributions_at_death``),
-    au taux des revenus du capital du régime.
+    au taux social des retraits de chaque enveloppe (:meth:`TaxRegime.wrapper_social_rate`) :
+    le taux dérogatoire pour l'assurance-vie, le taux de droit commun pour le PEA.
 
     Returns:
         ``None`` si le régime ne les décrit pas ou s'ils ne sont pas validés :
@@ -87,8 +92,7 @@ def load_death_social_contributions(
         return None
     return DeathSocialContributions(
         validated_by=str(validated_by),
-        wrappers=tuple(str(w) for w in section["wrappers"]),
-        rate=float(regime.document["social_contributions"]["investment_income"]["rate"]),
+        rates={str(w): regime.wrapper_social_rate(str(w)) for w in section["wrappers"]},
     )
 
 

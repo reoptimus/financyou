@@ -154,7 +154,7 @@ def test_prelevements_au_deces_valides_par_une_personne() -> None:
 def test_prelevements_au_deces_lus_dans_le_regime() -> None:
     social = _validated_social()
     assert social.wrappers == ("assurance_vie", "pea")
-    assert social.rate == pytest.approx(0.172)
+    assert social.rates == pytest.approx({"assurance_vie": 0.172, "pea": 0.172})
 
 
 def test_prelevements_au_deces_sur_les_gains(rules) -> None:

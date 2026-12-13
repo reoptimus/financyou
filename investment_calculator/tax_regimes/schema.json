@@ -556,6 +556,20 @@
         "deductible_share": {
           "$ref": "#/$defs/rate",
           "description": "Fraction de la contribution déductible du revenu imposable."
+        },
+        "reduced_rate": {
+          "type": "object",
+          "description": "Taux dérogatoire, inférieur au taux de droit commun (rate), pour une liste fermée de revenus. Une règle de retrait y renvoie par social_rate = \"reduced\" ; applies_to liste les revenus hors enveloppe qui le supportent (par exemple rental_income). Absent : le taux de droit commun s'applique partout.",
+          "required": ["rate", "applies_to"],
+          "additionalProperties": false,
+          "properties": {
+            "rate": { "$ref": "#/$defs/rate" },
+            "applies_to": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/incomeCategory" }
+            },
+            "reference": { "type": "string" }
+          }
         }
       }
     },
@@ -657,8 +671,9 @@
               "social_rate": {
                 "oneOf": [
                   { "$ref": "#/$defs/rate" },
-                  { "enum": ["standard", "none"] }
-                ]
+                  { "enum": ["standard", "reduced", "none"] }
+                ],
+                "description": "Taux, ou renvoi au taux de droit commun (standard) ou dérogatoire (reduced) de social_contributions.investment_income, ou none."
               },
               "penalty_rate": { "$ref": "#/$defs/rate" },
               "allowance": {

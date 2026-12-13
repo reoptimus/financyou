@@ -147,7 +147,7 @@ def rental_income_tax_rate(regime: TaxRegime, profile: TaxProfile) -> float:
             "marginale du foyer, que ce profil ne donne pas : renseignez "
             "TaxProfile.marginal_income_tax_rate, ou retirez ces placements du catalogue."
         )
-    return profile.marginal_income_tax_rate + regime.social_rate
+    return profile.marginal_income_tax_rate + regime.social_rate_for("rental_income")
 
 
 def without_unpriced_placements(

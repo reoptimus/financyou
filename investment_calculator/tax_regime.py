@@ -419,8 +419,44 @@ class TaxRegime:
 
     @property
     def social_rate(self) -> float:
-        """Taux des contributions sociales sur les revenus du capital."""
+        """Taux de droit commun des contributions sociales sur les revenus du capital."""
         return float(self.document["social_contributions"]["investment_income"]["rate"])
+
+    @property
+    def reduced_social_rate(self) -> float:
+        """
+        Taux dérogatoire des contributions sociales (``investment_income.reduced_rate``).
+
+        Un régime qui n'en déclare pas applique son taux de droit commun partout.
+        """
+        reduced = self.document["social_contributions"]["investment_income"].get("reduced_rate")
+        return self.social_rate if reduced is None else float(reduced["rate"])
+
+    def social_rate_for(self, category: str) -> float:
+        """Taux social d'un revenu perçu hors enveloppe (par exemple ``rental_income``)."""
+        reduced = self.document["social_contributions"]["investment_income"].get("reduced_rate")
+        if reduced is not None and category in reduced["applies_to"]:
+            return float(reduced["rate"])
+        return self.social_rate
+
+    def wrapper_social_rate(self, wrapper_id: str) -> float:
+        """
+        Taux social unique des gains d'une enveloppe, toutes règles de retrait confondues.
+
+        Raises:
+            KeyError: l'enveloppe est inconnue du régime.
+            TaxRegimeError: l'enveloppe n'a pas de règle de retrait, ou ses règles
+                portent des taux sociaux différents.
+        """
+        rules = self.wrapper(wrapper_id).get("withdrawal_rules") or []
+        rates = {self.resolve_social_rate(rule) for rule in rules}
+        if len(rates) != 1:
+            raise TaxRegimeError(
+                f"Enveloppe {wrapper_id!r} du régime {self.id} : taux sociaux {sorted(rates)} "
+                "dans ses règles de retrait, un seul attendu. Donnez le même social_rate à "
+                "toutes ses règles, ou précisez la règle à appliquer."
+            )
+        return rates.pop()
 
     @property
     def flat_tax_enabled(self) -> bool:
@@ -718,6 +754,8 @@ class TaxRegime:
             return float(spec)
         if spec == "standard":
             return self.social_rate
+        if spec == "reduced":
+            return self.reduced_social_rate
         if spec == "none":
             return 0.0
         raise TaxRegimeError(f"Renvoi de taux social inconnu : {spec!r}")

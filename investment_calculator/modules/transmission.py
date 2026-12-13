@@ -62,8 +62,8 @@ KNOWN_GAPS = [
 
 SOCIAL_GAP = ("Prélèvements sociaux dus au décès (gains de l'assurance-vie et du PEA) non "
               "comptés : leur règle n'est pas encore validée dans le régime fiscal.")
-SOCIAL_COUNTED = ("Prélèvements sociaux dus au décès comptés sur les gains de {wrappers}, "
-                  "au taux de {rate} ; un PER suit en réalité ses propres règles.")
+SOCIAL_COUNTED = ("Prélèvements sociaux dus au décès comptés sur les gains de {rates} ; "
+                  "un PER suit en réalité ses propres règles.")
 
 
 @dataclass(frozen=True)
@@ -199,7 +199,8 @@ def transmission(
         insurance[k] = result.per_child.life_insurance
     gross, taxes, insurance = gross * parents, taxes * parents, insurance * parents
     gaps = [*KNOWN_GAPS, SOCIAL_GAP if social is None else SOCIAL_COUNTED.format(
-        wrappers=", ".join(social.wrappers), rate=f"{social.rate * 100:.1f} %".replace(".", ","))]
+        rates=", ".join(f"{wrapper} au taux de {rate * 100:.1f} %".replace(".", ",")
+                        for wrapper, rate in social.rates.items()))]
     logger.info("Transmission à %d enfant(s) : net médian %.0f € d'aujourd'hui par enfant",
                 children, float(np.median(gross - taxes)))
     return Transmission(children=children, parents=parents, gross_per_child=gross,

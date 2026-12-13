@@ -549,5 +549,6 @@ def rental_social_tax(regime: TaxRegime, taxable_rent: Sequence[float]) -> np.nd
             "loyers. S'ils les frappent, ajoutez rental_income à "
             "social_contributions.investment_income.applies_to."
         )
-    tax: np.ndarray = np.asarray(taxable_rent, dtype=float) * regime.social_rate
+    rate = regime.social_rate_for("rental_income")
+    tax: np.ndarray = np.asarray(taxable_rent, dtype=float) * rate
     return tax
