@@ -1,0 +1,31 @@
+table,sex,generation,group,label,share_population,p0,p1,p2,p3,p4plus,mean,mean_parents
+annexe1,F,1931-1935,ensemble,Ensemble des femmes,,12.7,17.6,26.9,20.9,21.9,2.48,2.84
+annexe1,F,1936-1940,ensemble,Ensemble des femmes,,11.7,18.4,30.1,21.3,18.5,2.36,2.68
+annexe1,F,1941-1945,ensemble,Ensemble des femmes,,11.6,19.0,36.4,19.8,13.3,2.17,2.45
+annexe1,F,1946-1950,ensemble,Ensemble des femmes,,11.9,20.7,38.5,18.5,10.4,2.03,2.31
+annexe1,F,1951-1955,ensemble,Ensemble des femmes,,12.0,20.4,37.8,19.8,10.0,2.03,2.31
+annexe1,F,1956-1960,ensemble,Ensemble des femmes,,12.3,19.3,37.5,20.5,10.5,2.05,2.33
+annexe1,F,1961-1965,ensemble,Ensemble des femmes,,13.5,18.2,38.9,20.2,9.2,1.99,2.30
+annexe1,M,1931-1935,ensemble,Ensemble des hommes,,13.5,17.4,29.5,20.3,19.4,2.34,2.71
+annexe1,M,1936-1940,ensemble,Ensemble des hommes,,13.5,18.0,32.8,21.0,14.7,2.20,2.54
+annexe1,M,1941-1945,ensemble,Ensemble des hommes,,12.8,18.4,35.6,20.6,12.6,2.12,2.43
+annexe1,M,1946-1950,ensemble,Ensemble des hommes,,14.0,19.4,37.3,19.2,10.2,2.00,2.32
+annexe1,M,1951-1955,ensemble,Ensemble des hommes,,15.6,18.0,36.9,20.0,9.5,1.95,2.31
+annexe1,M,1956-1960,ensemble,Ensemble des hommes,,17.9,16.9,36.7,19.7,8.8,1.89,2.30
+annexe1,M,1961-1965,ensemble,Ensemble des hommes,,20.6,17.2,36.2,18.5,7.5,1.79,2.26
+annexe3,F,1961-1965,agriculteur,Agricultrice,1.0,12.5,15.1,41.3,23.6,7.5,2.04,2.34
+annexe3,F,1961-1965,artisan_commercant,"Artisane, commerçante, chef d'entreprise",3.8,11.5,23.4,37.9,20.2,6.9,1.92,2.17
+annexe3,F,1961-1965,cadre,"Cadre, profession intellectuelle supérieure",10.8,17.4,19.6,41.8,17.6,3.6,1.71,2.07
+annexe3,F,1961-1965,profession_intermediaire,Profession intermédiaire,22.7,14.5,18.4,43.8,18.1,5.2,1.83,2.14
+annexe3,F,1961-1965,employe,Employée,40.8,12.1,18.4,39.5,21.1,9.0,2.01,2.29
+annexe3,F,1961-1965,ouvrier,Ouvrière,9.4,14.6,17.5,36.1,20.6,11.3,2.02,2.37
+annexe3,F,1961-1965,inactif,Inactive,11.6,13.6,15.7,26.1,22.6,22.0,2.43,2.82
+annexe3,F,1961-1965,ensemble,Ensemble,100.0,13.5,18.2,38.9,20.2,9.2,1.99,2.30
+annexe3,M,1961-1965,agriculteur,Agriculteur,2.9,17.4,15.5,38.3,24.8,4.0,1.84,2.23
+annexe3,M,1961-1965,artisan_commercant,"Artisan, commerçant, chef d'entreprise",10.2,14.0,18.4,40.2,18.3,9.2,1.96,2.27
+annexe3,M,1961-1965,cadre,"Cadre, profession intellectuelle supérieure",18.3,17.5,13.6,40.6,21.4,7.0,1.89,2.29
+annexe3,M,1961-1965,profession_intermediaire,Profession intermédiaire,21.3,16.7,18.7,40.1,19.0,5.6,1.80,2.17
+annexe3,M,1961-1965,employe,Employé,10.1,26.4,17.1,33.0,16.8,6.7,1.63,2.22
+annexe3,M,1961-1965,ouvrier,Ouvrier,32.9,22.0,18.7,33.0,17.2,9.2,1.79,2.29
+annexe3,M,1961-1965,inactif,Inactif,4.4,47.2,12.9,17.2,14.5,8.1,1.29,2.45
+annexe3,M,1961-1965,ensemble,Ensemble,100.0,20.6,17.2,36.2,18.5,7.5,1.79,2.26
