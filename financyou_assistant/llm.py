@@ -188,7 +188,6 @@ def make_client(config: LLMConfig, sdk_client: Any = None) -> LLMClient:
         from financyou_assistant.providers.anthropic_client import AnthropicClient
 
         return AnthropicClient(config, sdk_client)
-    raise NotImplementedError(
-        "L'adaptateur compatible OpenAI arrive dans la sous-étape suivante : "
-        "utilisez provider='anthropic' d'ici là."
-    )
+    from financyou_assistant.providers.openai_client import OpenAICompatibleClient
+
+    return OpenAICompatibleClient(config, sdk_client)
