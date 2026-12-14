@@ -9,11 +9,17 @@ CSP). C'est une suggestion : rien n'est rempli à la place de l'utilisateur.
 
 Choix de seb (2026-12-09) : âge saisi avec cette suggestion ; un âge de décès
 tiré au hasard par scénario viendra en mode expert.
+
+Choix de seb (2026-12-13) : d'abord une analyse, sans changer le plan.
+:func:`death_age_outlook` donne la loi de l'âge de décès, d'une personne ou du
+dernier survivant d'un couple, pour dire en mode expert combien de fois la vie
+dure plus longtemps que l'âge de fin choisi. Le tirage par scénario suivra.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -22,9 +28,17 @@ from investment_calculator.modules.agent_profiles import AgentData, load_agent_d
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "COUPLE_GAP",
     "KNOWN_GAPS",
+    "DeathAgeOutlook",
+    "PRUDENCE_SURVIVAL_PROBABILITY",
+    "RANDOM_COUPLE_GAP",
+    "RANDOM_GAPS",
     "SEXES",
     "SUGGESTED_SURVIVAL_PROBABILITY",
+    "death_age_outlook",
+    "draw_death_ages",
+    "prudence_age",
     "survival_curve",
     "suggested_death_age",
 ]
@@ -43,6 +57,80 @@ KNOWN_GAPS = [
     "sociale (jusqu'à six ans à 35 ans entre cadres et ouvriers) n'est pas appliqué.",
     "La table s'arrête à 104 ans : au-delà, aucun âge n'est suggéré.",
 ]
+
+PRUDENCE_SURVIVAL_PROBABILITY = 0.1
+"""Âge tiré au hasard (choix de seb du 2026-12-13) : le plan finance les dépenses
+jusqu'à l'âge qu'on n'atteint qu'une fois sur 10 ; au-delà, il ne finance plus."""
+
+RANDOM_GAPS = [
+    "Âge de décès tiré au hasard : la table s'arrête à 104 ans ; un décès plus tardif "
+    "est compté à 104 ans.",
+    "Âge de décès tiré au hasard : il est tiré indépendamment des scénarios économiques.",
+]
+
+RANDOM_COUPLE_GAP = (
+    "Âge de décès tiré au hasard, couple : seul le dernier décès est tiré. Pensions, "
+    "dépenses et séjours en Ehpad des deux continuent jusqu'à l'âge de prudence ; le "
+    "premier décès (pension de réversion, moitié de la succession) n'est pas modélisé."
+)
+
+COUPLE_GAP = (
+    "Couple : deux personnes du même âge, de durées de vie indépendantes, lues dans la "
+    "table de l'ensemble de la population. Le sexe et l'âge du conjoint ne sont pas "
+    "demandés : un écart d'âge ou une femme plus jeune allongerait la durée du dernier "
+    "survivant."
+)
+
+
+@dataclass(frozen=True)
+class DeathAgeOutlook:
+    """
+    Loi de l'âge de décès, d'une personne ou du dernier survivant d'un couple.
+
+    Attributes:
+        ages: âges, de l'âge actuel à la fin de la table.
+        alive: probabilité qu'au moins une des personnes soit en vie à chaque âge.
+        couple: dernier survivant d'un couple, ou une seule personne.
+    """
+
+    ages: np.ndarray
+    alive: np.ndarray
+    couple: bool
+
+    def alive_at(self, age: int) -> float | None:
+        """Probabilité d'être (au moins un) encore en vie à ``age`` ; ``None`` hors table."""
+        index = int(age) - int(self.ages[0])
+        if not 0 <= index < self.ages.size:
+            return None
+        return float(self.alive[index])
+
+    def age_with(self, probability: float) -> int | None:
+        """
+        Premier âge où la probabilité d'être (au moins un) en vie tombe à
+        ``probability`` ou moins ; ``None`` si la table s'arrête avant.
+        """
+        below = np.flatnonzero(self.alive <= probability)
+        return None if below.size == 0 else int(self.ages[below[0]])
+
+
+def death_age_outlook(age: int, *, couple: bool, sex: str | None = None,
+                      data: AgentData | None = None) -> DeathAgeOutlook:
+    """
+    Loi de l'âge de décès depuis ``age`` (table de mortalité de l'Insee).
+
+    Pour un couple, c'est l'âge du décès du dernier survivant, les deux étant
+    supposés du même âge, de durées de vie indépendantes et lus dans la même
+    table (:data:`COUPLE_GAP`) : la probabilité qu'au moins un soit en vie vaut
+    ``1 − (1 − S)²``, ``S`` étant la survie d'une personne.
+
+    Raises:
+        ValueError: voir :func:`survival_curve`.
+    """
+    alive = survival_curve(age, sex, data)
+    if couple:
+        alive = 1.0 - (1.0 - alive) ** 2
+    ages = np.arange(age, age + alive.size)
+    return DeathAgeOutlook(ages=ages, alive=alive, couple=couple)
 
 
 def survival_curve(age: int, sex: str | None = None,
@@ -93,3 +181,37 @@ def suggested_death_age(
                     100 * probability)
         return None
     return age + int(below[0])
+
+
+def prudence_age(age: int, *, couple: bool, data: AgentData | None = None) -> int | None:
+    """
+    Âge jusqu'auquel le plan finance les dépenses quand l'âge de décès est tiré
+    au hasard : on n'est (au moins un) encore en vie qu'une fois sur 10.
+    ``None`` si la table s'arrête avant.
+    """
+    return death_age_outlook(age, couple=couple, data=data).age_with(
+        PRUDENCE_SURVIVAL_PROBABILITY)
+
+
+def draw_death_ages(age: int, *, couple: bool, size: int, seed: int = 42,
+                    data: AgentData | None = None) -> np.ndarray:
+    """
+    Âges de décès tirés dans la table de l'Insee (dernier survivant pour un
+    couple, voir :func:`death_age_outlook`), un par scénario, graine fixe.
+
+    On meurt à l'âge ``a`` avec la probabilité ``S(a) − S(a + 1)`` ; la
+    probabilité d'être encore en vie à la fin de la table est comptée à son
+    dernier âge (:data:`RANDOM_GAPS`).
+
+    Raises:
+        ValueError: ``size`` inférieur à 1, ou voir :func:`survival_curve`.
+    """
+    if size < 1:
+        raise ValueError(f"{size} tirage(s) : il en faut au moins un.")
+    outlook = death_age_outlook(age, couple=couple, data=data)
+    alive = outlook.alive
+    probabilities = np.append(alive[:-1] - alive[1:], alive[-1])
+    rng = np.random.default_rng(seed)
+    drawn: np.ndarray = rng.choice(outlook.ages, size=size,
+                                   p=probabilities / probabilities.sum())
+    return drawn

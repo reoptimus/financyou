@@ -42,6 +42,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -212,20 +213,49 @@ def _percent(share: float, decimals: int) -> str:
     return f"{share * 100:.{decimals}f} %".replace(".", ",")
 
 
+def _unit_scaled(
+    variance: Callable[[np.ndarray], float], constraints: WeightConstraints
+) -> Callable[[np.ndarray], float]:
+    """
+    Variance rapportée à sa valeur au point de départ.
+
+    Une variance annuelle vaut de l'ordre de 1e-5 pour un portefeuille prudent :
+    la tolérance absolue de SLSQP (ftol) l'arrête alors loin du minimum. Mise à
+    l'échelle, elle part de 1 ; l'optimum est le même.
+    """
+    scale = variance(constraints.feasible_start())
+    if scale <= 0.0:
+        return variance
+    return lambda w: variance(w) / scale
+
+
+#: Code de retour de SLSQP « Positive directional derivative for linesearch ».
+_SLSQP_LINESEARCH_FAILURE = 8
+
+
 def _solve(
     objective_fn: Callable[[np.ndarray], float],
     constraints: WeightConstraints,
     label: str,
     extra: list[dict[str, object]] | None = None,
 ) -> np.ndarray:
-    result = minimize(
-        objective_fn,
-        constraints.feasible_start(),
+    start = constraints.feasible_start()
+    kwargs: dict[str, Any] = dict(
         method="SLSQP",
         bounds=constraints.bounds,
         constraints=constraints.slsqp_constraints() + (extra or []),
         options={"ftol": 1e-12, "maxiter": 500},
     )
+    result = minimize(objective_fn, start, **kwargs)
+    if result.status == _SLSQP_LINESEARCH_FAILURE:
+        # Une aversion très élevée (plancher de risque relevé jusqu'à la variance
+        # minimale) donne un objectif de grande amplitude : la recherche linéaire
+        # échoue, faute de précision. On résout le même problème, mis à l'échelle
+        # de sa valeur au départ ; l'optimum est inchangé.
+        scale = abs(float(objective_fn(start))) or 1.0
+        logger.info("%s : recherche linéaire en échec, nouvel essai mis à l'échelle (%g)",
+                    label, scale)
+        result = minimize(lambda w: objective_fn(w) / scale, start, **kwargs)
     weights = np.asarray(result.x)
     if not result.success or not constraints.is_feasible(weights, tol=1e-6):
         raise OptimizationError(
@@ -287,7 +317,7 @@ def optimize_horizon(
         lam = _required_param(risk_aversion, "risk_aversion", objective) * horizon
         weights = _solve(lambda w: -(float(w @ mu) - 0.5 * lam * variance(w)), constraints, label)
     elif objective == "min_volatility":
-        weights = _solve(variance, constraints, label)
+        weights = _solve(_unit_scaled(variance, constraints), constraints, label)
     elif objective == "target_return":
         target = _required_param(target_return, "target_return", objective)
         extra: list[dict[str, object]] = [

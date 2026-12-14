@@ -66,15 +66,16 @@ def test_taux_de_l_exemple() -> None:
 
 def test_multiples_recus_par_les_enfants() -> None:
     """
-    PEA : gains soumis aux prélèvements au décès (17,2 %), puis 20 % de droits.
-    Assurance-vie sous l'abattement : prélèvements seulement ; au-delà : 20 % de plus.
+    PEA : gains soumis aux prélèvements au décès (18,6 % depuis la LFSS 2026), puis
+    20 % de droits. Assurance-vie sous l'abattement : prélèvements seulement (17,2 %) ;
+    au-delà : 20 % de plus.
     """
     net = build_heir_returns(_gross(), CATALOG, TaxProfile(invested_amount=10_000.0),
                              [10], _rates(), first_late_horizon=None)
     assert net.placement_ids == [*PLACEMENTS, beyond_allowance_id("av_uc_actions")]
     m = net.multiples[0, 0, :]
     pea, av = _value("pea_actions", 10), _value("av_uc_actions", 10)
-    assert m[0] == pytest.approx((pea - 0.172 * (pea - 1.0)) * 0.8)
+    assert m[0] == pytest.approx((pea - 0.186 * (pea - 1.0)) * 0.8)
     assert m[1] == pytest.approx(av - 0.172 * (av - 1.0))
     assert m[2] == pytest.approx((av - 0.172 * (av - 1.0)) * 0.8)
 

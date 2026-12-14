@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from investment_calculator.modules import agent_household as ah
@@ -157,3 +158,78 @@ def test_bornes_de_centile_lues_dans_la_loi_de_patrimoine() -> None:
     assert 124_800 < ap.wealth_quantile("ensemble", 0.7) < 633_200
     assert bc.wealth_propensity_by_rank(ap.wealth_quantile("ensemble", 0.7) - 1) == 0.013
     assert bc.wealth_propensity_by_rank(ap.wealth_quantile("ensemble", 0.7) + 1) == 0.010
+
+
+# --- Contrainte d'emprunt (W ≥ 0) ---
+
+def _lc(y: list[float], w0: float = 0.0, beta: float = BETA_TEST, r: float = 0.02,
+        **kw: object) -> pd.DataFrame:
+    return bc.lifecycle_consumption(y, w0, risk_aversion=GAMMA_TEST, discount_factor=beta,
+                                    return_rate=r, **kw)  # type: ignore[arg-type]
+
+
+def test_contrainte_sans_effet_si_jamais_debiteur() -> None:
+    """Revenu en baisse à la retraite, ménage patient : il n'emprunte jamais."""
+    y = [30_000.0] * 30 + [15_000.0] * 20
+    free, tied = _lc(y, beta=1 / 1.02), _lc(y, beta=1 / 1.02, no_borrowing=True)
+    assert (free["wealth"] >= 0).all()
+    np.testing.assert_allclose(tied["consumption"], free["consumption"], rtol=1e-12)
+
+
+def test_contrainte_revenu_croissant() -> None:
+    """Revenu croissant : libre, le ménage s'endette ; contraint, jamais."""
+    y = list(np.linspace(15_000.0, 45_000.0, 30)) + [20_000.0] * 15
+    free, tied = _lc(y), _lc(y, no_borrowing=True)
+    assert free["wealth"].min() < -10_000
+    end_wealth = tied["wealth"] + tied["savings"]
+    assert (end_wealth >= -1e-6).all()
+    # Épuisement à la fin de l'horizon, comme sans contrainte.
+    assert end_wealth.iloc[-1] == pytest.approx(0.0, abs=1e-6)
+    # Euler : égalité hors contrainte, inégalité c_{t+1} ≥ c_t·(βR)^(1/γ) quand elle mord.
+    growth = (BETA_TEST * 1.02) ** (1 / GAMMA_TEST)
+    ratio = tied["consumption"].to_numpy()[1:] / tied["consumption"].to_numpy()[:-1]
+    binding = end_wealth.to_numpy()[:-1] < 1e-6
+    np.testing.assert_allclose(ratio[~binding], growth, rtol=1e-10)
+    assert (ratio[binding] >= growth - 1e-12).all()
+    # Utilité : la contrainte ne peut que coûter.
+    def utility(c: pd.Series) -> float:
+        return float(sum(BETA_TEST ** k * ck ** (1 - GAMMA_TEST) / (1 - GAMMA_TEST)
+                         for k, ck in enumerate(c)))
+    assert utility(tied["consumption"]) < utility(free["consumption"])
+
+
+def test_contrainte_impatient_revenu_plat_vit_au_jour_le_jour() -> None:
+    """β(1+r) < 1 et revenu constant : le ménage contraint consomme son revenu."""
+    tied = _lc([30_000.0] * 20, beta=0.9, no_borrowing=True)
+    np.testing.assert_allclose(tied["consumption"], 30_000.0, rtol=1e-12)
+    assert (tied["wealth"].abs() < 1e-6).all()
+
+
+def test_contrainte_egale_optimum_numerique() -> None:
+    """Petit problème : la solution par segments égale l'optimum de SLSQP."""
+    from scipy.optimize import minimize
+
+    y = np.array([10_000.0, 12_000.0, 30_000.0, 40_000.0, 5_000.0, 5_000.0])
+    w0, r, beta = 2_000.0, 0.02, 0.97
+    tied = _lc(list(y), w0, beta=beta, r=r, no_borrowing=True)["consumption"].to_numpy()
+
+    def end_wealth(c: np.ndarray) -> np.ndarray:
+        w, out = w0, []
+        for yt, ct in zip(y, c, strict=True):
+            out.append(w + yt - ct)
+            w = (w + yt - ct) * (1 + r)
+        return np.array(out)
+
+    # Optimisation en milliers d'euros, pour un problème bien conditionné.
+    res = minimize(lambda c: -sum(beta ** k * ck ** (1 - GAMMA_TEST) / (1 - GAMMA_TEST)
+                                  for k, ck in enumerate(c)),
+                   x0=y / 1e3 * 0.9, bounds=[(1e-3, None)] * len(y),
+                   constraints=[{"type": "ineq", "fun": lambda c: end_wealth(c * 1e3) / 1e3}],
+                   method="SLSQP", options={"ftol": 1e-15, "maxiter": 1000})
+    assert res.success
+    np.testing.assert_allclose(tied, res.x * 1e3, rtol=1e-5)
+
+
+def test_contrainte_patrimoine_initial_negatif_refuse() -> None:
+    with pytest.raises(ValueError, match="contrainte d'emprunt"):
+        _lc([30_000.0] * 5, -1_000.0, no_borrowing=True)
