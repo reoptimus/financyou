@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": null,
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
   "id": "pb-02-couple-proprietaire-deux-enfants",
   "summary": "Couple propriétaire avec crédit et deux enfants scolarisés. Pièges : mensualité à annualiser, taux en pourcentage, âge de l'utilisateur et non du conjoint.",
   "messages": [
