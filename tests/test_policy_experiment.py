@@ -111,6 +111,50 @@ def test_agregation_par_csp() -> None:
         pe.aggregate_fiscal_cost(costs, pd.Series({"cadre": 1.0}))
 
 
+def test_ramener_dans_les_plafonds() -> None:
+    """300 000 € de PEA sous un plafond de 150 000 € : la moitié passe en CTO actions."""
+    w = pd.Series({"pea_actions": 0.6, "cto_obligations": 0.4})
+    out = pe.within_base_limits(w, CATALOG, 500_000)
+    assert out["pea_actions"] * 500_000 == pytest.approx(150_000)
+    assert out["cto_actions"] == pytest.approx(0.3)
+    assert out.sum() == pytest.approx(1.0)
+    assert pe.within_base_limits(w, CATALOG, 100_000).equals(w.astype(float))
+
+
+def test_decomposition_mecanique_et_comportement(gross) -> None:  # type: ignore[no-untyped-def]
+    reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
+    profile = TaxProfile(invested_amount=600_000, marginal_income_tax_rate=0.3)
+    e = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                         total_contributions=600_000, risk_aversion=3.0)
+    assert e.mechanical_cost + e.behavioral_cost == pytest.approx(e.fiscal_cost)
+    assert e.fiscal_cost_by_scenario.mean() == pytest.approx(e.fiscal_cost)
+    # Plus de PEA à allocation donnée : l'État perd (PEA moins imposé que le CTO).
+    assert e.weights_reform["pea_actions"] * 600_000 > 150_000
+    assert e.mechanical_cost > 0
+
+
+def test_intervalle_bootstrap() -> None:
+    import numpy as np
+    costs = pd.DataFrame({"csp": ["cadre"] * 4 + ["ouvrier"] * 2, "agent": range(6),
+                          "horizon": [10] * 6, "v": [100.0, 120.0, 80.0, 100.0, 0.0, 0.0],
+                          "nul": [0.0] * 6})
+    households = pd.Series({"cadre": 10.0, "ouvrier": 5.0})
+    out = pe.bootstrap_fiscal_cost(costs, households, n_boot=200, rng=np.random.default_rng(0))
+    assert out.loc["v", "estimate"] == pytest.approx(100.0)
+    assert out.loc["v", "low"] <= 100.0 <= out.loc["v", "high"]
+    assert bool(out.loc["v", "significant"])
+    assert not bool(out.loc["nul", "significant"])
+
+
+def test_agregation_par_scenario() -> None:
+    index = pd.MultiIndex.from_tuples([("cadre", "s0"), ("cadre", "s1"),
+                                       ("ouvrier", "s0"), ("ouvrier", "s1")])
+    mean = pd.DataFrame({"v": [10.0, -2.0, 1.0, 1.0]}, index=index)
+    out = pe.aggregate_by_scenario(mean, pd.Series({"cadre": 100.0, "ouvrier": 10.0}))
+    assert out.loc["s0", "v"] == pytest.approx(1010.0)
+    assert out.loc["s1", "v"] == pytest.approx(-190.0)
+
+
 def test_versements_existants_reduisent_la_place_du_pea(gross) -> None:  # type: ignore[no-untyped-def]
     """Sans versement existant, 100 000 € tiennent dans le PEA ; avec 120 000 € déjà
     versés, il ne reste que 30 000 € de place et relever le plafond rapporte."""
@@ -165,3 +209,11 @@ def test_pea_existant_refuse_un_regime_sans_plafond() -> None:
     reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
     with pytest.raises(ValueError, match="plafond PEA"):
         pe.draw_existing_pea(True, 1e6, reform.regime, np.random.default_rng(0))
+
+
+def test_ramener_dans_les_plafonds_avec_versements_existants() -> None:
+    """120 000 € déjà versés : il ne reste que 30 000 € de place dans le PEA."""
+    w = pd.Series({"pea_actions": 0.5, "cto_obligations": 0.5})
+    out = pe.within_base_limits(w, CATALOG, 100_000, existing_contributions={"pea": 120_000})
+    assert out["pea_actions"] * 100_000 == pytest.approx(30_000)
+    assert out["cto_actions"] == pytest.approx(0.2)
