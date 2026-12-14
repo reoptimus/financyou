@@ -523,10 +523,10 @@ class TestStochasticScenarioGeneration:
             'use_stochastic': True,
             'currency': 'EUR',
         }
-        filtered = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
-        kept = scenario_generator.ScenarioGenerator(random_seed=42).generate(
-            {**config, 'filter_explosive_rates': False}
+        filtered = scenario_generator.ScenarioGenerator(random_seed=42).generate(
+            {**config, 'filter_explosive_rates': True}
         )
+        kept = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
 
         info = kept['metadata']['calibration_info']
         assert info['filter_explosive_rates'] is False
@@ -627,7 +627,9 @@ class TestStochasticScenarioGeneration:
         Régression : la régénération des chemins hors bornes exigeait qu'une
         seule tentative fournisse tous les remplacements. Avec la calibration
         sur swaptions, 14 % des chemins sortent de [-5 %, 10 %] sur 30 ans au
-        pas annuel, et aucune tentative n'y parvenait (RuntimeError).
+        pas annuel, et aucune tentative n'y parvenait (RuntimeError). Le
+        filtre n'est plus le défaut (il biaise la mesure risque-neutre) mais
+        reste disponible.
         """
         config = {
             'num_scenarios': 1000,
@@ -635,6 +637,7 @@ class TestStochasticScenarioGeneration:
             'timestep': 1.0,
             'use_stochastic': True,
             'currency': 'EUR',
+            'filter_explosive_rates': True,
         }
         results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
         info = results['metadata']['calibration_info']
@@ -642,6 +645,52 @@ class TestStochasticScenarioGeneration:
         assert results['scenarios']['scenario_id'].nunique() == 1000
         rates = results['scenarios']['interest_rate']
         assert rates.max() <= 0.10 + 1e-9
+
+    @pytest.mark.parametrize('filter_explosive_rates', [False, True])
+    def test_garde_de_martingale_au_pas_de_l_application(self, filter_explosive_rates):
+        """
+        Garde du socle risque-neutre (chantier GSE, PR A1), au pas annuel de
+        l'application : taux, actions et immobilier déflatés restent des
+        martingales, à 4 erreurs types près dès que l'écart dépasse 0,5 %.
+
+        Le filtre des taux explosifs retire les chemins hors [-5 %, 10 %] et
+        les remplace : il tronque la loi des taux et biaise tout le GSE. Sur
+        20 000 scénarios (graine 42, courbe EIOPA 2018), E[D(30)] / P(0, 30)
+        vaut 1,059 avec le filtre (0,992 sans), l'indice actions déflaté 0,966
+        (1,003 sans), l'indice immobilier 1,041 (0,994 sans). Le filtre n'est
+        donc plus appliqué par défaut ; ce test échoue s'il le redevient.
+
+        20 000 scénarios : à 1 000, l'erreur type immobilière à 30 ans est de
+        2 % et ne permet pas de séparer un biais de quelques pour cent du
+        bruit. La réduction de variance (PR A4) ramènera ce test à 1 000.
+        """
+        config = {
+            'num_scenarios': 20_000,
+            'time_horizon': 30,
+            'timestep': 1.0,
+            'use_stochastic': True,
+            'currency': 'EUR',
+        }
+        if filter_explosive_rates:
+            config['filter_explosive_rates'] = True
+        results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
+        martingale = results['diagnostics']['martingale_test']
+
+        if filter_explosive_rates:
+            failing = [name for name in ('rates', 'equity', 'real_estate')
+                       if not martingale[name]['passes']]
+            assert failing == ['rates', 'equity', 'real_estate'], (
+                f"Le filtre devrait biaiser les trois composants ; échouent : {failing}"
+            )
+            return
+        for name in ('rates', 'equity', 'real_estate'):
+            component = martingale[name]
+            assert component['passes'], (
+                f"{name} : la valeur déflatée s'écarte de sa cible de "
+                f"{component['max_relative_deviation']:.2%} au pire point "
+                f"({component['max_standard_errors']:.1f} erreurs types) : "
+                "le GSE n'est plus risque-neutre au pas annuel."
+            )
 
     def test_martingale_equity_est_risque_neutre(self):
         """

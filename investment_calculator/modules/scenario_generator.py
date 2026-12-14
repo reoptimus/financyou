@@ -12,7 +12,7 @@ INPUT STRUCTURE:
     'calibration_date': str,        # Date for EIOPA curve calibration (YYYY-MM-DD)
     'currency': str,                # Currency for calibration (e.g., 'EUR', 'USD')
     'correlation_matrix': dict,     # Cross-asset correlations (optional)
-    'filter_explosive_rates': bool, # Stochastique : retirer les taux hors bornes (défaut True)
+    'filter_explosive_rates': bool, # Stochastique : retirer les taux hors bornes (défaut False)
     'economic_params': {
         'mean_reversion_speed': float,    # Hull-White parameter
         'volatility': float,              # Interest rate volatility
@@ -87,6 +87,16 @@ from investment_calculator.stochastic_models import (
 # Journalisation : logger nommé d'après le module, il hérite donc de la
 # configuration posée par investment_calculator.logging_config.configure_logging().
 logger = logging.getLogger(__name__)
+
+# Seuil du test de martingale, en erreurs types Monte-Carlo, au pire point de
+# la grille. Quatre erreurs types laissent passer le bruit d'échantillonnage
+# sur une trentaine de dates corrélées, pas un biais de quelques pour cent.
+MARTINGALE_MAX_STANDARD_ERRORS = 4.0
+# Écart relatif en deçà duquel un écart, même significatif, est jugé sans
+# portée : 0,5 % d'un prix. Au pas annuel, la discrétisation des taux laisse
+# un biais de cet ordre à 30 ans, que l'erreur type devient assez fine pour
+# détecter au-delà de 10 000 scénarios.
+MARTINGALE_IMMATERIAL_DEVIATION = 0.005
 
 
 class ScenarioGenerator:
@@ -258,10 +268,12 @@ class ScenarioGenerator:
             'currency': config.get('currency', 'USD'),
             'yield_curve_id': config.get('yield_curve_id'),
             'correlation_matrix': config.get('correlation_matrix', {}),
-            # Chemin stochastique : retirer et régénérer les chemins de taux
-            # hors bornes (comportement historique), ou les garder. Voir
+            # Chemin stochastique : garder tous les chemins de taux (défaut),
+            # ou retirer et régénérer ceux hors bornes. Le tri biaise la
+            # mesure risque-neutre (zéro-coupon à 30 ans surévalué de 14 % au
+            # pas annuel) : il n'est plus appliqué par défaut. Voir
             # HullWhiteModel.generate_scenarios(filter_explosive=...).
-            'filter_explosive_rates': bool(config.get('filter_explosive_rates', True)),
+            'filter_explosive_rates': bool(config.get('filter_explosive_rates', False)),
             'economic_params': {}
         }
 
@@ -869,23 +881,27 @@ class ScenarioGenerator:
         n_scenarios, n_steps = deflators.shape
         p0t = np.asarray(P0t, dtype=float)[:n_steps]
 
-        result: dict = {
-            'rates': self._martingale_deviation(deflators.mean(axis=0), p0t)
-        }
+        result: dict = {'rates': self._martingale_deviation(deflators, p0t)}
 
         if equity_index is not None:
-            deflated_equity = (deflators * equity_index).mean(axis=0)
             target = np.full(n_steps, float(equity_index[:, 0].mean()))
-            result['equity'] = self._martingale_deviation(deflated_equity, target)
+            result['equity'] = self._martingale_deviation(deflators * equity_index, target)
 
         if real_estate_index is not None:
-            deflated_re = (deflators * real_estate_index).mean(axis=0)
             target = np.full(n_steps, float(real_estate_index[:, 0].mean()))
-            result['real_estate'] = self._martingale_deviation(deflated_re, target)
+            result['real_estate'] = self._martingale_deviation(
+                deflators * real_estate_index, target
+            )
 
+        # Un écart relatif fixe ne dit rien à lui seul : à 1 000 scénarios,
+        # l'erreur type Monte-Carlo dépasse 1 % à 30 ans pour l'immobilier.
+        # Un écart échoue s'il est à la fois significatif (au-delà de
+        # MARTINGALE_MAX_STANDARD_ERRORS erreurs types) et matériel (au-delà
+        # de MARTINGALE_IMMATERIAL_DEVIATION), à une même date.
         for component in result.values():
             component['tolerance'] = tolerance
-            component['passes'] = component['max_relative_deviation'] < tolerance
+            component['max_standard_errors_allowed'] = MARTINGALE_MAX_STANDARD_ERRORS
+            component['passes'] = component.pop('worst_material_z') < MARTINGALE_MAX_STANDARD_ERRORS
 
         result['tolerance'] = tolerance
         result['passes'] = all(
@@ -894,16 +910,40 @@ class ScenarioGenerator:
         return result
 
     @staticmethod
-    def _martingale_deviation(mean_process: np.ndarray, target: np.ndarray) -> dict:
-        """Écart entre un processus déflaté moyen et sa cible théorique, terme à terme."""
+    def _martingale_deviation(samples: np.ndarray, target: np.ndarray) -> dict:
+        """
+        Écart entre un processus déflaté et sa cible théorique, terme à terme.
+
+        ``samples`` est le processus déflaté scénario par scénario
+        (n_scenarios × n_steps). L'erreur type est calculée sur les moyennes
+        des paires (lignes i et i + N/2) : ce sont des tirages indépendants,
+        que les chocs soient antithétiques ou non. Avec des paires
+        antithétiques, une erreur type calculée ligne à ligne serait fausse.
+        """
+        mean_process = samples.mean(axis=0)
         absolute = np.abs(mean_process - target)
         relative = absolute / np.abs(target)
+        half = len(samples) // 2
+        pairs = (samples[:half] + samples[half:2 * half]) / 2
+        standard_error = pairs.std(axis=0, ddof=1) / np.sqrt(half)
+        # La colonne t = 0 est déterministe (erreur type nulle) : on ne la
+        # compte que si elle s'écarte de sa cible.
+        with np.errstate(divide='ignore', invalid='ignore'):
+            z_scores = np.where(
+                standard_error > 0, absolute / standard_error,
+                np.where(absolute > 1e-12, np.inf, 0.0),
+            )
+        material = relative > MARTINGALE_IMMATERIAL_DEVIATION
         return {
             'max_absolute_deviation': float(absolute.max()),
             'max_relative_deviation': float(relative.max()),
             'mean_relative_deviation': float(relative.mean()),
+            'max_standard_errors': float(z_scores.max()),
+            # Pire écart en erreurs types parmi les dates où il est matériel.
+            'worst_material_z': float(z_scores[material].max()) if material.any() else 0.0,
             'final_value': float(mean_process[-1]),
             'final_target': float(target[-1]),
+            'final_standard_error': float(standard_error[-1]),
         }
 
 
