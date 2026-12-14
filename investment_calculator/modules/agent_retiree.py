@@ -116,6 +116,7 @@ class RetireeDraw:
     years_retired: int
     last_active_disposable: float  # revenu disponible l'année du départ, euros constants
     capital_income: float  # revenus du patrimoine courants, hors budget
+    sexes: tuple[str, ...] = ()  # sexe de chaque adulte, « ? » si inconnu
 
     @property
     def living_standard(self) -> float:
@@ -219,6 +220,6 @@ def draw_retiree_detailed(csp: str, rng: np.random.Generator, regime: TaxRegime,
     )
     return RetireeDraw(household=household, former_csp=former_csp,
                        capital_income=capital_income_yield() * max(household.net_wealth, 0.0),
-                       years_retired=years_retired,
+                       years_retired=years_retired, sexes=tuple(sexes),
                        last_active_disposable=disposable_active
                        / (1 + income_growth) ** years_retired)

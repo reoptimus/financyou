@@ -1,0 +1,97 @@
+"""
+Successions des foyers retraités tirés par CSP : âge au décès, patrimoine
+transmis, droits payés par les enfants (première étape de l'enchaînement des
+générations).
+
+Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
+
+- patrimoine net tiré (Patrimoine 2021), puis épargne du budget FinancYou
+  (dépenses proportionnelles aux revenus) capitalisée au taux r de Cagetti
+  (3 %), comme dans compare_benchmark_csp.py ;
+- âge au décès de chaque adulte selon la mortalité de son ancienne CSP ;
+- droits de succession par fr-2026 (section inheritance validée).
+
+Règle du premier décès (T16) : seb a choisi le 2026-12-13 « le survivant garde
+tout » (spouse_takes_all) comme cas central ; « half_to_children » reste
+affichée en robustesse. Le nombre d'enfants n'a pas encore de source : le
+script le fait varier de 1 à 3 au lieu d'en choisir un.
+
+Usage : python examples/run_bequests.py [--n 500]
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import numpy as np
+import pandas as pd
+
+from investment_calculator.modules import agent_bequest as ab
+from investment_calculator.modules import agent_retiree as ar
+from investment_calculator.modules import benchmark_consumption as bc
+from investment_calculator.modules.consumption_units import load_consumption_scale
+from investment_calculator.modules.estate_tax import load_inheritance_rules
+from investment_calculator.modules.household_budget import household_budget
+from investment_calculator.modules.retirement import load_retirement_rules
+from investment_calculator.tax_regime import load_regime
+
+CHILDREN = (1, 2, 3)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, default=500, help="foyers par CSP de retraité")
+    args = parser.parse_args()
+    regime, scale, rules = load_regime("FR", 2026), load_consumption_scale(), \
+        load_retirement_rules()
+    inheritance = load_inheritance_rules(regime)
+    rng = np.random.default_rng(42)
+    rows = []
+    for csp in ar.FORMER_CSP:
+        r = bc.lifecycle_preferences(csp).return_rate
+        for _ in range(args.n):
+            d = ar.draw_retiree_detailed(csp, rng, regime, scale, retirement=rules,
+                                         reference_year=2026, income_growth=0.0)
+            h = d.household
+            horizon = ab.LAST_AGE - h.age
+            budget = household_budget(regime, h.earners, horizon=horizon,
+                                      current_savings=h.current_savings, rent=0.0,
+                                      expenses_follow_income=True)
+            wealth = np.empty(horizon + 1)
+            wealth[0] = h.net_wealth
+            for t, s in enumerate(budget["free_savings"].to_numpy()[:horizon]):
+                wealth[t + 1] = (wealth[t] + s) * (1 + r)
+            deaths = ab.death_ages(d.former_csp, d.sexes, h.age, rng)
+            rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
+            for rule in rules_grid:
+                for children in CHILDREN:
+                    transfers = ab.estate_transfers(
+                        wealth, deaths, h.age, children=children, rules=inheritance,
+                        first_death_rule=None if rule == "seul" else rule)
+                    estate = sum(t.estate for t in transfers)
+                    duties = sum(t.duties for t in transfers)
+                    rows.append({"csp": csp, "rule": rule, "children": children,
+                                 "age": h.age, "last_death": max(deaths),
+                                 "wealth_0": h.net_wealth, "estate": estate,
+                                 "duties": duties, "pays": duties > 0})
+    df = pd.DataFrame(rows)
+    pd.set_option("display.width", 200)
+    print("Successions des foyers retraités (euros 2024 constants ; cas central des couples : "
+          "spouse_takes_all, choix de seb ; half_to_children en robustesse ; nombre "
+          "d'enfants sans source, en grille) :\n")
+    g = df.groupby(["csp", "rule", "children"])
+    out = pd.DataFrame({
+        "foyers": g.size(),
+        "age_median": g["age"].median(),
+        "dernier_deces_median": g["last_death"].median(),
+        "patrimoine_0_median": g["wealth_0"].median(),
+        "transmis_median": g["estate"].median(),
+        "transmis_moyen": g["estate"].mean(),
+        "part_payant_droits": g["pays"].mean(),
+        "taux_droits_agrege": g["duties"].sum() / g["estate"].sum(),
+    })
+    print(out.round(3).to_string())
+
+
+if __name__ == "__main__":
+    main()
