@@ -145,7 +145,7 @@ class HullWhiteModel:
         lim_low: float = -0.05,
         max_retries: int = 50,
         use_antithetic: bool = True,
-        filter_explosive: bool = True,
+        filter_explosive: bool = False,
     ) -> dict[str, Any]:
         """
         Generate interest rate scenarios using Hull-White model.
@@ -160,8 +160,10 @@ class HullWhiteModel:
             max_retries: Maximum percentage of scenarios to retry if filtered (0-50)
             use_antithetic: Whether to use antithetic variates for variance reduction
             filter_explosive: retirer et régénérer les chemins qui sortent de
-                [lim_low, lim_high]. Ce tri tronque la distribution des taux et
-                casse les paires antithétiques ; ``False`` garde tous les chemins
+                [lim_low, lim_high]. Ce tri tronque la distribution des taux,
+                casse les paires antithétiques et biaise la mesure risque-neutre
+                (E[D(30)] surévalué de 14 % au pas annuel, courbe EIOPA 2018) :
+                il est désactivé par défaut. ``False`` garde tous les chemins
                 (le modèle est gaussien, un taux négatif n'est pas aberrant) et
                 se contente de compter ceux qui sortent des bornes.
 
@@ -235,6 +237,11 @@ class HullWhiteModel:
             np.sum(self._out_of_bounds(Rt, np.log(1 + lim_high), np.log(1 + lim_low)))
         )
         if filter_explosive:
+            logger.warning(
+                "Filtre des taux explosifs actif : les chemins retirés biaisent la "
+                "mesure risque-neutre (E[D(t)] n'égale plus P(0, t)). Passez "
+                "filter_explosive=False pour une projection ou une valorisation."
+            )
             Rt, rt = self._filter_explosive_scenarios(
                 Rt, rt, lim_high, lim_low, max_retries, use_antithetic
             )
