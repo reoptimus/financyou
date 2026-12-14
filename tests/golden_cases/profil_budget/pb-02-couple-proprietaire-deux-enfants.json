@@ -1,0 +1,67 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": null,
+  "id": "pb-02-couple-proprietaire-deux-enfants",
+  "summary": "Couple propriétaire avec crédit et deux enfants scolarisés. Pièges : mensualité à annualiser, taux en pourcentage, âge de l'utilisateur et non du conjoint.",
+  "messages": [
+    "J'ai 45 ans, ma femme 43, on est mariés et on déclare ensemble. Je voudrais partir à 64 ans.",
+    "Mon revenu net imposable est de 48 000 € par an, le sien de 36 000 €. On compte sur une hausse d'environ 1,5 % par an au-dessus de l'inflation pour tous les deux.",
+    "On est propriétaires d'une maison qu'on estime à 380 000 €. Il nous reste 12 ans de crédit, 1 450 € par mois à 1,8 %.",
+    "Nos deux enfants ont 9 et 13 ans ; on pense qu'ils seront à notre charge jusqu'à 23 ans.",
+    "Hors crédit, on dépense environ 3 200 € par mois, et ça ne suit pas nos revenus."
+  ],
+  "must_ask": [],
+  "answers": {},
+  "expected": {
+    "form": {
+      "age": 45,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 48000.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 36000.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 380000.0,
+        "loan": {
+          "annual_payment": 17400.0,
+          "rate": 0.018,
+          "years_left": 12
+        }
+      },
+      "dependent_years": [
+        14,
+        10
+      ],
+      "children_ages": [
+        9,
+        13
+      ],
+      "children_end_age": 23,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 38400.0,
+      "retirement_expenses_ratio": null
+    }
+  }
+}

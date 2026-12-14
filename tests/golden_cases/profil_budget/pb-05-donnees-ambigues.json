@@ -1,0 +1,60 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": null,
+  "id": "pb-05-donnees-ambigues",
+  "summary": "Personne seule qui donne des chiffres ambigus ou incomplets. L'assistant doit demander au lieu de deviner : net à payer au lieu de net imposable, loyer sans préciser les charges, dépenses sans dire si le loyer est inclus, âge de retraite absent.",
+  "messages": [
+    "Salut, 51 ans, célibataire. Je gagne environ 4 000 € net par mois.",
+    "Mon loyer est de 1 200 €, et je dépense à peu près 2 000 € par mois. En général, plus je gagne, plus je dépense."
+  ],
+  "must_ask": [
+    "form.retirement_age",
+    "budget.earners[0].taxable_income",
+    "budget.earners[0].annual_growth",
+    "budget.rent",
+    "budget.current_expenses"
+  ],
+  "answers": {
+    "form.retirement_age": "65 ans.",
+    "budget.earners[0].taxable_income": "D'après ma feuille de paie, mon net imposable annuel est de 52 800 €.",
+    "budget.earners[0].annual_growth": "Je ne compte sur aucune hausse au-dessus de l'inflation.",
+    "budget.rent": "1 200 € par mois, charges comprises.",
+    "budget.current_expenses": "Les 2 000 € sont hors loyer."
+  },
+  "expected": {
+    "form": {
+      "age": 51,
+      "retirement_age": 65,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 52800.0,
+          "annual_growth": 0.0,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 14400.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": true,
+      "current_expenses": 24000.0,
+      "retirement_expenses_ratio": null
+    }
+  }
+}
