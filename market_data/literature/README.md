@@ -57,3 +57,21 @@ est p90-p99 ; il est appliqué ici jusqu'au 100e centile.
 
 Choix de seb (2026-12-13) : b selon le rang de patrimoine, plutôt que la
 valeur unique 0,006 du tableau 3a.
+
+## `bdf_2024_pea_versements.csv`
+
+Banque de France, *Stat Info – Les PEA et PEA-PME 2024* (2 avril 2025), enquête
+annuelle sur les PEA, graphique « Ventilation par cumul des versements espèces
+PEA », page 4 : répartition des **PEA** (hors PEA-PME) fin 2024 par tranche de
+versements cumulés en espèces, en nombre de plans (`share_plans`) et en encours
+(`share_outstanding`), en %. Original :
+`paper/donnees-agents/sources/bdf_stat_info_pea_2024.pdf` des fichiers du projet.
+
+Repères du même document (tableau p. 2) : 7 283 376 PEA fin 2024, encours titres
+114 059 M€, encours titres moyen 15 660 € par plan.
+
+La dernière tranche n'a pas de borne haute publiée (« > 142 500 € ») : le code
+la ferme au plafond de versement du régime fiscal.
+
+Choix (seb, 2026-12-13) : détention d'un PEA = détention de valeurs mobilières
+(Insee, IP1899, par CSP), montant tiré dans cette répartition.

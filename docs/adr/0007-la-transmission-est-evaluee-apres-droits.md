@@ -162,3 +162,31 @@ succession : un raccourci, pas une règle fiscale.
 - L'immobilier grossit la succession. Le taux marginal des droits, qui sert à
   placer les sommes gardées pour les enfants, en tient compte.
 - Sans bien saisi, rien ne change.
+
+## Avenant du 2026-12-13 (2) : âge de décès tiré dans chaque scénario
+
+Choix de seb le 2026-12-13 : « analyse d'abord, tirage ensuite », puis « jusqu'à
+un âge de prudence ». Cette option est réservée au mode expert du Profil. Sans
+elle, rien ne change.
+
+- **Le plan finance les dépenses jusqu'à l'âge de prudence.** C'est l'âge qu'on
+  n'atteint qu'une fois sur 10 dans la table de l'Insee 2023-2025 (pour un
+  couple, il s'agit du dernier survivant). Pour un couple de 40 ans, cet âge
+  est de 100 ans. C'est l'horizon du plan.
+- **Les séjours en Ehpad sont prolongés jusqu'à cet âge.** Chaque séjour court
+  de l'âge d'entrée saisi jusqu'à l'âge de prudence.
+- **L'âge du décès est tiré dans chaque scénario.** Le tirage suit la même table,
+  avec une graine fixe, indépendamment des scénarios économiques. La table
+  s'arrête à 104 ans.
+- **Les enfants reçoivent les enveloppes de l'année du décès.** Ces enveloppes
+  comprennent leur valeur, leur prix de revient et les primes d'assurance-vie
+  par date, auxquelles s'ajoute l'immobilier de cette année-là. Ce que le plan
+  aurait dépensé après le décès revient donc aux enfants.
+- **Une vie plus longue que le plan n'est pas comptée.** Quand le décès survient
+  après l'âge de prudence, l'argent est épuisé avant le décès. Ces scénarios
+  sont exclus de la distribution, et leur part est affichée.
+- **Le gain de l'optimisation pour les enfants n'est pas affiché.** Il se
+  mesure au dernier âge du plan, pas à l'âge tiré.
+- **Le premier décès d'un couple n'est pas modélisé (lacune déclarée).**
+  Pensions, dépenses et séjours des deux conjoints continuent jusqu'à l'âge de
+  prudence.

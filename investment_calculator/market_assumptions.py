@@ -184,6 +184,21 @@ class MarketAssumptions:
         return float(self.document["real_estate"]["dynamics"]["rate_correlation"])
 
     @property
+    def house_price_real_trend(self) -> float:
+        """Croissance réelle médiane annuelle du prix d'un logement détenu, hors inflation."""
+        return float(self.document["house_price"]["real_trend"])
+
+    @property
+    def house_price_deviation_volatility(self) -> float:
+        """Écart-type de long terme de l'écart réel logarithmique du prix autour de sa tendance."""
+        return float(self.document["house_price"]["deviation_volatility"])
+
+    @property
+    def house_price_mean_reversion(self) -> float:
+        """Vitesse de rappel annuelle de l'écart réel du prix vers sa tendance."""
+        return float(self.document["house_price"]["mean_reversion"])
+
+    @property
     def real_estate_rental_yield(self) -> float:
         """Rendement locatif annuel supposé (paramètre du modèle stochastique immobilier)."""
         return float(self.document["real_estate"]["dynamics"]["rental_yield"])

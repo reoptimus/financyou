@@ -47,8 +47,10 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["INACTIVE_GAP", "KNOWN_GAPS", "AgentHousehold", "draw_household",
-           "taxable_from_disposable"]
+__all__ = [
+    "INACTIVE_GAP", "KNOWN_GAPS", "AgentHousehold", "draw_household", "household_counts",
+    "retirement_expenses_ratio", "saving_rate", "taxable_from_disposable",
+]
 
 # Lacune déclarée, citée telle quelle dans le papier. Les chiffres sont lus dans
 # patrimoine_csp_2021.csv et detention_actifs_csp_2021.csv (CSP « inactif ») ;
@@ -86,6 +88,10 @@ KNOWN_GAPS = [
     "l'âge légal arrondi à l'année supérieure, l'année suivante pour un actif qui l'a déjà "
     "atteint ; taux de remplacement médian DREES de sa tranche (voir retirement.KNOWN_GAPS). "
     "Sans règles fournies, aucun départ n'est tiré.",
+    "Dépenses à la retraite (retirement_expenses_ratio) : le ratio est calé pour que "
+    "l'épargne de la première année où tous les adultes sont retraités atteigne un taux "
+    "publié (IF338, 65 ans ou plus : 8 %), puis gardé ensuite. Ce taux est une moyenne "
+    "en coupe 2022 sur tous les 65 ans ou plus, pas la trajectoire d'un même foyer.",
     "Sexe des adultes : lu dans le type de foyer MEN5 ; un couple compte un homme et une "
     "femme ; pour un foyer sans famille, le taux de remplacement est la moyenne des taux "
     "des hommes et des femmes.",
@@ -155,6 +161,16 @@ def _census(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     men5 = pd.read_csv(data_dir / "menages_type_age_2023.csv").set_index("household_type")
     savings = pd.read_csv(data_dir / "taux_epargne_2022.csv")
     return men1, men5, savings
+
+
+def household_counts(data_dir: Path = ap.DATA_DIR) -> pd.Series:
+    """
+    Nombre de ménages par CSP de la personne de référence (RP 2023, MEN1),
+    pour les CSP actives tirées par :func:`draw_household`.
+    """
+    men1, _, _ = _census(data_dir)
+    counts = men1.groupby("csp")["Ensemble"].sum().astype(float)
+    return counts.reindex(list(SAVINGS_GROUP))
 
 
 def taxable_from_disposable(regime: TaxRegime, disposable: float, *, adults: int,
@@ -281,3 +297,63 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
         current_savings=rate * disposable,
         net_wealth=float(ap.sample_wealth(csp, 1, rng, data=data)[0]), holdings=holdings,
     )
+
+
+def saving_rate(dimension: str, group: str, *, data_dir: Path = ap.DATA_DIR) -> float:
+    """
+    Taux d'épargne 2022 de l'Insee Focus n° 338, en fraction du revenu disponible.
+
+    Args:
+        dimension, group: ligne du fichier ``taux_epargne_2022.csv``, par
+            exemple ``("Âge", "65 ans ou plus")``.
+
+    Raises:
+        KeyError: ligne absente du fichier.
+    """
+    _, _, savings = _census(data_dir)
+    rows = savings[(savings["dimension"] == dimension) & (savings["group"] == group)]
+    if rows.empty:
+        known = savings.loc[savings["dimension"] == dimension, "group"].tolist()
+        raise KeyError(
+            f"Taux d'épargne « {dimension} / {group} » absent de taux_epargne_2022.csv. "
+            f"Groupes connus pour cette dimension : {known or 'aucun (dimension inconnue)'}."
+        )
+    return float(rows["net_saving_rate"].iloc[0]) / 100
+
+
+def retirement_expenses_ratio(budget: pd.DataFrame, retired_from: int,
+                              target_rate: float) -> float:
+    """
+    Ratio des dépenses à la retraite qui donne, l'année ``retired_from``, une
+    épargne libre égale à ``target_rate`` du revenu après impôt.
+
+    ``budget`` est le budget calculé sans ratio (dépenses constantes,
+    ``retirement_expenses_ratio=None``). Le ratio se passe ensuite à
+    :func:`household_budget.household_budget` : l'impôt ne dépendant pas des
+    dépenses, l'épargne de l'année ``retired_from`` vaut alors exactement la
+    cible.
+
+    Raises:
+        ValueError: année hors du budget, dépenses nulles cette année-là, ou
+            ratio négatif (la cible demanderait des dépenses négatives).
+    """
+    if not 0 <= retired_from < len(budget):
+        raise ValueError(
+            f"Année de retraite {retired_from} hors du budget (0 à {len(budget) - 1}) : "
+            "allongez l'horizon."
+        )
+    row = budget.iloc[retired_from]
+    expenses = float(row["expenses"])
+    if expenses <= 0:
+        raise ValueError(
+            f"Dépenses nulles l'année {retired_from} : aucun ratio ne peut caler l'épargne."
+        )
+    income = float(row["salaries"] + row["pensions"] - row["income_tax"]
+                   + row["rental_income"] - row["property_charges"] - row["rental_social_tax"])
+    ratio = 1 - (target_rate * income - float(row["free_savings"])) / expenses
+    if ratio < 0:
+        raise ValueError(
+            f"Épargner {target_rate:.0%} de {income:,.0f} € l'année {retired_from} "
+            f"demanderait des dépenses négatives (ratio {ratio:.2f}) : vérifiez la cible."
+        )
+    return ratio

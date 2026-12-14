@@ -241,7 +241,7 @@ def build_heir_returns(
             ) + regime.resolve_social_rate(rule)
             if placement["support"].get("income", "distributing") == "distributing":
                 income_yield = _distributed_yield(series, returns)
-        value, basis = _paths(returns, entry_fees[pid], income_yield, income_rate)
+        value, basis, _ = _paths(returns, entry_fees[pid], income_yield, income_rate)
         for h, horizon in enumerate(horizons):
             final = value[:, horizon]
             levy = 0.0 if social is None else social.on_gains(wrapper, final, basis[:, horizon])

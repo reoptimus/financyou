@@ -24,9 +24,15 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
+    COUPLE_GAP,
+    RANDOM_COUPLE_GAP,
+    RANDOM_GAPS,
     SUGGESTED_SURVIVAL_PROBABILITY,
+    death_age_outlook,
+    prudence_age,
     suggested_death_age,
 )
+from investment_calculator.modules.longevity import KNOWN_GAPS as LONGEVITY_GAPS
 from investment_calculator.modules.net_returns import net_return_moments
 from investment_calculator.modules.placement_optimizer import (
     OptimizationError,
@@ -412,6 +418,14 @@ def page_profile():
                  "capital ; ce qui reste à cet âge est ce que vous transmettez.",
         )
         st.caption(longevity_hint(saved.get('age')))
+        random_death = st.checkbox(
+            "Mode expert : âge de décès tiré au hasard dans chaque scénario",
+            bool(saved.get('death_age_random')),
+            help="Le plan finance vos dépenses jusqu'à l'âge qu'on n'atteint qu'une fois "
+                 "sur 10 (table de l'Insee) ; le champ ci-dessus est alors ignoré. Dans "
+                 "chaque scénario, vos enfants reçoivent le patrimoine de l'année du décès "
+                 "tiré.",
+        )
         couple = st.checkbox(
             "Imposition en couple (abattement de l'assurance-vie doublé)",
             saved.get('couple', False),
@@ -444,7 +458,13 @@ def page_profile():
     if submitted:
         required = {"âge actuel": age, "âge de départ à la retraite": retirement_age}
         missing = [name for name, value in required.items() if value is None]
-        if missing:
+        if random_death and not missing:
+            # Âge de prudence (choix de seb du 2026-12-13) : atteint une fois sur 10.
+            death_age = prudence_age(int(age), couple=couple)
+        if random_death and not missing and death_age is None:
+            st.error("La table de mortalité de l'Insee s'arrête avant l'âge de prudence : "
+                     "décochez l'âge tiré au hasard et saisissez un âge de fin.")
+        elif missing:
             st.error(f"À renseigner avant d'enregistrer : {', '.join(missing)}.")
         elif death_age is not None and death_age <= retirement_age:
             st.error(f"Projeter jusqu'à {death_age} ans, avec une retraite à "
@@ -455,6 +475,7 @@ def page_profile():
                 'age': age,
                 'retirement_age': retirement_age,
                 'death_age': death_age,
+                'death_age_random': random_death,
                 'couple': couple,
                 'max_equity': max_equity / 100 if cap_equity else None,
                 'min_bond': min_bond / 100 if floor_bond else None,
@@ -1050,7 +1071,7 @@ def page_rentals():
     explain(
         "L'apport, les annuités, les loyers, les charges et l'impôt entrent dans le "
         "budget du foyer. Les hypothèses du bien sont les vôtres, sans valeur par "
-        "défaut ; sa valeur suit ensuite les scénarios immobiliers du GSE."
+        "défaut ; sa valeur suit ensuite le prix des logements dans les scénarios du GSE."
     )
     if st.session_state.budget is None:
         st.info("Ces biens ne comptent qu'avec un budget du foyer enregistré.")
@@ -1301,7 +1322,8 @@ def display_results(results):
     if results.get('transmission') is not None:
         display_transmission(results['transmission'], age=age, horizon=horizon,
                              couple=bool(results['inputs']['form'].get('couple')),
-                             before=results.get('transmission_before_heirs'))
+                             before=results.get('transmission_before_heirs'),
+                             draw=results.get('death_draw'))
 
     funding = results.get('funding')
     has_projects = funding is not None and len(funding) > 0
@@ -1338,9 +1360,12 @@ def display_results(results):
         display_method(results, show_timeline=not has_projects)
 
 
-def display_transmission(heirs, *, age, horizon, couple, before=None):
-    """Ce que les enfants recevraient au dernier âge de la projection (ADR 0007)."""
-    text = transmission_summary(heirs, age=age, horizon=horizon)
+def display_transmission(heirs, *, age, horizon, couple, before=None, draw=None):
+    """
+    Ce que les enfants recevraient au dernier âge de la projection, ou à un âge
+    de décès tiré dans chaque scénario (``draw``, ADR 0007).
+    """
+    text = transmission_summary(heirs, age=age, horizon=horizon, draw=draw)
     st.markdown("### Ce que vos enfants recevraient")
     st.markdown(f'<p class="fy-range">{text["answer"]} {text["range"]}</p>',
                 unsafe_allow_html=True)
@@ -1359,6 +1384,8 @@ def display_transmission(heirs, *, age, horizon, couple, before=None):
         st.markdown(f'<p class="fy-range">{heirs_optimization_gain(heirs, before)}</p>',
                     unsafe_allow_html=True)
         gaps += HEIR_RETURNS_GAPS
+    if draw is not None:
+        gaps += [*RANDOM_GAPS, *([COUPLE_GAP] if couple else []), RANDOM_COUPLE_GAP]
     with st.expander("Ce que ce calcul ne compte pas"):
         st.markdown("\n".join(f"- {gap}" for gap in gaps))
 
@@ -1476,9 +1503,71 @@ def display_method(results, show_timeline):
     for gap in plan['known_gaps']:
         st.markdown(f"- {gap}")
     display_expert(plan, results['inputs'].get('risk_aversion'))
+    display_longevity(results['inputs']['form'])
 
 
 FRONTIER_POINTS = 20
+
+# Repères de la loi de l'âge de décès : probabilité d'être encore en vie.
+LONGEVITY_MARKS = ((0.5, "une chance sur 2"), (0.25, "une chance sur 4"),
+                   (0.1, "une chance sur 10"))
+
+
+def display_longevity(form):
+    """
+    Mode expert (choix de seb du 2026-12-13) : la loi de l'âge de décès, pour
+    voir combien de fois la vie dure plus longtemps que l'âge de fin du plan.
+    Le plan, lui, ne change pas.
+    """
+    end = form.get('death_age')
+    if end is None:
+        return
+    age, couple = int(form['age']), bool(form.get('couple'))
+    outlook = death_age_outlook(age, couple=couple)
+    beyond = outlook.alive_at(int(end))
+    who = "l'un de vous deux au moins" if couple else "vous"
+    with st.expander("Mode expert : et si la vie durait plus ou moins longtemps ?"):
+        if beyond is None:
+            st.markdown(f"La table de mortalité de l'Insee s'arrête à "
+                        f"{int(outlook.ages[-1])} ans : rien n'est calculé au-delà.")
+        else:
+            st.markdown(
+                f"Le plan finance votre retraite jusqu'à {end} ans. D'après la table de "
+                f"mortalité de l'Insee, {who} serait encore en vie à {end} ans dans "
+                f"**{fr_percent(beyond, 0)}** des cas : la retraite durerait alors plus "
+                "longtemps que ce que le plan finance."
+            )
+        columns = st.columns(len(LONGEVITY_MARKS))
+        for column, (probability, label) in zip(columns, LONGEVITY_MARKS, strict=True):
+            reached = outlook.age_with(probability)
+            column.metric(f"Encore en vie avec {label}",
+                          "au-delà de la table" if reached is None else f"{reached} ans")
+        st.plotly_chart(survival_chart(outlook, int(end)), use_container_width=True,
+                        config=PLOTLY_CONFIG)
+        st.caption(
+            ("Dernier survivant du couple. " if couple else "")
+            + "Table de mortalité 2023-2025 de l'Insee, ensemble de la population. "
+            + ("L'âge du décès est tiré dans cette loi pour chaque scénario (Profil)."
+               if form.get('death_age_random') else
+               "Le plan reste calculé jusqu'à l'âge de fin du Profil ; le Profil propose "
+               "aussi, en mode expert, un âge tiré au hasard dans chaque scénario.")
+        )
+        for gap in [*LONGEVITY_GAPS, *([COUPLE_GAP] if couple else [])]:
+            st.markdown(f"- {gap}")
+
+
+def survival_chart(outlook, end):
+    """Probabilité d'être (au moins un) en vie à chaque âge, âge de fin du plan marqué."""
+    fig = go.Figure(go.Scatter(
+        x=outlook.ages, y=outlook.alive, mode='lines', line={'color': PRIMARY},
+        hovertemplate="%{x} ans : %{y:.0%}<extra></extra>",
+    ))
+    fig.add_vline(x=end, line_dash='dash', line_color='#888',
+                  annotation_text=f"Fin du plan : {end} ans")
+    fig.update_layout(showlegend=False, height=280, margin={'t': 24})
+    fig.update_xaxes(title="Âge", range=[int(outlook.ages[0]), int(outlook.ages[-1])])
+    fig.update_yaxes(title="Encore en vie", tickformat=".0%", range=[0, 1.02])
+    return fig
 
 
 def display_expert(plan, risk_aversion):
