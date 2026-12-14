@@ -77,6 +77,8 @@ def main() -> None:
                     wealth, deaths, h.age, children=children, rules=inheritance,
                     first_death_rule=None if rule == "seul" else rule)
                 duties = sum(t.duties for t in transfers)
+                last = transfers[-1]
+                row["heir_age"] = ab.heir_age(REFERENCE_YEAR - h.age, last.deceased_age)
                 rows.append({**row, "estate": sum(t.estate for t in transfers),
                              "duties": duties, "pays": float(duties > 0)})
     df = pd.DataFrame(rows)
@@ -92,6 +94,7 @@ def main() -> None:
         "enfants_moyen": g["children"].mean(),
         "age_median": g["age"].median(),
         "dernier_deces_median": g["last_death"].median(),
+        "age_heritiers_median": g["heir_age"].median(),
         "patrimoine_0_median": g["wealth_0"].median(),
         "transmis_median": g["estate"].median(),
         "transmis_moyen": g["estate"].mean(),
