@@ -50,6 +50,12 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=40, help="foyers par CSP")
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--at-wrapper-scale", action="store_true",
+                        help="AV évaluée au montant qu'elle reçoit (policy_experiment)")
+    parser.add_argument("--variants", nargs="+", choices=sorted(VARIANTS),
+                        default=sorted(VARIANTS), help="variantes à chiffrer")
+    parser.add_argument("--withdrawal-years", type=int, default=1,
+                        help="rachats annuels étalés à la sortie (1 = en une fois)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -59,7 +65,8 @@ def main() -> None:
     catalog = load_placement_catalog("fr-2026")
     regime = catalog.regime
     gross = build_gross_placements(gen["scenarios"], catalog)
-    reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()}
+    chosen = [k for k in VARIANTS if k in args.variants]
+    reforms = {k: pe.counterfactual_catalog(catalog, k, **VARIANTS[k]) for k in chosen}
     scale, rules = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
     rows, costs = [], []
@@ -74,39 +81,43 @@ def main() -> None:
             cost = {"csp": csp, "agent": i, "horizon": horizon}
             costs.append(cost)
             if total <= 0:
-                cost.update(dict.fromkeys(VARIANTS, 0.0))
+                cost.update(dict.fromkeys(chosen, 0.0))
                 continue
             taxable = sum(e.taxable_income for e in h.earners)
             shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
             profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
-                                 marginal_income_tax_rate=marginal_rate(regime, taxable, shares))
+                                 marginal_income_tax_rate=marginal_rate(regime, taxable, shares),
+                                 withdrawal_years=args.withdrawal_years)
             row = {"csp": csp, "agent": i, "horizon": horizon, "contributions": total,
                    "gamma": gamma}
             for name, reform in reforms.items():
                 e = pe.reform_effect(gross, catalog, reform, profile, horizon=horizon,
-                                     total_contributions=total, risk_aversion=gamma)
+                                     total_contributions=total, risk_aversion=gamma,
+                                     at_wrapper_scale=args.at_wrapper_scale)
                 row[name] = e.gain * 1e4
                 cost[name] = e.fiscal_cost
-                if name == "pea_sans_plafond":
-                    row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
+                row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
+                row["av_share_base"] = float(e.weights_base.filter(like="av_").sum())
             rows.append(row)
         print(f"{csp} : fait ({time.time() - t0:.0f} s)", flush=True)
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     print("\nGain moyen d'équivalent certain, points de base par an :")
-    print(df.groupby("csp")[list(VARIANTS)].mean().round(2).to_string())
+    print(df.groupby("csp")[chosen].mean().round(2).to_string())
     print("\nPart des foyers touchés (|gain| > 0,1 pb) :")
-    print((df.groupby("csp")[list(VARIANTS)].agg(lambda s: (s.abs() > 0.1).mean()))
+    print((df.groupby("csp")[chosen].agg(lambda s: (s.abs() > 0.1).mean()))
           .round(2).to_string())
     cost_df = pd.DataFrame(costs)
     print("\nCoût budgétaire moyen par foyer et par an (€, négatif = recette) :")
-    print(cost_df[list(VARIANTS)].div(cost_df["horizon"], axis=0).assign(csp=cost_df["csp"])
+    print(cost_df[chosen].div(cost_df["horizon"], axis=0).assign(csp=cost_df["csp"])
           .groupby("csp").mean().round(1).to_string())
     print("\nCoût budgétaire annuel agrégé (M€, foyers MEN1 2023) :")
     print((pe.aggregate_fiscal_cost(cost_df, ah.household_counts()) / 1e6).round(1).to_string())
-    print("\nVersements cumulés médians (€), horizon médian, part PEA de référence :")
-    print(df.groupby("csp")[["contributions", "horizon", "pea_share_base"]].median()
-          .round(2).to_string())
+    print("\nVersements cumulés médians (€), horizon médian ; parts PEA et AV moyennes de "
+          "référence :")
+    print(df.groupby("csp")[["contributions", "horizon"]].median()
+          .join(df.groupby("csp")[["pea_share_base", "av_share_base"]].mean())
+          .round(3).to_string())
 
 
 if __name__ == "__main__":

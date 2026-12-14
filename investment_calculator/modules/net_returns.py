@@ -67,12 +67,25 @@ class TaxProfile:
             (:func:`~investment_calculator.modules.household_tax.marginal_rate`).
             Elle impose les revenus fonciers des parts de SCPI détenues en direct ;
             sans elle, ces placements ne sont pas projetés.
+        wrapper_amounts: montant réellement versé dans une enveloppe, en euros
+            (``{"assurance_vie": 30000}``), quand il diffère de
+            ``invested_amount`` ; l'abattement et le seuil de primes s'y
+            appliquent. Une enveloppe absente est évaluée à ``invested_amount``.
+            Voir :func:`~investment_calculator.modules.policy_experiment.reform_effect`
+            (``at_wrapper_scale``) pour le montant issu de l'allocation optimale.
+        withdrawal_years: nombre de rachats annuels égaux à la sortie, chacun
+            avec son abattement annuel
+            (:func:`~investment_calculator.wrapper_tax.liquidation_tax`) ;
+            1 = sortie en une fois. C'est un comportement du foyer, pas une donnée
+            fiscale.
     """
 
     invested_amount: float
     couple: bool = False
     wrapper_seniority: dict[str, float] = field(default_factory=dict)
     marginal_income_tax_rate: float | None = None
+    wrapper_amounts: dict[str, float] = field(default_factory=dict)
+    withdrawal_years: int = 1
 
     def __post_init__(self) -> None:
         if self.invested_amount <= 0:
@@ -85,6 +98,17 @@ class TaxProfile:
             raise ValueError(
                 f"La tranche marginale doit être entre 0 et 1 (reçu {rate}) : passez "
                 "un taux, par exemple 0.30 pour 30 %."
+            )
+        bad = {w: a for w, a in self.wrapper_amounts.items() if a <= 0}
+        if bad:
+            raise ValueError(
+                f"Montants par enveloppe non positifs : {bad}. Retirez l'enveloppe de "
+                "wrapper_amounts ou donnez un montant strictement positif."
+            )
+        if self.withdrawal_years < 1:
+            raise ValueError(
+                f"withdrawal_years = {self.withdrawal_years} : au moins 1 rachat "
+                "(1 = sortie en une fois)."
             )
 
 
@@ -302,18 +326,20 @@ def build_net_returns(
         value, basis, paid = _paths(returns, entry_fees[pid], income_yield, income_rate)
 
         seniority = float(profile.wrapper_seniority.get(wrapper, 0.0))
+        scale = float(profile.wrapper_amounts.get(wrapper, amount))
         for h_index, horizon in enumerate(horizons):
             result = liquidation_tax(
                 regime,
                 wrapper,
-                contributions=amount,
-                final_value=value[:, horizon] * amount,
+                contributions=scale,
+                final_value=value[:, horizon] * scale,
                 holding_years=seniority + horizon,
                 couple=profile.couple,
-                cost_basis=basis[:, horizon] * amount if income_yield is not None else None,
+                cost_basis=basis[:, horizon] * scale if income_yield is not None else None,
+                withdrawal_years=profile.withdrawal_years,
             )
-            multiples[:, h_index, p] = result.net_value / amount
-            taxes[:, h_index, p] = paid[:, horizon] + result.total_tax / amount
+            multiples[:, h_index, p] = result.net_value / scale
+            taxes[:, h_index, p] = paid[:, horizon] + result.total_tax / scale
 
     logger.info(
         "GSE++ construit : %d placement(s), %d scénario(s), horizons %s, versement %.0f",

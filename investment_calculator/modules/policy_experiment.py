@@ -23,6 +23,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+import numpy as np
 import pandas as pd
 
 from investment_calculator.modules.net_returns import TaxProfile, build_net_returns
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "KNOWN_GAPS", "ReformEffect", "aggregate_fiscal_cost", "counterfactual_catalog",
-    "reform_effect",
+    "optimal_allocation", "reform_effect", "wrapper_weights",
 ]
 
 KNOWN_GAPS = [
@@ -51,6 +52,10 @@ KNOWN_GAPS = [
     "effet de second tour sur les prix ni sur l'épargne.",
     "Comportement : l'agent réoptimise son allocation, pas son montant d'épargne, qui reste "
     "celui de son budget.",
+    "Assurance-vie : avec at_wrapper_scale, sa part est cherchée sur une grille de 1 % ; "
+    "le nombre de rachats annuels (TaxProfile.withdrawal_years) est un choix de "
+    "comportement sans source, et pendant les rachats la valeur n'est pas revalorisée ni le "
+    "seuil de primes réduit par le capital remboursé (impôt surestimé).",
 ]
 
 
@@ -131,12 +136,27 @@ class ReformEffect:
         return self.expected_tax_base - self.expected_tax_reform
 
 
-def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
-             horizon: int, total: float,
-             risk_aversion: float) -> tuple[pd.Series, float, float]:
+# Grille de la part de l'enveloppe dont l'impôt dépend du montant (paramètres
+# numériques, pas des hypothèses) : pas de 5 % des versements, puis de 1 % autour
+# du meilleur point.
+_SCALE_COARSE_STEP = 0.05
+_SCALE_FINE_STEP = 0.01
+
+
+def _solve(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
+           horizon: int, total: float, risk_aversion: float,
+           fixed_share: tuple[str, float] | None = None) -> tuple[pd.Series, float, float]:
     net = build_net_returns(gross, catalog, profile, [horizon])
     constraints = placement_constraints(catalog, net.placement_ids, total_contributions=total,
                                         n_periods=horizon)
+    if fixed_share is not None:
+        wrapper, share = fixed_share
+        row = np.array([float(catalog.placement(pid)["wrapper"] == wrapper)
+                        for pid in net.placement_ids])
+        constraints = replace(constraints,
+                              a_ub=np.vstack([constraints.a_ub.reshape(-1, len(row)),
+                                              row, -row]),
+                              b_ub=np.concatenate([constraints.b_ub, [share, -share]]))
     best = optimize_horizon(net, horizon, constraints, objective="mean_variance",
                             risk_aversion=risk_aversion)
     ce = best.expected_return - 0.5 * risk_aversion * horizon * best.volatility**2
@@ -146,20 +166,96 @@ def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile
     return best.weights, ce, float(total * (weights * tax_per_euro).sum())
 
 
+def wrapper_weights(catalog: PlacementCatalog, weights: pd.Series) -> pd.Series:
+    """Poids de chaque enveloppe : somme des poids de ses placements."""
+    wrappers = [catalog.placement(str(pid))["wrapper"] for pid in weights.index]
+    return weights.groupby(wrappers).sum()
+
+
+def scale_dependent_wrappers(catalog: PlacementCatalog) -> list[str]:
+    """
+    Enveloppes dont l'impôt par euro dépend du montant placé : un abattement en
+    euros ou un seuil de primes dans leurs règles de retrait (assurance-vie).
+    """
+    found = []
+    for wrapper in catalog.regime.document["wrappers"]:
+        rules = wrapper.get("withdrawal_rules") or []
+        if any("allowance" in r or "premiums_paid" in (r.get("when") or {}) for r in rules):
+            found.append(str(wrapper["id"]))
+    return found
+
+
+def optimal_allocation(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
+                       horizon: int, total: float, risk_aversion: float,
+                       at_wrapper_scale: bool) -> tuple[pd.Series, float, float]:
+    """
+    Optimum moyenne-variance d'un agent : poids, équivalent certain annualisé,
+    impôt espéré sur l'horizon (euros). Voir :func:`reform_effect` pour
+    ``at_wrapper_scale``.
+
+    Raises:
+        NotImplementedError: ``at_wrapper_scale`` avec plus d'une enveloppe dont
+            l'impôt dépend du montant placé.
+    """
+    if not at_wrapper_scale:
+        return _solve(gross, catalog, profile, horizon, total, risk_aversion)
+    held = {str(catalog.placement(str(pid))["wrapper"]) for pid in gross.columns}
+    scaled = [w for w in scale_dependent_wrappers(catalog) if w in held]
+    if not scaled:
+        return _solve(gross, catalog, profile, horizon, total, risk_aversion)
+    if len(scaled) > 1:
+        raise NotImplementedError(
+            f"Plusieurs enveloppes dont l'impôt dépend du montant placé ({scaled}) : la "
+            "recherche de leur part n'est faite que pour une seule. Retirez les autres "
+            "placements de GSE+ ou évaluez sans at_wrapper_scale."
+        )
+    wrapper = scaled[0]
+    results: dict[float, tuple[pd.Series, float, float]] = {}
+
+    def at(share: float) -> tuple[pd.Series, float, float]:
+        share = round(min(max(share, 0.0), 1.0), 6)
+        if share not in results:
+            amount = max(share, _SCALE_FINE_STEP) * total
+            results[share] = _solve(
+                gross, catalog, replace(profile, wrapper_amounts={wrapper: amount}),
+                horizon, total, risk_aversion, fixed_share=(wrapper, share))
+        return results[share]
+
+    def best() -> float:
+        return max(results, key=lambda k: results[k][1])
+
+    for k in range(round(1 / _SCALE_COARSE_STEP) + 1):
+        at(k * _SCALE_COARSE_STEP)
+    centre = best()
+    for k in range(-4, 5):
+        at(centre + k * _SCALE_FINE_STEP)
+    return results[best()]
+
+
 def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: PlacementCatalog,
                   profile: TaxProfile, *, horizon: int, total_contributions: float,
-                  risk_aversion: float) -> ReformEffect:
+                  risk_aversion: float, at_wrapper_scale: bool = False) -> ReformEffect:
     """
     Optimum moyenne-variance (λ = ``risk_aversion``, ADR 0004) d'un agent sous
     les deux régimes, à mêmes scénarios (``gross``, GSE+) et mêmes versements.
 
+    ``total_contributions`` fixe les plafonds d'enveloppe. Par défaut,
     ``profile.invested_amount`` fixe la part des gains couverte par les
-    abattements ; ``total_contributions`` les plafonds d'enveloppe.
+    abattements, comme si chaque placement recevait ce montant. Avec
+    ``at_wrapper_scale``, l'enveloppe dont l'impôt dépend du montant placé
+    (assurance-vie : abattement annuel, seuil de primes) est évaluée au montant
+    qu'elle reçoit : sa part s est cherchée sur une grille (pas de 5 %, puis
+    1 % autour du meilleur point), chaque point imposant ``part = s`` et
+    évaluant l'impôt sur ``s × total_contributions`` ; l'optimum retenu est
+    celui de meilleur équivalent certain. Un point fixe simple ne converge pas :
+    l'optimum moyenne-variance saute d'une part nulle à une part pleine.
     """
-    w_base, ce_base, tax_base = _optimum(gross, base, profile, horizon,
-                                         total_contributions, risk_aversion)
-    w_reform, ce_reform, tax_reform = _optimum(gross, reform, profile, horizon,
-                                               total_contributions, risk_aversion)
+    w_base, ce_base, tax_base = optimal_allocation(gross, base, profile, horizon,
+                                         total_contributions, risk_aversion,
+                                         at_wrapper_scale)
+    w_reform, ce_reform, tax_reform = optimal_allocation(gross, reform, profile, horizon,
+                                               total_contributions, risk_aversion,
+                                               at_wrapper_scale)
     return ReformEffect(horizon=horizon, total_contributions=total_contributions,
                         weights_base=w_base, weights_reform=w_reform,
                         certainty_equivalent_base=ce_base,

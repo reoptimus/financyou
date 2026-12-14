@@ -200,3 +200,33 @@ def test_livret_a_aucun_impot_paye() -> None:
     net = build_net_returns(gross, FR_2026, PROFILE, [4])
     assert net.taxes_paid is not None
     assert net.taxes_paid[0, 0, 0] == 0.0
+
+
+def test_montant_par_enveloppe_fixe_l_abattement() -> None:
+    # 100 000 € à 3 % pendant 8 ans : plus-value de 26 677 €, au-delà de l'abattement.
+    # Évaluée à 10 000 € réellement placés en AV, l'abattement couvre toute la plus-value.
+    gross = _gross("av_uc_actions", [[0.03] * 8])
+    whole = build_net_returns(gross, _catalog(), TaxProfile(invested_amount=100_000.0), [8])
+    scaled = build_net_returns(
+        gross, _catalog(),
+        TaxProfile(invested_amount=100_000.0, wrapper_amounts={"assurance_vie": 10_000.0}), [8])
+    gain = 1.03 ** 8 - 1
+    assert scaled.multiples[0, 0, 0] == pytest.approx(1 + gain * (1 - PS_AV))
+    assert whole.multiples[0, 0, 0] < scaled.multiples[0, 0, 0]
+
+
+def test_montant_par_enveloppe_sans_effet_sur_le_pea() -> None:
+    gross = _gross("pea_actions", [[0.05] * 10])
+    whole = build_net_returns(gross, _catalog(), TaxProfile(invested_amount=100_000.0), [10])
+    scaled = build_net_returns(
+        gross, _catalog(),
+        TaxProfile(invested_amount=100_000.0, wrapper_amounts={"pea": 1_000.0},
+                   withdrawal_years=5), [10])
+    assert scaled.multiples[0, 0, 0] == pytest.approx(whole.multiples[0, 0, 0])
+
+
+@pytest.mark.parametrize("kwargs", [{"wrapper_amounts": {"assurance_vie": 0.0}},
+                                    {"withdrawal_years": 0}])
+def test_profil_echelle_invalide(kwargs) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(ValueError):
+        TaxProfile(invested_amount=1.0, **kwargs)
