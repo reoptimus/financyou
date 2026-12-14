@@ -1,0 +1,283 @@
+"""
+Banc des cas d'or : un utilisateur simulé rejoue chaque cas face au modèle
+configuré, puis la saisie obtenue est comparée champ par champ à la saisie
+attendue. Le banc mesure, il ne corrige rien.
+
+Usage : ``python -m financyou_assistant.bench --runs 3 --json banc.json``, avec
+la configuration LLM habituelle (``FINANCYOU_LLM_PROVIDER``, ``FINANCYOU_LLM_MODEL``…).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+import re
+import sys
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from financyou_assistant.llm import LLMClient, LLMConfig, LLMResponse, ToolSpec, Turn, make_client
+from financyou_assistant.session import Reply, Session
+
+__all__ = ["CASES_DIR", "RunResult", "compare", "load_cases", "main", "run_case", "summarize"]
+
+logger = logging.getLogger(__name__)
+
+CASES_DIR = Path("tests/golden_cases/profil_budget")
+CASE_FORMAT = "financyou-cas-d-or/1"
+ALREADY_SAID = "Je vous l'ai déjà dit."
+# Noms qu'un modèle peut donner à un champ demandé, ramenés aux clés des cas.
+_ALIASES = {"budget.housing": "budget.rent", "budget.housing.rent": "budget.rent"}
+
+
+@dataclass
+class Counter:
+    """Enveloppe un client et compte appels et jetons."""
+
+    inner: LLMClient
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+
+    def complete(self, system: str, history: Sequence[Turn],
+                 tools: Sequence[ToolSpec]) -> LLMResponse:
+        response = self.inner.complete(system, history, tools)
+        self.calls += 1
+        self.input_tokens += response.usage.input_tokens
+        self.output_tokens += response.usage.output_tokens
+        self.cache_read_tokens += response.usage.cache_read_tokens
+        return response
+
+
+@dataclass
+class RunResult:
+    """Une conversation rejouée : ce qui est juste, faux, manquant, et ce qu'elle a coûté."""
+
+    case_id: str
+    status: str
+    correct: list[str] = field(default_factory=list)
+    wrong: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    asked: list[str] = field(default_factory=list)
+    not_asked: list[str] = field(default_factory=list)
+    needless_questions: int = 0
+    unmatched_fields: list[str] = field(default_factory=list)
+    complete: bool = False
+    error: str | None = None
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    seconds: float = 0.0
+
+    @property
+    def exact(self) -> bool:
+        """Saisie identique à l'attendu, toutes les questions obligatoires posées."""
+        return (not self.wrong and not self.missing and not self.not_asked
+                and self.error is None)
+
+
+def load_cases(directory: Path = CASES_DIR) -> list[dict[str, Any]]:
+    """
+    Les cas d'or du répertoire, triés par nom.
+
+    Raises:
+        ValueError: répertoire vide ou cas d'un autre format ; le message nomme
+            le fichier.
+    """
+    paths = sorted(directory.glob("*.json"))
+    if not paths:
+        raise ValueError(f"Aucun cas d'or dans {directory} : indiquez le bon répertoire "
+                         "avec --cases.")
+    cases = []
+    for path in paths:
+        case: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        if case.get("format") != CASE_FORMAT:
+            raise ValueError(f"{path} n'est pas au format {CASE_FORMAT}.")
+        cases.append(case)
+    return cases
+
+
+def _leaves(value: Any, path: str) -> Iterator[tuple[str, Any]]:
+    if isinstance(value, Mapping):
+        for key, sub in value.items():
+            yield from _leaves(sub, f"{path}.{key}")
+    elif isinstance(value, list) and value and all(isinstance(v, Mapping) for v in value):
+        for i, sub in enumerate(value):
+            yield from _leaves(sub, f"{path}[{i}]")
+    else:
+        yield path, value
+
+
+def _same(a: Any, b: Any) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, int | float) and isinstance(b, int | float):
+        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    return bool(a == b)
+
+
+def compare(got: Mapping[str, Any], expected: Mapping[str, Any]
+            ) -> tuple[list[str], list[str], list[str]]:
+    """
+    Champs justes, faux et manquants de ``got`` (form et budget) par rapport à
+    ``expected``. Un champ en trop compte comme faux : c'est une valeur inventée.
+    """
+    want = {p[1:]: v for p, v in _leaves({k: expected[k] for k in ("form", "budget")}, "")}
+    have = {p[1:]: v for p, v in _leaves({k: got.get(k) or {} for k in ("form", "budget")}, "")}
+    correct: list[str] = []
+    wrong: list[str] = []
+    missing: list[str] = []
+    for path, value in want.items():
+        if path not in have:
+            # Attendu nul mais rempli, ou attendu rempli mais nul : faux, pas manquant.
+            (wrong if _shape_differs(path, have) else missing).append(path)
+        elif _same(have[path], value):
+            correct.append(path)
+        else:
+            wrong.append(path)
+    wrong += [p for p in have if p not in want and not _shape_differs(p, want)]
+    return correct, wrong, missing
+
+
+def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
+    """Vrai si ``other`` détaille ``path`` ou le contient : même champ, autre forme."""
+    deeper = any(h.startswith(path + ".") or h.startswith(path + "[") for h in other)
+    return deeper or any(path.startswith(h + ".") or path.startswith(h + "[") for h in other)
+
+
+def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
+    name = _ALIASES.get(name, name)
+    for candidate in (name, re.sub(r"_pct$", "", name)):
+        if candidate in answers:
+            return candidate
+    return None
+
+
+def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
+             clock: Callable[[], float] = time.perf_counter) -> RunResult:
+    """
+    Rejoue un cas : les messages du cas d'abord, un par un ; à chaque question,
+    l'utilisateur simulé répond par ``answers`` aux champs qu'il reconnaît, ou
+    envoie son message suivant, ou répond qu'il l'a déjà dit.
+    """
+    counter = Counter(client)
+    session = Session(counter)
+    answers: Mapping[str, str] = case["answers"]
+    queue = list(case["messages"])
+    result = RunResult(case["id"], case.get("status", "?"))
+    asked: set[str] = set()
+    start = clock()
+    reply: Reply = session.send(queue.pop(0))
+    for _ in range(max_turns):
+        if reply.error:
+            result.error = reply.text
+            break
+        if not reply.asked_fields:
+            if not queue:
+                break
+            reply = session.send(queue.pop(0))
+            continue
+        keys = []
+        for name in reply.asked_fields:
+            key = _answer_key(name, answers)
+            if key is None:
+                result.unmatched_fields.append(name)
+            elif key not in keys:
+                keys.append(key)
+        asked.update(keys)
+        if keys:
+            reply = session.send(" ".join(answers[k] for k in keys))
+        elif queue:
+            reply = session.send(queue.pop(0))
+        else:
+            result.needless_questions += 1
+            reply = session.send(ALREADY_SAID)
+    else:
+        result.error = f"Conversation interrompue après {max_turns} échanges simulés."
+    result.seconds = clock() - start
+    result.correct, result.wrong, result.missing = compare(session.draft.inputs(),
+                                                           case["expected"])
+    result.asked = [f for f in case["must_ask"] if f in asked]
+    result.not_asked = [f for f in case["must_ask"] if f not in asked]
+    result.complete = session.is_complete()
+    result.calls = counter.calls
+    result.input_tokens = counter.input_tokens
+    result.output_tokens = counter.output_tokens
+    result.cache_read_tokens = counter.cache_read_tokens
+    return result
+
+
+def summarize(results: Sequence[RunResult]) -> dict[str, Any]:
+    """Agrégats du banc ; un banc vide est une erreur, pas un score de zéro."""
+    if not results:
+        raise ValueError("Aucun résultat à agréger : le banc n'a rejoué aucun cas.")
+    fields = sum(len(r.correct) + len(r.wrong) + len(r.missing) for r in results)
+    must = sum(len(r.asked) + len(r.not_asked) for r in results)
+    return {
+        "runs": len(results),
+        "exact_runs": sum(r.exact for r in results),
+        "field_accuracy": sum(len(r.correct) for r in results) / fields,
+        "wrong_fields": sum(len(r.wrong) for r in results),
+        "missing_fields": sum(len(r.missing) for r in results),
+        "must_ask_rate": (sum(len(r.asked) for r in results) / must) if must else None,
+        "needless_questions": sum(r.needless_questions for r in results),
+        "errors": sum(r.error is not None for r in results),
+        "calls": sum(r.calls for r in results),
+        "input_tokens": sum(r.input_tokens for r in results),
+        "output_tokens": sum(r.output_tokens for r in results),
+        "cache_read_tokens": sum(r.cache_read_tokens for r in results),
+        "seconds": sum(r.seconds for r in results),
+    }
+
+
+def _table(results: Sequence[RunResult]) -> str:
+    lines = [f"{'cas':<40} {'exact':>5} {'justes':>7} {'faux':>5} {'manq.':>5} "
+             f"{'quest.':>7} {'appels':>6} {'s':>6}"]
+    for r in results:
+        total = len(r.correct) + len(r.wrong) + len(r.missing)
+        must = len(r.asked) + len(r.not_asked)
+        lines.append(f"{r.case_id:<40} {'oui' if r.exact else 'non':>5} "
+                     f"{len(r.correct):>3}/{total:<3} {len(r.wrong):>5} {len(r.missing):>5} "
+                     f"{len(r.asked):>3}/{must:<3} {r.calls:>6} {r.seconds:>6.1f}")
+        for label, paths in (("faux", r.wrong), ("manquants", r.missing),
+                             ("non demandés", r.not_asked)):
+            if paths:
+                lines.append(f"    {label} : {', '.join(paths)}")
+        if r.error:
+            lines.append(f"    erreur : {r.error}")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Point d'entrée en ligne de commande ; rend 0 si tous les passages sont exacts."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else None)
+    parser.add_argument("--cases", type=Path, default=CASES_DIR)
+    parser.add_argument("--runs", type=int, default=1, help="Passages par cas.")
+    parser.add_argument("--json", type=Path, help="Fichier où écrire le détail.")
+    args = parser.parse_args(argv)
+    config = LLMConfig.from_env()
+    client = make_client(config)
+    results = [run_case(case, client) for case in load_cases(args.cases)
+               for _ in range(args.runs)]
+    summary = summarize(results)
+    sys.stdout.write(f"{config.provider} / {config.model}\n{_table(results)}\n"
+                     f"{json.dumps(summary, ensure_ascii=False, indent=2)}\n")
+    if args.json:
+        args.json.write_text(json.dumps(
+            {"provider": config.provider, "model": config.model, "summary": summary,
+             "runs": [asdict(r) | {"exact": r.exact} for r in results]},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if summary["exact_runs"] == summary["runs"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
