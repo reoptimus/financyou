@@ -40,7 +40,8 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "KNOWN_GAPS", "ReformEffect", "aggregate_by_scenario", "aggregate_fiscal_cost",
     "bootstrap_fiscal_cost", "counterfactual_catalog", "draw_existing_pea",
-    "load_pea_contributions", "reform_effect", "within_base_limits",
+    "load_pea_contributions", "optimal_allocation", "reform_effect",
+    "scale_dependent_wrappers", "within_base_limits", "wrapper_weights",
 ]
 
 LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
@@ -62,6 +63,12 @@ KNOWN_GAPS = [
     "(convention de la perte de recette initiale) ; il est nul pour un plafond abaissé.",
     "Comportement : l'agent réoptimise son allocation, pas son montant d'épargne, qui reste "
     "celui de son budget.",
+    "Assurance-vie : avec at_wrapper_scale, sa part est cherchée sur une grille de 1 % ; "
+    "le nombre de rachats annuels (TaxProfile.withdrawal_years) est un choix de "
+    "comportement : pour les agents, la durée de retraite du foyer "
+    "(agent_household.retirement_duration, choix de seb du 2026-12-14) ; pendant les "
+    "rachats la valeur n'est pas revalorisée ni le seuil de primes réduit par le capital "
+    "remboursé (impôt surestimé).",
 ]
 
 
@@ -230,15 +237,116 @@ def _tax_by_scenario(net: NetReturns, weights: pd.Series, total: float) -> np.nd
     return np.asarray(total * net.taxes_paid[:, 0, :] @ w, dtype=float)
 
 
-def _optimum(net: NetReturns, catalog: PlacementCatalog, horizon: int, total: float,
-             risk_aversion: float,
-             existing: Mapping[str, float] | None) -> tuple[pd.Series, float]:
+# Grille de la part de l'enveloppe dont l'impôt dépend du montant (paramètres
+# numériques, pas des hypothèses) : pas de 5 % des versements, puis de 1 % autour
+# du meilleur point.
+_SCALE_COARSE_STEP = 0.05
+_SCALE_FINE_STEP = 0.01
+
+
+def _solve(net: NetReturns, catalog: PlacementCatalog, horizon: int, total: float,
+           risk_aversion: float, existing: Mapping[str, float] | None,
+           fixed_share: tuple[str, float] | None = None) -> tuple[pd.Series, float]:
     constraints = placement_constraints(catalog, net.placement_ids, total_contributions=total,
                                         n_periods=horizon, existing_contributions=existing)
+    if fixed_share is not None:
+        wrapper, share = fixed_share
+        row = np.array([float(catalog.placement(pid)["wrapper"] == wrapper)
+                        for pid in net.placement_ids])
+        constraints = replace(constraints,
+                              a_ub=np.vstack([constraints.a_ub.reshape(-1, len(row)),
+                                              row, -row]),
+                              b_ub=np.concatenate([constraints.b_ub, [share, -share]]))
     best = optimize_horizon(net, horizon, constraints, objective="mean_variance",
                             risk_aversion=risk_aversion)
     ce = best.expected_return - 0.5 * risk_aversion * horizon * best.volatility**2
     return best.weights, ce
+
+
+def wrapper_weights(catalog: PlacementCatalog, weights: pd.Series) -> pd.Series:
+    """Poids de chaque enveloppe : somme des poids de ses placements."""
+    wrappers = [catalog.placement(str(pid))["wrapper"] for pid in weights.index]
+    return weights.groupby(wrappers).sum()
+
+
+def scale_dependent_wrappers(catalog: PlacementCatalog) -> list[str]:
+    """
+    Enveloppes dont l'impôt par euro dépend du montant placé : un abattement en
+    euros ou un seuil de primes dans leurs règles de retrait (assurance-vie).
+    """
+    found = []
+    for wrapper in catalog.regime.document["wrappers"]:
+        rules = wrapper.get("withdrawal_rules") or []
+        if any("allowance" in r or "premiums_paid" in (r.get("when") or {}) for r in rules):
+            found.append(str(wrapper["id"]))
+    return found
+
+
+def _scaled_wrapper(gross: pd.DataFrame, catalog: PlacementCatalog) -> str | None:
+    held = {str(catalog.placement(str(pid))["wrapper"]) for pid in gross.columns}
+    scaled = [w for w in scale_dependent_wrappers(catalog) if w in held]
+    if len(scaled) > 1:
+        raise NotImplementedError(
+            f"Plusieurs enveloppes dont l'impôt dépend du montant placé ({scaled}) : la "
+            "recherche de leur part n'est faite que pour une seule. Retirez les autres "
+            "placements de GSE+ ou évaluez sans at_wrapper_scale."
+        )
+    return scaled[0] if scaled else None
+
+
+def _at_share(profile: TaxProfile, wrapper: str, share: float, total: float) -> TaxProfile:
+    """Profil dont l'enveloppe ``wrapper`` est évaluée au montant ``share × total``."""
+    amount = max(share, _SCALE_FINE_STEP) * total
+    return replace(profile, wrapper_amounts={**profile.wrapper_amounts, wrapper: amount})
+
+
+def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
+             horizon: int, total: float, risk_aversion: float,
+             existing: Mapping[str, float] | None,
+             at_wrapper_scale: bool) -> tuple[pd.Series, float, NetReturns]:
+    """Poids, équivalent certain et GSE++ sur lequel l'optimum a été évalué."""
+    wrapper = _scaled_wrapper(gross, catalog) if at_wrapper_scale else None
+    if wrapper is None:
+        net = build_net_returns(gross, catalog, profile, [horizon])
+        return (*_solve(net, catalog, horizon, total, risk_aversion, existing), net)
+    results: dict[float, tuple[pd.Series, float, NetReturns]] = {}
+
+    def at(share: float) -> None:
+        share = round(min(max(share, 0.0), 1.0), 6)
+        if share not in results:
+            net = build_net_returns(gross, catalog, _at_share(profile, wrapper, share, total),
+                                    [horizon])
+            results[share] = (*_solve(net, catalog, horizon, total, risk_aversion, existing,
+                                      fixed_share=(wrapper, share)), net)
+
+    def best() -> float:
+        return max(results, key=lambda k: results[k][1])
+
+    for k in range(round(1 / _SCALE_COARSE_STEP) + 1):
+        at(k * _SCALE_COARSE_STEP)
+    centre = best()
+    for k in range(-4, 5):
+        at(centre + k * _SCALE_FINE_STEP)
+    return results[best()]
+
+
+def optimal_allocation(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
+                       horizon: int, total: float, risk_aversion: float, *,
+                       at_wrapper_scale: bool = False,
+                       existing_contributions: Mapping[str, float] | None = None,
+                       ) -> tuple[pd.Series, float, float]:
+    """
+    Optimum moyenne-variance d'un agent : poids, équivalent certain annualisé,
+    impôt espéré sur l'horizon (euros). Voir :func:`reform_effect` pour
+    ``at_wrapper_scale`` et ``existing_contributions``.
+
+    Raises:
+        NotImplementedError: ``at_wrapper_scale`` avec plus d'une enveloppe dont
+            l'impôt dépend du montant placé.
+    """
+    weights, ce, net = _optimum(gross, catalog, profile, horizon, total, risk_aversion,
+                                existing_contributions, at_wrapper_scale)
+    return weights, ce, float(_tax_by_scenario(net, weights, total).mean())
 
 
 def within_base_limits(weights: pd.Series, base: PlacementCatalog,
@@ -282,16 +390,28 @@ def within_base_limits(weights: pd.Series, base: PlacementCatalog,
 def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: PlacementCatalog,
                   profile: TaxProfile, *, horizon: int, total_contributions: float,
                   risk_aversion: float,
-                  existing_contributions: Mapping[str, float] | None = None) -> ReformEffect:
+                  existing_contributions: Mapping[str, float] | None = None,
+                  at_wrapper_scale: bool = False) -> ReformEffect:
     """
     Optimum moyenne-variance (λ = ``risk_aversion``, ADR 0004) d'un agent sous
     les deux régimes, à mêmes scénarios (``gross``, GSE+) et mêmes versements.
 
-    ``profile.invested_amount`` fixe la part des gains couverte par les
-    abattements ; ``total_contributions`` les plafonds d'enveloppe.
+    ``total_contributions`` fixe les plafonds d'enveloppe.
     ``existing_contributions`` (``{"pea": 40000}``) : versements déjà faits par
     enveloppe, imputés sur les plafonds à vie sous les deux régimes ; absent,
     ils sont nuls. Pour un agent, voir :func:`draw_existing_pea`.
+
+    Par défaut, ``profile.invested_amount`` fixe la part des gains couverte par
+    les abattements, comme si chaque placement recevait ce montant. Avec
+    ``at_wrapper_scale``, l'enveloppe dont l'impôt dépend du montant placé
+    (assurance-vie : abattement annuel, seuil de primes) est évaluée au montant
+    qu'elle reçoit : sa part s est cherchée sur une grille (pas de 5 %, puis
+    1 % autour du meilleur point), chaque point imposant ``part = s`` et
+    évaluant l'impôt sur ``s × total_contributions`` ; l'optimum retenu est
+    celui de meilleur équivalent certain. Un point fixe simple ne converge pas :
+    l'optimum moyenne-variance saute d'une part nulle à une part pleine.
+    L'impôt de l'allocation statique (:func:`within_base_limits`) est évalué à
+    la part que cette allocation donne à l'enveloppe.
 
     Raises:
         ValueError: versement existant négatif.
@@ -301,14 +421,19 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
             raise ValueError(f"Versements existants {paid} sur {wrapper_id} : donnez un montant "
                              "positif ou nul.")
     total = total_contributions
-    net_base = build_net_returns(gross, base, profile, [horizon])
-    net_reform = build_net_returns(gross, reform, profile, [horizon])
-    w_base, ce_base = _optimum(net_base, base, horizon, total, risk_aversion,
-                               existing_contributions)
-    w_reform, ce_reform = _optimum(net_reform, reform, horizon, total, risk_aversion,
-                                   existing_contributions)
+    w_base, ce_base, net_base = _optimum(gross, base, profile, horizon, total, risk_aversion,
+                                         existing_contributions, at_wrapper_scale)
+    w_reform, ce_reform, net_reform = _optimum(gross, reform, profile, horizon, total,
+                                               risk_aversion, existing_contributions,
+                                               at_wrapper_scale)
     static = within_base_limits(w_reform, base, total,
                                 existing_contributions=existing_contributions)
+    net_static = net_base
+    wrapper = _scaled_wrapper(gross, base) if at_wrapper_scale else None
+    if wrapper is not None:
+        share = float(wrapper_weights(base, static).get(wrapper, 0.0))
+        net_static = build_net_returns(gross, base, _at_share(profile, wrapper, share, total),
+                                       [horizon])
     return ReformEffect(horizon=horizon, total_contributions=total,
                         weights_base=w_base, weights_reform=w_reform,
                         certainty_equivalent_base=ce_base,
@@ -316,7 +441,7 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
                         tax_by_scenario_base=_tax_by_scenario(net_base, w_base, total),
                         tax_by_scenario_reform=_tax_by_scenario(net_reform, w_reform, total),
                         expected_tax_static=float(
-                            _tax_by_scenario(net_base, static, total).mean()))
+                            _tax_by_scenario(net_static, static, total).mean()))
 
 
 def aggregate_fiscal_cost(costs: pd.DataFrame, households: pd.Series) -> pd.DataFrame:

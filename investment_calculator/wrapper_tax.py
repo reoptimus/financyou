@@ -97,50 +97,18 @@ def _income_allowance(rule: dict[str, Any], couple: bool) -> float:
     return float(allowance["amount_couple" if couple else "amount_single"])
 
 
-def liquidation_tax(
+def _exit_tax(
     regime: TaxRegime,
     wrapper_id: str,
+    gain: np.ndarray,
     *,
-    contributions: float,
-    final_value: np.ndarray | float,
+    premiums: float,
     holding_years: float,
-    couple: bool = False,
-    cost_basis: np.ndarray | float | None = None,
-) -> LiquidationResult:
-    """
-    Impôt dû à la liquidation totale d'une enveloppe.
-
-    Args:
-        regime: régime fiscal.
-        wrapper_id: identifiant de l'enveloppe (``cto``, ``pea``, ...).
-        contributions: versements cumulés dans l'enveloppe, en euros (≥ 0).
-        final_value: valeur de l'enveloppe à l'horizon, par scénario.
-        holding_years: années écoulées depuis l'ouverture de l'enveloppe.
-        couple: foyer imposé en couple (abattement de l'assurance-vie doublé).
-        cost_basis: prix de revient, par scénario, quand il diffère des versements
-            (revenus déjà imposés puis réinvestis dans un CTO). Par défaut, les
-            versements. Le seuil de primes de l'assurance-vie reste celui des versements.
-
-    Raises:
-        ValueError: versements négatifs ou valeur finale négative.
-        NotImplementedError: enveloppe hors périmètre (voir le module).
-    """
-    if contributions < 0:
-        raise ValueError(
-            f"Les versements doivent être positifs ou nuls (reçu {contributions}). "
-            "Passez la somme des versements, sans les retraits."
-        )
-    value = np.atleast_1d(np.asarray(final_value, dtype=float))
-    if (value < 0).any():
-        raise ValueError(
-            "La valeur finale d'une enveloppe ne peut pas être négative : "
-            "vérifiez la simulation du patrimoine."
-        )
-    basis = contributions if cost_basis is None else np.asarray(cost_basis, dtype=float)
-    gain = np.clip(value - basis, 0.0, None)
-
+    couple: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Impôt sur le revenu et prélèvements sociaux d'un retrait emportant ``gain``."""
     first = regime.select_withdrawal_rule(
-        wrapper_id, holding_years=holding_years, premiums_paid=contributions
+        wrapper_id, holding_years=holding_years, premiums_paid=premiums
     )
     _check_supported(regime, wrapper_id, first)
 
@@ -149,12 +117,12 @@ def liquidation_tax(
     tranches: list[tuple[float, dict[str, Any]]] = [(1.0, first)]
     for rule in regime.wrapper(wrapper_id).get("withdrawal_rules") or []:
         cap = (rule.get("when") or {}).get("premiums_paid", {}).get("lte")
-        if cap is None or contributions <= cap:
+        if cap is None or premiums <= cap:
             continue
         duration_only = {k: v for k, v in rule["when"].items() if k != "premiums_paid"}
         if _condition_holds(duration_only, {"holding_years": holding_years}):
             _check_supported(regime, wrapper_id, rule)
-            low_share = cap / contributions
+            low_share = cap / premiums
             tranches = [(low_share, rule), (1.0 - low_share, first)]
             break
 
@@ -173,6 +141,77 @@ def liquidation_tax(
         allowance_left = np.clip(allowance_left - part, 0.0, None)
         income_tax += base * regime.resolve_income_tax_rate(rule, taxable_amount=1.0)
         social_tax += part * regime.resolve_social_rate(rule)
+
+    return income_tax, social_tax
+
+
+def liquidation_tax(
+    regime: TaxRegime,
+    wrapper_id: str,
+    *,
+    contributions: float,
+    final_value: np.ndarray | float,
+    holding_years: float,
+    couple: bool = False,
+    cost_basis: np.ndarray | float | None = None,
+    withdrawal_years: int = 1,
+) -> LiquidationResult:
+    """
+    Impôt dû à la liquidation totale d'une enveloppe.
+
+    Avec ``withdrawal_years = N > 1``, la valeur est retirée en N rachats égaux,
+    un par an à partir de l'horizon : chacun emporte 1/N de la plus-value
+    (base proportionnelle) et bénéficie de l'abattement annuel de l'année ; le
+    k-ième (k = 0..N-1) est imposé avec ``holding_years + k`` années de
+    détention. La valeur restante n'est pas revalorisée pendant les rachats, et
+    le seuil de primes reste celui des versements totaux (le capital remboursé
+    ne le fait pas baisser) : deux simplifications prudentes pour l'impôt.
+    Pour une enveloppe sans abattement ni seuil de durée, N ne change rien.
+
+    Args:
+        regime: régime fiscal.
+        wrapper_id: identifiant de l'enveloppe (``cto``, ``pea``, ...).
+        contributions: versements cumulés dans l'enveloppe, en euros (≥ 0).
+        final_value: valeur de l'enveloppe à l'horizon, par scénario.
+        holding_years: années écoulées depuis l'ouverture de l'enveloppe.
+        couple: foyer imposé en couple (abattement de l'assurance-vie doublé).
+        cost_basis: prix de revient, par scénario, quand il diffère des versements
+            (revenus déjà imposés puis réinvestis dans un CTO). Par défaut, les
+            versements. Le seuil de primes de l'assurance-vie reste celui des versements.
+        withdrawal_years: nombre de rachats annuels égaux (1 : sortie en une fois).
+
+    Raises:
+        ValueError: versements négatifs, valeur finale négative, ou
+            ``withdrawal_years`` inférieur à 1.
+        NotImplementedError: enveloppe hors périmètre (voir le module).
+    """
+    if contributions < 0:
+        raise ValueError(
+            f"Les versements doivent être positifs ou nuls (reçu {contributions}). "
+            "Passez la somme des versements, sans les retraits."
+        )
+    if withdrawal_years < 1:
+        raise ValueError(
+            f"withdrawal_years = {withdrawal_years} : donnez un nombre de rachats annuels "
+            "entier, au moins 1 (1 = sortie en une fois)."
+        )
+    value = np.atleast_1d(np.asarray(final_value, dtype=float))
+    if (value < 0).any():
+        raise ValueError(
+            "La valeur finale d'une enveloppe ne peut pas être négative : "
+            "vérifiez la simulation du patrimoine."
+        )
+    basis = contributions if cost_basis is None else np.asarray(cost_basis, dtype=float)
+    gain = np.clip(value - basis, 0.0, None)
+
+    income_tax = np.zeros_like(gain)
+    social_tax = np.zeros_like(gain)
+    for k in range(withdrawal_years):
+        income_k, social_k = _exit_tax(regime, wrapper_id, gain / withdrawal_years,
+                                       premiums=contributions,
+                                       holding_years=holding_years + k, couple=couple)
+        income_tax += income_k
+        social_tax += social_k
 
     net = value - income_tax - social_tax
     return LiquidationResult(gain=gain, income_tax=income_tax, social_tax=social_tax, net_value=net)

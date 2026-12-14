@@ -31,6 +31,7 @@ import pandas as pd
 
 from investment_calculator.modules import agent_household as ah
 from investment_calculator.modules import benchmark_consumption as bc
+from investment_calculator.modules import policy_experiment as pe
 from investment_calculator.modules.consumption_units import load_consumption_scale
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
 from investment_calculator.modules.net_returns import TaxProfile, build_net_returns
@@ -73,15 +74,6 @@ def _av_no_income_tax(wrappers: dict) -> None:  # type: ignore[type-arg]
         rule["income_tax_rate"] = 0.0
 
 
-def _av_allowance_times(factor: float):  # type: ignore[no-untyped-def]
-    def edit(wrappers: dict) -> None:  # type: ignore[type-arg]
-        for rule in wrappers["assurance_vie"]["withdrawal_rules"]:
-            if "allowance" in rule:
-                for key in ("amount_single", "amount_couple"):
-                    rule["allowance"][key] *= factor
-    return edit
-
-
 def variants(base: PlacementCatalog) -> dict[str, PlacementCatalog]:
     pea_fees = base.placement("pea_actions")["fees"]
     uc_pea_fees = _with_fees(base, "frais_uc_pea", "av_uc_actions", pea_fees)
@@ -89,9 +81,6 @@ def variants(base: PlacementCatalog) -> dict[str, PlacementCatalog]:
         "base": base,
         "frais_uc=pea": uc_pea_fees,
         "av_sans_ir": _with_regime(base, "av_sans_ir", _av_no_income_tax),
-        # L'abattement est annuel, mais le modèle liquide tout en une fois à H :
-        # x10 approche des rachats étalés sur dix ans.
-        "abattement_x10": _with_regime(base, "abattement_x10", _av_allowance_times(10.0)),
         "frais_uc=pea+av_sans_ir": _with_regime(uc_pea_fees, "av_sans_ir", _av_no_income_tax),
     }
 
@@ -113,6 +102,9 @@ def main() -> None:
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="outputs/diagnostic_assurance_vie.csv")
+    parser.add_argument("--withdrawal-years", default="retraite",
+                        help="rachats annuels de la variante étalée : un entier, ou "
+                             "« retraite » (durée de retraite du foyer, choix de seb)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -158,17 +150,18 @@ def main() -> None:
                     for pid in mu.index:
                         row[f"mu|{pid}"] = float(mu[pid])
                         row[f"sd|{pid}"] = float(sd[pid])
-            # Échelle : GSE++ évalue chaque placement comme s'il recevait tous les
-            # versements ; l'abattement et le seuil de 150 000 € de primes de l'AV
-            # dépendent pourtant du montant réellement placé en AV. Point fixe :
-            # l'AV est évaluée au montant que l'optimum précédent lui donne.
-            share = 0.1
-            for _ in range(5):
-                scaled = replace(profile, invested_amount=max(share, 0.01) * total)
-                w, _, _ = optimum(gross, catalog, scaled, horizon, total, gamma)
-                share = float(sum(w.get(p, 0.0) for p in AV))
-            for pid, x in w.items():
-                row[f"echelle_av|w|{pid}"] = float(x)
+            # Échelle : chaque enveloppe évaluée au montant que l'optimum lui donne
+            # (policy_experiment, at_wrapper_scale), avec sortie en une fois, puis en
+            # rachats annuels étalés sur --withdrawal-years ans.
+            spread = (ah.retirement_duration(h) if args.withdrawal_years == "retraite"
+                      else int(args.withdrawal_years))
+            row["withdrawal_years"] = spread
+            for label, years in (("echelle_av", 1), ("echelle_av+rachats", spread)):
+                w, _, _ = pe.optimal_allocation(
+                    gross, catalog, replace(profile, withdrawal_years=years), horizon, total,
+                    gamma, at_wrapper_scale=True)
+                for pid, x in w.items():
+                    row[f"{label}|w|{pid}"] = float(x)
             # Horizon porté à 8 ans au moins : franchit le seuil de l'abattement AV.
             h8 = max(horizon, 8)
             p8 = replace(profile, invested_amount=h.current_savings * h8)
@@ -204,8 +197,13 @@ def report(df: pd.DataFrame) -> None:
         cols = [f"{n}|w|{p}" for p in AV if f"{n}|w|{p}" in df.columns]
         table[n] = df[cols].sum(axis=1).groupby(df.csp).mean()
     print(pd.DataFrame(table).round(3).to_string())
+    bands = pd.cut(df.horizon, [4, 7, 12, 20, 30], labels=["5-7", "8-12", "13-20", "21-30"])
+    print("\nPart moyenne de l'assurance-vie, par horizon :")
+    by_band = {n: df[[f"{n}|w|{p}" for p in AV if f"{n}|w|{p}" in df.columns]].sum(axis=1)
+               .groupby(bands, observed=True).mean() for n in names}
+    print(pd.DataFrame(by_band).round(3).to_string())
 
-    for n in ("base", "av_sans_ir", "livret_a_1.7", "sans_pea"):
+    for n in ("base", "echelle_av", "echelle_av+rachats", "av_sans_ir"):
         print(f"\nOptimum « {n} », poids moyen par placement et CSP :")
         w = df[[c for c in df.columns if c.startswith(f"{n}|w|")]]
         w.columns = [c.split("|")[2] for c in w.columns]

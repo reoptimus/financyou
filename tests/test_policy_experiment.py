@@ -111,6 +111,37 @@ def test_agregation_par_csp() -> None:
         pe.aggregate_fiscal_cost(costs, pd.Series({"cadre": 1.0}))
 
 
+def test_echelle_de_l_assurance_vie(gross) -> None:  # type: ignore[no-untyped-def]
+    # Évaluée au montant qu'elle reçoit, l'AV n'est jamais moins présente que si on
+    # l'évalue comme si elle recevait tous les versements (abattement dilué).
+    same = pe.counterfactual_catalog(CATALOG, "neutre")
+    profile = TaxProfile(invested_amount=300_000, marginal_income_tax_rate=0.3)
+    kwargs = {"horizon": 25, "total_contributions": 300_000, "risk_aversion": 3.0}
+    whole = pe.reform_effect(gross, CATALOG, same, profile, **kwargs)
+    scaled = pe.reform_effect(gross, CATALOG, same, profile, at_wrapper_scale=True, **kwargs)
+    av = pe.wrapper_weights(CATALOG, scaled.weights_base).get("assurance_vie", 0.0)
+    av_whole = pe.wrapper_weights(CATALOG, whole.weights_base).get("assurance_vie", 0.0)
+    assert av >= av_whole - 1e-6
+    assert scaled.weights_base.sum() == pytest.approx(1.0)
+    assert scaled.gain == pytest.approx(0.0, abs=1e-12)
+
+
+def test_echelle_retient_le_meilleur_point_de_la_grille(gross) -> None:  # type: ignore[no-untyped-def]
+    # Le résultat est l'un des points de grille, et sa part d'AV est un multiple de 1 %.
+    profile = TaxProfile(invested_amount=200_000, marginal_income_tax_rate=0.3, couple=True)
+    w, ce, _ = pe.optimal_allocation(gross, CATALOG, profile, 25, 200_000, 3.0,
+                                     at_wrapper_scale=True)
+    av = pe.wrapper_weights(CATALOG, w).get("assurance_vie", 0.0)
+    assert av * 100 == pytest.approx(round(av * 100), abs=1e-4)
+    _, ce_without, _ = pe.optimal_allocation(gross, CATALOG, profile, 25, 200_000, 3.0,
+                                             at_wrapper_scale=False)
+    assert np.isfinite(ce) and np.isfinite(ce_without)
+
+
+def test_enveloppes_dont_l_impot_depend_du_montant() -> None:
+    assert pe.scale_dependent_wrappers(CATALOG) == ["assurance_vie"]
+
+
 def test_ramener_dans_les_plafonds() -> None:
     """300 000 € de PEA sous un plafond de 150 000 € : la moitié passe en CTO actions."""
     w = pd.Series({"pea_actions": 0.6, "cto_obligations": 0.4})

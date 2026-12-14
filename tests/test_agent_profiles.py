@@ -71,3 +71,12 @@ def test_ecart_cadre_ouvrier_reproduit(sex: str) -> None:
 def test_csp_inconnue() -> None:
     with pytest.raises(KeyError, match="CSP inconnue"):
         ap.sample_holdings("astronaute", 1, np.random.default_rng(0))
+
+
+def test_esperance_de_vie_par_csp_et_sexe_inconnu() -> None:
+    f = ap.csp_life_expectancy("cadre", "F", 64)
+    m = ap.csp_life_expectancy("cadre", "M", 64)
+    assert f > m > ap.csp_life_expectancy("ouvrier", "M", 64)
+    assert ap.csp_life_expectancy("cadre", "?", 64) == pytest.approx(0.5 * (f + m))
+    with pytest.raises(ValueError):
+        ap.csp_life_expectancy("cadre", "F", 105)

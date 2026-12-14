@@ -53,6 +53,11 @@ VARIANTS = {
 REFERENCE_YEAR = 2026
 
 
+def _withdrawal_years(option: str, household: ah.AgentHousehold) -> int:
+    """Nombre de rachats annuels : entier donné, ou durée de retraite du foyer."""
+    return ah.retirement_duration(household) if option == "retraite" else int(option)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=1000, help="foyers par CSP")
@@ -61,6 +66,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--existing-pea", choices=("bdf2024", "none"), default="bdf2024",
                         help="versements PEA déjà faits : tirés (BdF 2024) ou nuls")
+    parser.add_argument("--variants", nargs="+", choices=sorted(VARIANTS),
+                        default=sorted(VARIANTS), help="variantes à chiffrer")
+    parser.add_argument("--at-wrapper-scale", action="store_true",
+                        help="AV évaluée au montant qu'elle reçoit (policy_experiment)")
+    parser.add_argument("--withdrawal-years", default="1",
+                        help="rachats annuels étalés à la sortie : un entier (1 = en une "
+                             "fois) ou « retraite » (durée de retraite du foyer, par CSP)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -70,7 +82,9 @@ def main() -> None:
     catalog = load_placement_catalog("fr-2026")
     regime = catalog.regime
     gross = build_gross_placements(gen["scenarios"], catalog)
-    reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()}
+    reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()
+               if k in args.variants}
+    chosen = list(reforms)
     scale, rules = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
     rng_pea = np.random.default_rng([args.seed, 1])
@@ -79,7 +93,7 @@ def main() -> None:
     n_scen = gross.index.get_level_values(0).nunique()
     scenario_sums = {}
     for csp in ah.SAVINGS_GROUP:
-        sums = {name: np.zeros(n_scen) for name in VARIANTS}
+        sums = {name: np.zeros(n_scen) for name in chosen}
         gamma = bc.lifecycle_preferences(csp).risk_aversion
         for i in range(args.n):
             h = ah.draw_household(csp, rng, regime, scale, income_growth=0.0,
@@ -93,64 +107,68 @@ def main() -> None:
             cost = {"csp": csp, "agent": i, "horizon": horizon}
             costs.append(cost)
             if total <= 0:
-                for name in VARIANTS:
+                for name in chosen:
                     cost.update({name: 0.0, f"{name}|meca": 0.0, f"{name}|compo": 0.0})
                 continue
             taxable = sum(e.taxable_income for e in h.earners)
             shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
             profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
-                                 marginal_income_tax_rate=marginal_rate(regime, taxable, shares))
+                                 marginal_income_tax_rate=marginal_rate(regime, taxable, shares),
+                                 withdrawal_years=_withdrawal_years(args.withdrawal_years, h))
             row = {"csp": csp, "agent": i, "horizon": horizon, "contributions": total,
                    "gamma": gamma, "existing_pea": existing}
             for name, reform in reforms.items():
                 e = pe.reform_effect(gross, catalog, reform, profile, horizon=horizon,
                                      total_contributions=total, risk_aversion=gamma,
-                                     existing_contributions={"pea": existing})
+                                     existing_contributions={"pea": existing},
+                                     at_wrapper_scale=args.at_wrapper_scale)
                 row[name] = e.gain * 1e4
                 cost[name] = e.fiscal_cost
                 cost[f"{name}|meca"] = e.mechanical_cost
                 cost[f"{name}|compo"] = e.behavioral_cost
                 sums[name] += e.fiscal_cost_by_scenario / horizon
-                if name == "pea_sans_plafond":
-                    row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
+                row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
+                row["av_share_base"] = float(e.weights_base.filter(like="av_").sum())
             rows.append(row)
         scenario_sums[csp] = pd.DataFrame(sums) / args.n
         print(f"{csp} : fait ({time.time() - t0:.0f} s)", flush=True)
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     print("\nGain moyen d'équivalent certain, points de base par an :")
-    print(df.groupby("csp")[list(VARIANTS)].mean().round(2).to_string())
+    print(df.groupby("csp")[chosen].mean().round(2).to_string())
     print("\nPart des foyers touchés (|gain| > 0,1 pb) :")
-    print((df.groupby("csp")[list(VARIANTS)].agg(lambda s: (s.abs() > 0.1).mean()))
+    print((df.groupby("csp")[chosen].agg(lambda s: (s.abs() > 0.1).mean()))
           .round(2).to_string())
     cost_df = pd.DataFrame(costs)
     households = ah.household_counts()
-    per_year = cost_df[list(VARIANTS)].div(cost_df["horizon"], axis=0)
+    per_year = cost_df[chosen].div(cost_df["horizon"], axis=0)
     print("\nCoût budgétaire moyen par foyer et par an (€, négatif = recette) :")
     print(per_year.assign(csp=cost_df["csp"]).groupby("csp").mean().round(1).to_string())
     print("\nCoût annuel agrégé (M€, foyers MEN1 2023), total = mécanique + réallocation, "
           f"IC {args.boot} bootstraps à 95 % :")
     boot = pe.bootstrap_fiscal_cost(cost_df, households, n_boot=args.boot,
                                     rng=np.random.default_rng(args.seed))
-    table = pd.DataFrame(index=list(VARIANTS))
+    table = pd.DataFrame(index=chosen)
     for part, suffix in (("total", ""), ("mécanique", "|meca"), ("réallocation", "|compo")):
-        b = boot.loc[[f"{v}{suffix}" for v in VARIANTS]]
-        b.index = list(VARIANTS)
+        b = boot.loc[[f"{v}{suffix}" for v in chosen]]
+        b.index = chosen
         table[part] = (b["estimate"] / 1e6).round(1)
         table[f"{part} IC"] = [f"[{lo / 1e6:.1f} ; {hi / 1e6:.1f}]" + ("" if sig else " ns")
                                for lo, hi, sig in zip(b["low"], b["high"], b["significant"], strict=True)]
     print(table.to_string())
     print("\nPar CSP (M€/an, total) :")
-    print((pe.aggregate_fiscal_cost(cost_df[["csp", "agent", "horizon", *VARIANTS]],
+    print((pe.aggregate_fiscal_cost(cost_df[["csp", "agent", "horizon", *chosen]],
                                     households) / 1e6).round(1).to_string())
     by_scen = pe.aggregate_by_scenario(
         pd.concat(scenario_sums, names=["csp", "scenario"]), households)
     print("\nCoût annuel agrégé selon le scénario économique (M€) :")
     print((by_scen.describe(percentiles=[0.05, 0.5, 0.95])
            .loc[["mean", "5%", "50%", "95%"]] / 1e6).round(1).to_string())
-    print("\nVersements cumulés médians (€), horizon médian, part PEA de référence :")
-    print(df.groupby("csp")[["contributions", "horizon", "pea_share_base"]].median()
-          .round(2).to_string())
+    print("\nVersements cumulés médians (€), horizon médian ; parts PEA et AV moyennes de "
+          "référence :")
+    print(df.groupby("csp")[["contributions", "horizon"]].median()
+          .join(df.groupby("csp")[["pea_share_base", "av_share_base"]].mean())
+          .round(3).to_string())
 
     print("\nVersements PEA existants (€) : part de détenteurs, moyenne des détenteurs :")
     held = df[df["existing_pea"] > 0]

@@ -189,3 +189,44 @@ def test_cession_immobiliere_par_scenario(regime):
 def test_cession_immobiliere_sans_lot_refusee(regime):
     with pytest.raises(ValueError, match="Aucun lot"):
         real_estate_liquidation_tax(regime, 'immobilier_direct', [])
+
+
+def test_rachats_etales_un_abattement_par_an(regime):
+    # 100 000 € versés, 200 000 € à 10 ans : en dix rachats, chaque année emporte
+    # 10 000 € de plus-value, dont l'abattement annuel couvre 4 600 €.
+    rule = _rule(regime, 'assurance_vie', holding_years=10, premiums_paid=100_000)
+    allowance = rule['allowance']['amount_single']
+    res = liquidation_tax(regime, 'assurance_vie', contributions=100_000, final_value=200_000,
+                          holding_years=10, withdrawal_years=10)
+    assert res.income_tax[0] == pytest.approx(10 * (10_000 - allowance) * rule['income_tax_rate'])
+    once = liquidation_tax(regime, 'assurance_vie', contributions=100_000, final_value=200_000,
+                           holding_years=10)
+    assert res.social_tax[0] == pytest.approx(once.social_tax[0])
+    assert res.income_tax[0] < once.income_tax[0]
+
+
+def test_rachats_etales_franchissent_huit_ans(regime):
+    # Sortie à 6 ans en quatre rachats : les deux premiers (6 et 7 ans) au taux d'avant
+    # huit ans, sans abattement ; les deux suivants (8 et 9 ans) avec abattement.
+    before = _rule(regime, 'assurance_vie', holding_years=6, premiums_paid=100_000)
+    after = _rule(regime, 'assurance_vie', holding_years=8, premiums_paid=100_000)
+    allowance = after['allowance']['amount_single']
+    res = liquidation_tax(regime, 'assurance_vie', contributions=100_000, final_value=140_000,
+                          holding_years=6, withdrawal_years=4)
+    expected = (2 * 10_000 * before['income_tax_rate']
+                + 2 * max(10_000 - allowance, 0.0) * after['income_tax_rate'])
+    assert res.income_tax[0] == pytest.approx(expected)
+
+
+def test_rachats_etales_sans_effet_sur_le_pea(regime):
+    once = liquidation_tax(regime, 'pea', contributions=100_000, final_value=150_000,
+                           holding_years=6)
+    spread = liquidation_tax(regime, 'pea', contributions=100_000, final_value=150_000,
+                             holding_years=6, withdrawal_years=5)
+    assert spread.total_tax[0] == pytest.approx(once.total_tax[0])
+
+
+def test_rachats_etales_nombre_invalide(regime):
+    with pytest.raises(ValueError, match="withdrawal_years"):
+        liquidation_tax(regime, 'pea', contributions=1.0, final_value=2.0, holding_years=6,
+                        withdrawal_years=0)
