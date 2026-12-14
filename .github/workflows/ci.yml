@@ -13,9 +13,12 @@ on:
     branches:
       - main
       - 'phase-*'
+      # Branche longue de l'assistant de saisie, fusionnée dans main à la fin.
+      - assistant
   pull_request:
     branches:
       - main
+      - assistant
 
 # Annule les exécutions obsolètes sur une même branche pour économiser les runners.
 concurrency:

@@ -76,12 +76,13 @@ Source = "https://github.com/reoptimus/financyou"
 [tool.setuptools]
 zip-safe = false
 
-# Detection automatique des paquets : on embarque le moteur et le slicer,
+# Detection automatique des paquets : on embarque le moteur, le slicer et
+# l'assistant de saisie (sans Streamlit),
 # on exclut les tests, exemples, code legacy et l'interface web (non importable
 # comme paquet, elle est livree via l'image Docker).
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["investment_calculator*", "time_series_slicer*"]
+include = ["investment_calculator*", "time_series_slicer*", "financyou_assistant*"]
 exclude = ["tests*", "examples*", "legacy*", "web_ui*", "docs*"]
 
 # Donnees embarquees dans la distribution : les referentiels JSON du moteur,
