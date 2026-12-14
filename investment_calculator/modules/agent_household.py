@@ -19,7 +19,7 @@ Un tirage donne, pour la CSP de la personne de référence :
 
 Chaque étape qui relie deux tableaux publiés repose sur une hypothèse, listée
 dans ``KNOWN_GAPS``. Les retraités sont tirés par :mod:`agent_retiree`, comme
-anciens actifs ; les inactifs ne sont pas tirés.
+anciens actifs ; les inactifs ne sont pas tirés (voir ``INACTIVE_GAP``).
 """
 
 from __future__ import annotations
@@ -48,9 +48,24 @@ from investment_calculator.tax_regime import TaxRegime
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "KNOWN_GAPS", "AgentHousehold", "draw_household", "household_counts",
-    "retirement_duration", "taxable_from_disposable",
+    "INACTIVE_GAP", "KNOWN_GAPS", "AgentHousehold", "draw_household", "household_counts",
+    "retirement_duration", "retirement_expenses_ratio", "saving_rate",
+    "taxable_from_disposable",
 ]
+
+# Lacune déclarée, citée telle quelle dans le papier. Les chiffres sont lus dans
+# patrimoine_csp_2021.csv et detention_actifs_csp_2021.csv (CSP « inactif ») ;
+# un test vérifie qu'ils y sont toujours.
+INACTIVE_GAP = (
+    "Inactifs n'ayant jamais travaillé (personne de référence) : exclus du modèle. Ils "
+    "représentent 3,8 % des ménages (Insee Première n° 1899, 2021), avec un patrimoine net "
+    "médian de 4 800 € (moyen 66 600 €) ; 3,4 % détiennent des valeurs mobilières et 16,9 % "
+    "une assurance-vie. Aucun tableau public ne donne le niveau de vie des ménages dont la "
+    "personne de référence est inactive (la fiche 1.15 de Revenus et patrimoine 2021 porte "
+    "sur des individus, étudiants inclus), ni leur taux d'épargne (IF338) ni leurs "
+    "préférences de cycle de vie (Cagetti 2003). Les résultats agrégés portent sur les "
+    "autres ménages."
+)
 
 KNOWN_GAPS = [
     "Durée de retraite (retirement_duration) : espérance de vie du moment (quotients "
@@ -77,9 +92,14 @@ KNOWN_GAPS = [
     "l'âge légal arrondi à l'année supérieure, l'année suivante pour un actif qui l'a déjà "
     "atteint ; taux de remplacement médian DREES de sa tranche (voir retirement.KNOWN_GAPS). "
     "Sans règles fournies, aucun départ n'est tiré.",
+    "Dépenses à la retraite (retirement_expenses_ratio) : le ratio est calé pour que "
+    "l'épargne de la première année où tous les adultes sont retraités atteigne un taux "
+    "publié (IF338, 65 ans ou plus : 8 %), puis gardé ensuite. Ce taux est une moyenne "
+    "en coupe 2022 sur tous les 65 ans ou plus, pas la trajectoire d'un même foyer.",
     "Sexe des adultes : lu dans le type de foyer MEN5 ; un couple compte un homme et une "
     "femme ; pour un foyer sans famille, le taux de remplacement est la moyenne des taux "
     "des hommes et des femmes.",
+    INACTIVE_GAP,
 ]
 
 # Les niveaux de vie ERFS du fichier sont en euros 2024 constants.
@@ -311,3 +331,63 @@ def retirement_duration(household: AgentHousehold, data: ap.AgentData | None = N
     years = [ap.csp_life_expectancy(household.csp, sex, household.age + int(year), data)
              for sex, year in pairs]
     return max(1, round(max(years)))
+
+
+def saving_rate(dimension: str, group: str, *, data_dir: Path = ap.DATA_DIR) -> float:
+    """
+    Taux d'épargne 2022 de l'Insee Focus n° 338, en fraction du revenu disponible.
+
+    Args:
+        dimension, group: ligne du fichier ``taux_epargne_2022.csv``, par
+            exemple ``("Âge", "65 ans ou plus")``.
+
+    Raises:
+        KeyError: ligne absente du fichier.
+    """
+    _, _, savings = _census(data_dir)
+    rows = savings[(savings["dimension"] == dimension) & (savings["group"] == group)]
+    if rows.empty:
+        known = savings.loc[savings["dimension"] == dimension, "group"].tolist()
+        raise KeyError(
+            f"Taux d'épargne « {dimension} / {group} » absent de taux_epargne_2022.csv. "
+            f"Groupes connus pour cette dimension : {known or 'aucun (dimension inconnue)'}."
+        )
+    return float(rows["net_saving_rate"].iloc[0]) / 100
+
+
+def retirement_expenses_ratio(budget: pd.DataFrame, retired_from: int,
+                              target_rate: float) -> float:
+    """
+    Ratio des dépenses à la retraite qui donne, l'année ``retired_from``, une
+    épargne libre égale à ``target_rate`` du revenu après impôt.
+
+    ``budget`` est le budget calculé sans ratio (dépenses constantes,
+    ``retirement_expenses_ratio=None``). Le ratio se passe ensuite à
+    :func:`household_budget.household_budget` : l'impôt ne dépendant pas des
+    dépenses, l'épargne de l'année ``retired_from`` vaut alors exactement la
+    cible.
+
+    Raises:
+        ValueError: année hors du budget, dépenses nulles cette année-là, ou
+            ratio négatif (la cible demanderait des dépenses négatives).
+    """
+    if not 0 <= retired_from < len(budget):
+        raise ValueError(
+            f"Année de retraite {retired_from} hors du budget (0 à {len(budget) - 1}) : "
+            "allongez l'horizon."
+        )
+    row = budget.iloc[retired_from]
+    expenses = float(row["expenses"])
+    if expenses <= 0:
+        raise ValueError(
+            f"Dépenses nulles l'année {retired_from} : aucun ratio ne peut caler l'épargne."
+        )
+    income = float(row["salaries"] + row["pensions"] - row["income_tax"]
+                   + row["rental_income"] - row["property_charges"] - row["rental_social_tax"])
+    ratio = 1 - (target_rate * income - float(row["free_savings"])) / expenses
+    if ratio < 0:
+        raise ValueError(
+            f"Épargner {target_rate:.0%} de {income:,.0f} € l'année {retired_from} "
+            f"demanderait des dépenses négatives (ratio {ratio:.2f}) : vérifiez la cible."
+        )
+    return ratio

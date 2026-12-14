@@ -97,3 +97,60 @@ def test_duree_de_retraite_dernier_survivant() -> None:
 def test_duree_de_retraite_sans_regles_refusee() -> None:
     with pytest.raises(ValueError, match="retirement"):
         ah.retirement_duration(_draw("cadre", 1))
+
+
+def test_inactifs_exclus_et_declares() -> None:
+    """Les inactifs ne sont pas tirés, et la lacune cite les chiffres des données."""
+    import pandas as pd
+
+    with pytest.raises(NotImplementedError, match="inactifs"):
+        _draw("inactif", 0)
+    assert ah.INACTIVE_GAP in ah.KNOWN_GAPS
+    wealth = pd.read_csv(ah.ap.DATA_DIR / "patrimoine_csp_2021.csv").set_index("csp")
+    holdings = pd.read_csv(ah.ap.DATA_DIR / "detention_actifs_csp_2021.csv").set_index("csp")
+    cited = {
+        "3,8 % des ménages": holdings.at["inactif", "share_households"] == 3.8,
+        "médian de 4 800 €": wealth.at["inactif", "net_median"] == 4800,
+        "moyen 66 600 €": wealth.at["inactif", "net_mean"] == 66600,
+        "3,4 % détiennent des valeurs mobilières": holdings.at["inactif", "securities"] == 3.4,
+        "16,9 % une assurance-vie": holdings.at["inactif", "life_insurance"] == 16.9,
+    }
+    for text, matches in cited.items():
+        assert text in ah.INACTIVE_GAP
+        assert matches, f"« {text} » ne correspond plus aux données"
+
+
+def test_taux_epargne_65_ans() -> None:
+    assert ah.saving_rate("Âge", "65 ans ou plus") == pytest.approx(0.08)
+    with pytest.raises(KeyError, match="Groupes connus"):
+        ah.saving_rate("Âge", "70 ans")
+
+
+@pytest.mark.parametrize("csp", ["cadre", "employe", "ouvrier"])
+@pytest.mark.parametrize("seed", range(3))
+def test_ratio_retraite_cale_l_epargne(csp: str, seed: int) -> None:
+    """Avec le ratio calé, l'épargne de la 1re année de retraite vaut 8 % du revenu."""
+    from investment_calculator.modules.retirement import load_retirement_rules
+
+    h = ah.draw_household(csp, np.random.default_rng(seed), FR, SCALE, income_growth=0.0,
+                          retirement=load_retirement_rules(), reference_year=2026)
+    retired = max(int(e.retirement_year or 0) for e in h.earners)
+    kwargs = dict(horizon=100 - h.age, current_savings=h.current_savings, rent=0.0,
+                  dependent_years=[18 - a for a in h.child_ages],
+                  child_ages=list(h.child_ages), child_end_age=18,
+                  expenses_follow_income=False)
+    base = household_budget(FR, h.earners, **kwargs)
+    ratio = ah.retirement_expenses_ratio(base, retired, 0.08)
+    after = household_budget(FR, h.earners, retirement_expenses_ratio=ratio, **kwargs)
+    row = after.iloc[retired]
+    income = row["salaries"] + row["pensions"] - row["income_tax"]
+    assert row["free_savings"] == pytest.approx(0.08 * income, rel=1e-9)
+    assert (after["free_savings"].iloc[:retired] == base["free_savings"].iloc[:retired]).all()
+
+
+def test_ratio_retraite_hors_budget() -> None:
+    h = _draw("employe", 0)
+    budget = household_budget(FR, h.earners, horizon=3, current_savings=h.current_savings,
+                              rent=0.0, expenses_follow_income=False)
+    with pytest.raises(ValueError, match="hors du budget"):
+        ah.retirement_expenses_ratio(budget, 10, 0.08)
