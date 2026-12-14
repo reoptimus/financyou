@@ -287,6 +287,8 @@ def plan_tranches(
         'terminal_value': simulation.terminal_value,
         'premiums_by_year': simulation.premiums_by_year,
         'terminal_basis': simulation.terminal_basis,
+        # Enveloppes à une date du plan, pour un décès avant l'horizon.
+        'state_at': simulation.state_at,
         'before_heirs': before_heirs,
         'heir_rates': heir_rates,
         'exit_tax': simulation.exit_tax,
