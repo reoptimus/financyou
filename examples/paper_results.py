@@ -45,6 +45,7 @@ STEPS: list[tuple[str, str, list[str], list[str]]] = [
     ("tax_gap_simple", "paper_tax_gap.py", ["--mode", "simple"], ["--mode", "simple", "--scenarios", "200"]),
     ("retirees", "check_retirees.py", [], ["--n", "200"]),
     ("benchmark_csp", "compare_benchmark_csp.py", [], ["--n", "20"]),
+    ("rho_estimate", "estimate_re_rate_correlation.py", [], []),
     ("sensitivity_rho", "sensitivity_gse.py", ["--parameter", "re_rate_correlation"],
      ["--parameter", "re_rate_correlation", "--scenarios", "50"]),
     ("sensitivity_hw_sigma", "sensitivity_gse.py", ["--parameter", "hw_volatility"],
