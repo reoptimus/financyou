@@ -17,6 +17,7 @@ explicitement.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -201,3 +202,14 @@ def test_real_estate_expected_return_est_le_taux_sans_risque_plus_la_prime():
     assumptions = load_market_assumptions()
     expected = assumptions.risk_free_rate_mean + assumptions.real_estate_risk_premium
     assert assumptions.real_estate_expected_return == pytest.approx(expected)
+
+
+def test_inflation_volatility_recalculee_sur_l_ipc_insee() -> None:
+    """σ de l'inflation : écart-type des taux annuels de l'IPC Insee 2000-2025."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    csv = root / "market_data" / "insee" / "ipc_001759970_annuel.csv"
+    cpi = pd.read_csv(csv).set_index("year")["cpi_annual_mean"]
+    measured = float(cpi.pct_change().loc[2000:2025].std(ddof=1))
+    assert load_market_assumptions().inflation_volatility == pytest.approx(round(measured, 4))

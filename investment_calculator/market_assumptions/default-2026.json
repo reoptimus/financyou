@@ -17,7 +17,16 @@
     },
     {
       "label": "AUCUNE — extraction fidèle des littéraux 'US historical averages' qui figuraient en dur dans ScenarioGenerator.__init__ et GlobalScenarioEngine.__init__ (investment_calculator/modules/scenario_generator.py, investment_calculator/gse.py) avant l'étape 1.B.4. Aucune de ces valeurs n'a été vérifiée contre une source de marché réelle.",
-      "covers": ["equity.volatility", "real_estate.dynamics.volatility", "real_estate.dynamics.rental_yield", "real_estate.dynamics.inflation_adjustment", "rates.risk_free_proxy", "bond", "inflation", "gdp_growth", "correlations"]
+      "covers": ["equity.volatility", "real_estate.dynamics.volatility", "real_estate.dynamics.rental_yield", "real_estate.dynamics.inflation_adjustment", "rates.risk_free_proxy", "bond", "gdp_growth", "correlations"]
+    },
+    {
+      "label": "Banque centrale européenne, déclaration de stratégie de politique monétaire du 8 juillet 2021 : objectif d'inflation symétrique de 2 % à moyen terme (mesurée par l'IPCH de la zone euro). Retenu comme moyenne de l'inflation simulée par Sébastien Gallet le 2026-12-14 (choix « Cible BCE 2 % + écart Insee »).",
+      "covers": ["inflation.mean"]
+    },
+    {
+      "label": "INSEE, indice des prix à la consommation, ensemble des ménages, France, base 2015 (idBank 001759970), moyennes annuelles de market_data/insee/ipc_001759970_annuel.csv : écart-type (ddof = 1) des 26 taux d'inflation annuels de 2000 à 2025, 1,22 % (recalculé par tests/test_market_assumptions.py). Retenu par Sébastien Gallet le 2026-12-14 (même choix).",
+      "url": "https://www.insee.fr/fr/statistiques/serie/001759970",
+      "covers": ["inflation.volatility"]
     },
     {
       "label": "Damodaran (NYU Stern) — Country Default Spreads and Risk Premiums, prime de risque actions implicite France",
@@ -75,7 +84,7 @@
     "risk_premia.real_estate (1,5 %) repose sur une source professionnelle secondaire (Newmark/MeilleureSCPI), pas sur une étude académique ou IEIF de premier rang — aucun chiffre agrégé IEIF n'a été retrouvé lors de la recherche. À confirmer par recoupement avec les indices IEIF Immobilier d'Entreprise France ou l'Observatoire MSCI France.",
     "risk_premia s'applique de façon identique quel que soit l'horizon de simulation ; la littérature distingue parfois prime court terme et prime long terme (30 ans), non modélisé ici.",
     "real_estate.dynamics (a = 0,222 ; σ = 3,98 %, vol long terme σ/a ≈ 18 %) est calé sur les seuls prix des logements anciens (indice INSEE CVS, nominal, hors loyers) alors que RealEstateModel en tire le rendement total, loyers compris. Le calage diffère de celui de l'article EAJ (a = 0,51 ; σ = 5,7 % ; vol long terme 11,1 %), annoncé sur l'indice INSEE 2000-2025 mais non reproduit sur cette série, ni en annuel, ni par AR(1) : la série ou la méthode de l'EAJ reste à identifier. Sur 104 trimestres, a est mal identifié (sur données simulées avec a = 0,51, le même estimateur donne 0,89). Une sensibilité à a et σ est recommandée avant publication.",
-    "equity.volatility, real_estate.dynamics.volatility, rates.risk_free_proxy, bond, inflation, gdp_growth et correlations (étape 1.B.4) restent l'extraction fidèle de littéraux 'US historical averages' codés en dur dans scenario_generator.py et gse.py, jamais vérifiés contre une source de marché réelle ni adaptés au marché français.",
+    "equity.volatility, real_estate.dynamics.volatility, rates.risk_free_proxy, bond, gdp_growth et correlations (étape 1.B.4) restent l'extraction fidèle de littéraux 'US historical averages' codés en dur dans scenario_generator.py et gse.py, jamais vérifiés contre une source de marché réelle ni adaptés au marché français.",
     "rates.hull_white est calibré sur 9 swaptions EUR Bloomberg de l'été 2018 seulement (échéances de 3 à 15 ans), et sigma sur les 3 que pondérait le script R. Une seule volatilité constante sur tout l'horizon : elle laisse 3,4 bp d'écart quadratique moyen et jusqu'à 9,8 bp (3Y×7Y) sur les 9 cotations.",
     "rates.hull_white.mean_reversion_speed (a = 0,0058333) n'est pas ajusté sur le marché : c'est la valeur fixée par le calibrage R de 2018 (a_sigma.Rda), retenue par Sébastien Gallet le 2026-11-04. Avec un a aussi faible, la variance du taux court croît presque linéairement avec l'horizon (écart-type d'environ 3,7 % à 30 ans).",
     "rates.hull_white est calé sur la courbe EIOPA d'avril 2018 (yield_curve_id eiopa-fr-2018-04), la courbe par défaut du chemin stochastique. Une simulation sur une autre courbe garde ces paramètres sans recalibrage : il faudrait une surface de swaptions du même millésime que la courbe.",
@@ -83,6 +92,7 @@
     "house_price.deviation_volatility (20 %) et house_price.mean_reversion (0,10) ne sont pas estimés : ils reprennent l'ampleur du couloir prix / revenu de Friggit (1965-2025), dont la série annuelle n'a pas pu être téléchargée. L'indice est national : le risque propre à un logement (quartier, état, ville) n'est pas modélisé. Il part d'un écart nul, sans supposer de retour du rapport prix / revenu (1,55 en 2025) vers sa moyenne 1965-2000. Il ne dépend ni des taux ni des actions du scénario, seulement de son inflation.",
     "real_estate_fund.distribution_rate (4,91 %) est la moyenne de place d'une seule année (2025, ASPIM/IEIF), appliquée chaque année de la projection et à toute SCPI. C'est une statistique de l'association professionnelle, pas une valeur de loi ni une moyenne longue.",
     "real_estate.dynamics.rate_correlation (−3,9 %) vient d'une étude publiée (Armel et Planchet 2018), pas d'une estimation propre au dépôt : elle porte sur l'Euribor 12 mois, et la même étude donne +3,9 % dans sa matrice LMM sans expliquer le changement de signe. Les autres coefficients de la matrice de CorrelatedRandomGenerator restent les valeurs par défaut d'Ahlgrim et al., non vérifiées pour la France.",
+    "inflation (2 % ; 1,22 %, choix de Sébastien Gallet le 2026-12-14, remplaçant 2,5 % ; 1,5 % non sourcés) : la moyenne est la cible de la BCE, définie sur l'IPCH de la zone euro et non sur l'IPC français ; l'IPC 2000-2025 a crû en moyenne de 1,68 %/an. L'écart-type est celui des taux annuels de l'IPC 2000-2025, période qui contient la poussée de 2022-2023 (5,2 % et 4,9 %). Le générateur tire l'inflation indépendamment d'une année à l'autre (sans persistance), alors que la série observée est autocorrélée : la dispersion de l'inflation cumulée sur plusieurs années est sous-estimée.",
     "correlations n'est actuellement consommé par aucun des deux chemins de génération de ScenarioGenerator (_generate_simple, _generate_stochastic construit sa propre corrélation via CorrelatedRandomGenerator, qui ignore ce champ) : c'est une configuration sans effet observable, pas seulement une hypothèse non validée. Corrigé indépendamment de la présente extraction — voir docs/journal-1b-calibration.md."
   ],
 
@@ -146,8 +156,8 @@
   },
 
   "inflation": {
-    "mean": 0.025,
-    "volatility": 0.015
+    "mean": 0.02,
+    "volatility": 0.0122
   },
 
   "gdp_growth": {
