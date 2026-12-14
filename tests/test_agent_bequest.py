@@ -118,3 +118,20 @@ def test_young_generation_refused():
 def test_childless_estate_not_computed(rules):
     with pytest.raises(NotImplementedError, match="hors ligne directe"):
         ab.estate_transfers([1.0] * 30, (80,), 70, children=0, rules=rules)
+
+
+# --- Âge des héritiers (Insee Focus n° 25, figure 2) ---
+
+def test_mean_age_at_birth_published_values():
+    assert ab.mean_age_at_birth(1940) == 26.4
+    assert ab.mean_age_at_birth(1963) == 28.3
+
+
+def test_heir_age():
+    # Mère née en 1950 (26,5 ans en moyenne à la naissance), décès à 90 ans.
+    assert ab.heir_age(1950, 90) == pytest.approx(63.5)
+
+
+def test_heir_age_outside_series():
+    with pytest.raises(NotImplementedError, match="1964"):
+        ab.mean_age_at_birth(1964)

@@ -10,7 +10,7 @@ leur nom d'origine, puis :
 
     python examples/extract_agent_data.py DOSSIER_DES_SOURCES
 
-Les fichiers .xls (IP1584, ER926) se lisent avec ``xlrd`` :
+Les fichiers .xls (IP1584, ER926, IF25) se lisent avec ``xlrd`` :
 ``pip install "xlrd>=2.0.1,<3"``.
 
 Aucune valeur n'est modifiée : le script recopie les cellules publiées et
@@ -273,10 +273,25 @@ def consumer_prices(src: Path) -> None:
     annual.reset_index().to_csv(OUT.parent / "ipc_001759970_annuel.csv", index=False)
 
 
+def parent_age(src: Path) -> None:
+    """
+    Insee Focus n° 25 (2015), figures 1 et 2 : descendance finale et âge moyen
+    des mères et des pères à la naissance de leurs enfants, par génération.
+    """
+    fig1 = pd.read_excel(src / "if25_1.xls", "figure 1", header=None, skiprows=3, nrows=64)
+    fig2 = pd.read_excel(src / "if25_1.xls", "figure 2", header=None, skiprows=3, nrows=64)
+    out = pd.DataFrame({
+        "generation": fig2[0].astype(int),
+        "mean_age_mothers": fig2[1], "mean_age_fathers": fig2[2],
+        "completed_fertility_women": fig1[1], "completed_fertility_men": fig1[2],
+    })
+    out.to_csv(OUT / "age_parents_naissance_if25.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
-                 replacement_rates, savings_rates, census, consumer_prices):
+                 replacement_rates, savings_rates, census, consumer_prices, parent_age):
         step(src)
         print(f"{step.__name__} : écrit")
 
