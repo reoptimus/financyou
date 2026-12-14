@@ -1,5 +1,6 @@
 """Régimes contrefactuels et réponse d'un agent à une réforme."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -108,3 +109,59 @@ def test_agregation_par_csp() -> None:
     assert out.loc["total", "v"] == pytest.approx(5000 + 50)
     with pytest.raises(KeyError):
         pe.aggregate_fiscal_cost(costs, pd.Series({"cadre": 1.0}))
+
+
+def test_versements_existants_reduisent_la_place_du_pea(gross) -> None:  # type: ignore[no-untyped-def]
+    """Sans versement existant, 100 000 € tiennent dans le PEA ; avec 120 000 € déjà
+    versés, il ne reste que 30 000 € de place et relever le plafond rapporte."""
+    reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
+    profile = TaxProfile(invested_amount=100_000, marginal_income_tax_rate=0.3)
+    free = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                            total_contributions=100_000, risk_aversion=3.0)
+    full = pe.reform_effect(gross, CATALOG, reform, profile, horizon=20,
+                            total_contributions=100_000, risk_aversion=3.0,
+                            existing_contributions={"pea": 120_000})
+    pea_base = full.weights_base.filter(like="pea").sum() * 100_000
+    assert pea_base <= 30_000 + 1.0
+    assert full.gain >= free.gain - 1e-9
+    if free.weights_base.filter(like="pea").sum() * 100_000 > 30_000 + 1.0:
+        assert full.gain > 0
+
+
+def test_versements_existants_negatifs_refuses(gross) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(ValueError, match="positif ou nul"):
+        pe.reform_effect(gross, CATALOG, CATALOG, TaxProfile(invested_amount=1000),
+                         horizon=10, total_contributions=1000, risk_aversion=3.0,
+                         existing_contributions={"pea": -1.0})
+
+
+def test_pea_existant_nul_sans_valeurs_mobilieres() -> None:
+    rng = np.random.default_rng(0)
+    assert pe.draw_existing_pea(False, 1e6, CATALOG.regime, rng) == 0.0
+
+
+def test_pea_existant_suit_la_repartition_bdf() -> None:
+    """Sur 20 000 tirages, la part des plans par tranche est celle de la Banque de
+    France, et aucun montant ne dépasse le plafond du régime."""
+    rng = np.random.default_rng(1)
+    table = pe.load_pea_contributions()
+    draws = np.array([pe.draw_existing_pea(True, 1e7, CATALOG.regime, rng, table)
+                      for _ in range(20_000)])
+    limit = _wrapper(CATALOG, "pea")["contribution_limit"]
+    assert draws.max() <= limit
+    edges = list(table["cumulative_contributions_from"]) + [limit]
+    counts, _ = np.histogram(draws, bins=edges)
+    np.testing.assert_allclose(counts / len(draws) * 100, table["share_plans"], atol=1.0)
+
+
+def test_pea_existant_borne_par_le_patrimoine() -> None:
+    rng = np.random.default_rng(2)
+    draws = [pe.draw_existing_pea(True, 5_000.0, CATALOG.regime, rng) for _ in range(200)]
+    assert max(draws) <= 5_000.0
+    assert pe.draw_existing_pea(True, -10_000.0, CATALOG.regime, rng) == 0.0
+
+
+def test_pea_existant_refuse_un_regime_sans_plafond() -> None:
+    reform = pe.counterfactual_catalog(CATALOG, "sans", contribution_limits={"pea": None})
+    with pytest.raises(ValueError, match="plafond PEA"):
+        pe.draw_existing_pea(True, 1e6, reform.regime, np.random.default_rng(0))
