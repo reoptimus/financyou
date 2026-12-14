@@ -27,7 +27,9 @@ valeur par défaut (T16). Cas central choisi par seb le 2026-12-13 :
 Le nombre d'enfants se tire par :func:`draw_children` dans l'enquête Famille
 et logements 2011 (Insee, France portrait social 2013) : par génération de
 1931 à 1960 (annexe 1), par CSP pour la génération 1961-1965 (annexe 3), choix
-de seb du 2026-12-14.
+de seb du 2026-12-14. L'âge des enfants au décès se déduit de l'âge moyen des
+mères à la naissance de leurs enfants, par génération (:func:`heir_age`,
+Insee Focus n° 25).
 """
 
 from __future__ import annotations
@@ -54,7 +56,8 @@ from investment_calculator.modules.estate_tax import (
 logger = logging.getLogger(__name__)
 
 __all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distribution",
-           "death_ages", "draw_children", "draw_death_age", "estate_transfers"]
+           "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
+           "mean_age_at_birth"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -84,6 +87,10 @@ KNOWN_GAPS = [
     "couple ou un sexe inconnu. Générations nées avant 1931 : celle de 1931-1935. Classe "
     "« 4 ou plus » : les deux entiers qui encadrent sa moyenne déduite (4-5, ou 5-6 pour les "
     "femmes de 1931-1935), en proportions qui redonnent la moyenne publiée.",
+    "Âge des enfants : tous nés à l'âge moyen des mères de la génération de la personne de "
+    "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
+    "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
+    "compris (la série des pères s'arrête à la génération 1953).",
     "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux), "
     "barème absent du régime ; elle n'est pas calculée.",
 ]
@@ -99,6 +106,8 @@ CHILDREN_CSP = {
 }
 
 FIRST_GENERATION, CSP_GENERATION, LAST_GENERATION = 1931, 1961, 1965
+
+PARENT_AGE_FILE = ap.DATA_DIR / "age_parents_naissance_if25.csv"
 
 
 @dataclass(frozen=True)
@@ -212,6 +221,34 @@ def draw_children(former_csp: str, birth_year: int, rng: np.random.Generator,
     return int(rng.choice(len(probs), p=probs))
 
 
+@lru_cache(maxsize=4)
+def _mother_ages(path: Path) -> pd.Series:
+    return pd.read_csv(path).set_index("generation")["mean_age_mothers"].dropna()
+
+
+def mean_age_at_birth(birth_year: int, *, path: Path = PARENT_AGE_FILE) -> float:
+    """
+    Âge moyen des mères de la génération ``birth_year`` à la naissance de leurs
+    enfants (Insee Focus n° 25, figure 2, générations 1900 à 1963).
+
+    Raises:
+        NotImplementedError: génération hors de la série publiée.
+    """
+    ages = _mother_ages(path)
+    if birth_year not in ages.index:
+        raise NotImplementedError(
+            f"Génération {birth_year} hors de la série de l'Insee Focus n° 25 "
+            f"({ages.index.min()}-{ages.index.max()}) : fournissez une source pour cette "
+            "génération."
+        )
+    return float(ages.loc[birth_year])
+
+
+def heir_age(parent_birth_year: int, deceased_age: int) -> float:
+    """Âge des enfants au décès d'un parent né en ``parent_birth_year``."""
+    return deceased_age - mean_age_at_birth(parent_birth_year)
+
+
 def _transfer(year: int, deceased_age: int, estate: float, children: int,
               rules: InheritanceRules) -> EstateTransfer:
     estate = max(estate, 0.0)
@@ -244,7 +281,11 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
     """
     if children < 1:
         raise NotImplementedError(
-            "Foyer sans enfant : la succession part hors ligne directe, dont le barème "
+            "Âge des enfants : tous nés à l'âge moyen des mères de la génération de la personne de "
+    "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
+    "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
+    "compris (la série des pères s'arrête à la génération 1953).",
+    "Foyer sans enfant : la succession part hors ligne directe, dont le barème "
             "n'est pas dans le régime. Écartez ce foyer ou ajoutez ce barème (à valider)."
         )
     if not 1 <= len(ages_at_death) <= 2:
