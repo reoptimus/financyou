@@ -81,3 +81,40 @@ def test_couple_requires_explicit_rule(rules):
 def test_short_wealth_path_refused(rules):
     with pytest.raises(ValueError, match="prolongez"):
         ab.estate_transfers([1.0] * 5, (90,), 70, children=2, rules=rules)
+
+
+# --- Nombre d'enfants (Famille et logements 2011, France portrait social 2013) ---
+
+def test_children_table_transcription():
+    """Recopie du PDF : chaque ligne somme à 100 % et redonne la moyenne des parents."""
+    df = ab._children_table(ab.CHILDREN_FILE)
+    shares = df[["p0", "p1", "p2", "p3", "p4plus"]].sum(axis=1)
+    assert ((shares - 100).abs() <= 0.15).all()
+    parents = df["mean"] / (1 - df["p0"] / 100)
+    assert ((parents - df["mean_parents"]).abs() <= 0.02).all()
+
+
+@pytest.mark.parametrize("csp, year, expected", [
+    ("employe", 1948, 2.03),   # annexe 1, femmes 1946-1950
+    ("cadre", 1925, 2.48),     # avant 1931 : génération 1931-1935
+    ("cadre", 1963, 1.71),     # annexe 3, femmes cadres 1961-1965
+    ("profession_liberale", 1963, 1.71),
+    ("ouvrier", 1962, 2.02),
+])
+def test_children_mean_matches_publication(csp, year, expected):
+    p = ab.children_distribution(csp, year)
+    assert float(np.arange(len(p)) @ p) == pytest.approx(expected, abs=1e-9)
+
+
+def test_childless_share():
+    assert ab.children_distribution("employe", 1948)[0] == pytest.approx(0.119, abs=1e-3)
+
+
+def test_young_generation_refused():
+    with pytest.raises(NotImplementedError, match="1965"):
+        ab.children_distribution("cadre", 1970)
+
+
+def test_childless_estate_not_computed(rules):
+    with pytest.raises(NotImplementedError, match="hors ligne directe"):
+        ab.estate_transfers([1.0] * 30, (80,), 70, children=0, rules=rules)
