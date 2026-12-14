@@ -51,6 +51,7 @@ from investment_calculator.modules.household_tax import (
     load_care_home_reduction,
     marginal_rate,
 )
+from investment_calculator.modules.longevity import RANDOM_GAPS, draw_death_ages
 from investment_calculator.modules.placement_plan import profile_holdings
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
@@ -61,7 +62,7 @@ from investment_calculator.modules.rental_property import (
 )
 from investment_calculator.modules.risk_preferences import load_glide_path
 from investment_calculator.modules.tranche_plan import plan_tranches
-from investment_calculator.modules.transmission import transmission
+from investment_calculator.modules.transmission import transmission, transmission_at_death_years
 from investment_calculator.modules.wealth_simulation import Holding, contribution_flows
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
 
@@ -548,23 +549,35 @@ def home_net_values(
     return values
 
 
-def real_estate_at_horizon(
+def real_estate_paths(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
-) -> pd.Series | None:
+) -> pd.DataFrame | None:
     """
-    Valeur nette, à l'horizon, de la résidence principale (si le foyer en est
-    propriétaire) et des biens loués, en euros de l'époque, indexée par
-    ``scenario_id`` ; ``None`` sans aucun bien (ADR 0007, avenant du 2026-12-13).
+    Valeur nette de la résidence principale (si le foyer en est propriétaire) et
+    des biens loués, en euros de l'époque, une ligne par ``scenario_id``, une
+    colonne par année 0 à ``horizon`` ; ``None`` sans aucun bien (ADR 0007,
+    avenant du 2026-12-13).
     """
     home = budget.get('home')
     owner = bool(home and home.get('owner'))
     if not owner and not budget.get('properties'):
         return None
-    total = property_net_values(budget, scenarios, horizon, inflation)[:, -1]
+    total = property_net_values(budget, scenarios, horizon, inflation)
     if home and owner:
-        total = total + home_net_values(home, scenarios, horizon)[:, -1]
+        total = total + home_net_values(home, scenarios, horizon)
     ids = np.sort(scenarios['scenario_id'].unique())
-    return pd.Series(total, index=ids, name='real_estate')
+    return pd.DataFrame(total, index=ids)
+
+
+def real_estate_at_horizon(
+    budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+) -> pd.Series | None:
+    """
+    Valeur nette à l'horizon de :func:`real_estate_paths`, indexée par
+    ``scenario_id`` ; ``None`` sans aucun bien.
+    """
+    paths = real_estate_paths(budget, scenarios, horizon, inflation)
+    return None if paths is None else paths[horizon].rename('real_estate')
 
 
 def capital_timeline(
@@ -719,13 +732,22 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
     du budget du foyer (voir :func:`run_projection`).
 
     ``death_age`` (facultatif, ADR 0007) prolonge la projection au-delà de la
-    retraite, jusqu'à cet âge ; sans lui, elle s'arrête à la retraite.
+    retraite, jusqu'à cet âge ; sans lui, elle s'arrête à la retraite. Avec
+    ``death_age_random``, ``death_age`` est l'âge de prudence
+    (:func:`longevity.prudence_age`) et l'âge du décès est tiré dans chaque
+    scénario (voir :func:`run_projection`).
 
     Raises:
         KeyError: une saisie obligatoire manque.
         ValueError: l'âge de décès ne suit pas l'âge de départ à la retraite.
     """
     death_age = form.get('death_age')
+    random_death = bool(form.get('death_age_random'))
+    if random_death and death_age is None:
+        raise ValueError(
+            "Âge de décès tiré au hasard sans âge de fin du plan : enregistrez de nouveau "
+            "le Profil, l'âge de prudence y est calculé."
+        )
     if death_age is not None and int(death_age) <= int(form['retirement_age']):
         raise ValueError(
             f"Âge de fin de projection {death_age} ans, retraite à "
@@ -753,6 +775,7 @@ def build_profile_config(form: dict[str, Any]) -> dict[str, Any]:
                 'age': int(form['age']),
                 'retirement_age': int(form['retirement_age']),
                 **({} if death_age is None else {'death_age': int(death_age)}),
+                **({'death_age_random': True} if random_death else {}),
             },
             'financial_situation': financial,
             'investment_preferences': {'time_horizon': horizon},
@@ -868,6 +891,12 @@ def run_projection(
     # de l'inflation moyenne des hypothèses de marché des scénarios (ADR 0005).
     inflation = load_market_assumptions().inflation_mean
     projects = [replace(project, inflation=inflation) for project in projects]
+    random_death = bool(personal.get('death_age_random'))
+    if random_death:
+        # Âge de décès tiré (avenant ADR 0007 du 2026-12-13) : le séjour en Ehpad va
+        # de l'âge d'entrée saisi jusqu'à l'âge de prudence, la fin du plan.
+        projects = [replace(p, duration_years=horizon - p.start_year)
+                    if p.care_home and p.start_year < horizon else p for p in projects]
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
     results: dict[str, Any] = {
         'scenarios': scenario_results,
@@ -943,6 +972,9 @@ def run_projection(
             real_estate=(None if budget is None else real_estate_at_horizon(
                 budget, scenario_results['scenarios'], horizon, inflation)),
         )
+    estate_paths = (None if setup is None or budget is None or not random_death
+                    else real_estate_paths(budget, scenario_results['scenarios'], horizon,
+                                           inflation))
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
@@ -989,4 +1021,24 @@ def run_projection(
         )
         if plan['before_heirs'] is not None:
             results['transmission_before_heirs'] = plan['before_heirs']['transmission']
+    results['death_draw'] = None
+    if setup is not None and random_death:
+        # Âge de décès tiré dans chaque scénario : les enfants reçoivent le
+        # patrimoine de cette année-là ; ce que le plan aurait dépensé ensuite
+        # leur revient. Une vie plus longue que le plan ne transmet rien ici.
+        ids = plan['scenario_ids']
+        ages = draw_death_ages(setup.age, couple=couple, size=len(ids))
+        draw = transmission_at_death_years(
+            state_at=plan['state_at'], death_years=ages - setup.age,
+            price_index=todays['price_index'], existing_premiums=setup.existing_premiums,
+            age=setup.age, children=setup.children, rules=setup.rules,
+            parents=setup.parents, social=setup.social,
+            real_estate=None if estate_paths is None else estate_paths.loc[ids].to_numpy(),
+            net_terminal=plan['net_terminal'], exit_tax=plan['exit_tax'],
+        )
+        results['death_draw'] = draw
+        results['transmission'] = draw.transmission
+        # Le gain de l'optimisation se mesure au dernier âge, pas à l'âge tiré.
+        results['transmission_before_heirs'] = None
+        results['death_draw_gaps'] = RANDOM_GAPS
     return results

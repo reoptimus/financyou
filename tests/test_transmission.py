@@ -17,6 +17,7 @@ from investment_calculator.modules.transmission import (
     LIFE_INSURANCE_WRAPPER,
     split_life_insurance,
     transmission,
+    transmission_at_death_years,
 )
 
 AV = LIFE_INSURANCE_WRAPPER
@@ -253,3 +254,68 @@ def test_bien_immobilier_paie_la_dette_des_placements(rules) -> None:
     )
     assert result.gross_per_child[0] == pytest.approx(300_000)
     assert result.exhausted[0]
+
+
+# Âge de décès tiré dans chaque scénario (avenant ADR 0007 du 2026-12-13).
+
+def _simulated_plan():
+    from tests.test_tranche_simulation import _plan_with_withdrawals
+    return _plan_with_withdrawals()
+
+
+def _at_death(plan, rules, years, **kwargs):
+    index = np.ones(plan.value_paths.shape)
+    return transmission_at_death_years(
+        state_at=plan.state_at, death_years=np.asarray(years), price_index=index,
+        existing_premiums={AV: 7_000.0}, age=40, children=2, rules=rules, **kwargs,
+    )
+
+
+def test_deces_a_l_horizon_comme_la_transmission_du_plan(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    draw = _at_death(plan, rules, [horizon] * n, net_terminal=plan.net_terminal,
+                     exit_tax=plan.exit_tax)
+    direct = transmission(
+        terminal_value=plan.terminal_value, exit_tax=plan.exit_tax,
+        net_terminal=plan.net_terminal, premiums_by_year=plan.premiums_by_year,
+        terminal_basis=plan.terminal_basis, existing_premiums={AV: 7_000.0},
+        price_index=np.ones(n), age=40, children=2, rules=rules,
+    )
+    assert not draw.outlived.any()
+    np.testing.assert_allclose(draw.transmission.net_per_child, direct.net_per_child)
+
+
+def test_deces_tire_annee_par_annee_dans_l_ordre_des_scenarios(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    years = np.arange(n) % horizon  # avant l'horizon, plusieurs années mêlées
+    draw = _at_death(plan, rules, years)
+    for k in (0, 1, n - 1):
+        state = plan.state_at(int(years[k]))
+        alone = transmission(
+            terminal_value={w: v[[k]] for w, v in state.value.items()}, exit_tax={},
+            net_terminal=state.total[[k]],
+            premiums_by_year={w: p[[k]] for w, p in state.premiums_by_year.items()},
+            existing_premiums={AV: 7_000.0}, price_index=np.ones(1), age=40, children=2,
+            rules=rules,
+        )
+        assert draw.transmission.net_per_child[k] == pytest.approx(alone.net_per_child[0])
+
+
+def test_vie_plus_longue_que_le_plan_non_comptee(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    years = np.where(np.arange(n) % 4 == 0, horizon + 3, horizon - 1)
+    draw = _at_death(plan, rules, years)
+    assert draw.outlived_share == pytest.approx(np.mean(np.arange(n) % 4 == 0))
+    assert draw.transmission.net_per_child.size == int((~draw.outlived).sum())
+    assert _at_death(plan, rules, [horizon + 1] * n).transmission is None
+
+
+def test_deces_tire_saisies_refusees(rules) -> None:
+    plan = _simulated_plan()
+    with pytest.raises(ValueError, match="une par scénario"):
+        _at_death(plan, rules, [1, 2])
+    with pytest.raises(ValueError, match="négative"):
+        _at_death(plan, rules, [-1] * plan.value_paths.shape[0])

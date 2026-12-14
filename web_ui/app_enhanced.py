@@ -25,8 +25,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
     COUPLE_GAP,
+    RANDOM_COUPLE_GAP,
+    RANDOM_GAPS,
     SUGGESTED_SURVIVAL_PROBABILITY,
     death_age_outlook,
+    prudence_age,
     suggested_death_age,
 )
 from investment_calculator.modules.longevity import KNOWN_GAPS as LONGEVITY_GAPS
@@ -415,6 +418,14 @@ def page_profile():
                  "capital ; ce qui reste à cet âge est ce que vous transmettez.",
         )
         st.caption(longevity_hint(saved.get('age')))
+        random_death = st.checkbox(
+            "Mode expert : âge de décès tiré au hasard dans chaque scénario",
+            bool(saved.get('death_age_random')),
+            help="Le plan finance vos dépenses jusqu'à l'âge qu'on n'atteint qu'une fois "
+                 "sur 10 (table de l'Insee) ; le champ ci-dessus est alors ignoré. Dans "
+                 "chaque scénario, vos enfants reçoivent le patrimoine de l'année du décès "
+                 "tiré.",
+        )
         couple = st.checkbox(
             "Imposition en couple (abattement de l'assurance-vie doublé)",
             saved.get('couple', False),
@@ -447,7 +458,13 @@ def page_profile():
     if submitted:
         required = {"âge actuel": age, "âge de départ à la retraite": retirement_age}
         missing = [name for name, value in required.items() if value is None]
-        if missing:
+        if random_death and not missing:
+            # Âge de prudence (choix de seb du 2026-12-13) : atteint une fois sur 10.
+            death_age = prudence_age(int(age), couple=couple)
+        if random_death and not missing and death_age is None:
+            st.error("La table de mortalité de l'Insee s'arrête avant l'âge de prudence : "
+                     "décochez l'âge tiré au hasard et saisissez un âge de fin.")
+        elif missing:
             st.error(f"À renseigner avant d'enregistrer : {', '.join(missing)}.")
         elif death_age is not None and death_age <= retirement_age:
             st.error(f"Projeter jusqu'à {death_age} ans, avec une retraite à "
@@ -458,6 +475,7 @@ def page_profile():
                 'age': age,
                 'retirement_age': retirement_age,
                 'death_age': death_age,
+                'death_age_random': random_death,
                 'couple': couple,
                 'max_equity': max_equity / 100 if cap_equity else None,
                 'min_bond': min_bond / 100 if floor_bond else None,
@@ -1304,7 +1322,8 @@ def display_results(results):
     if results.get('transmission') is not None:
         display_transmission(results['transmission'], age=age, horizon=horizon,
                              couple=bool(results['inputs']['form'].get('couple')),
-                             before=results.get('transmission_before_heirs'))
+                             before=results.get('transmission_before_heirs'),
+                             draw=results.get('death_draw'))
 
     funding = results.get('funding')
     has_projects = funding is not None and len(funding) > 0
@@ -1341,9 +1360,12 @@ def display_results(results):
         display_method(results, show_timeline=not has_projects)
 
 
-def display_transmission(heirs, *, age, horizon, couple, before=None):
-    """Ce que les enfants recevraient au dernier âge de la projection (ADR 0007)."""
-    text = transmission_summary(heirs, age=age, horizon=horizon)
+def display_transmission(heirs, *, age, horizon, couple, before=None, draw=None):
+    """
+    Ce que les enfants recevraient au dernier âge de la projection, ou à un âge
+    de décès tiré dans chaque scénario (``draw``, ADR 0007).
+    """
+    text = transmission_summary(heirs, age=age, horizon=horizon, draw=draw)
     st.markdown("### Ce que vos enfants recevraient")
     st.markdown(f'<p class="fy-range">{text["answer"]} {text["range"]}</p>',
                 unsafe_allow_html=True)
@@ -1362,6 +1384,8 @@ def display_transmission(heirs, *, age, horizon, couple, before=None):
         st.markdown(f'<p class="fy-range">{heirs_optimization_gain(heirs, before)}</p>',
                     unsafe_allow_html=True)
         gaps += HEIR_RETURNS_GAPS
+    if draw is not None:
+        gaps += [*RANDOM_GAPS, *([COUPLE_GAP] if couple else []), RANDOM_COUPLE_GAP]
     with st.expander("Ce que ce calcul ne compte pas"):
         st.markdown("\n".join(f"- {gap}" for gap in gaps))
 
@@ -1523,8 +1547,10 @@ def display_longevity(form):
         st.caption(
             ("Dernier survivant du couple. " if couple else "")
             + "Table de mortalité 2023-2025 de l'Insee, ensemble de la population. "
-            "Le plan reste calculé jusqu'à l'âge de fin du Profil : un âge tiré au "
-            "hasard dans chaque scénario viendra ensuite."
+            + ("L'âge du décès est tiré dans cette loi pour chaque scénario (Profil)."
+               if form.get('death_age_random') else
+               "Le plan reste calculé jusqu'à l'âge de fin du Profil ; le Profil propose "
+               "aussi, en mode expert, un âge tiré au hasard dans chaque scénario.")
         )
         for gap in [*LONGEVITY_GAPS, *([COUPLE_GAP] if couple else [])]:
             st.markdown(f"- {gap}")

@@ -370,3 +370,103 @@ def test_le_mode_expert_dit_la_part_des_vies_plus_longues() -> None:
     assert "l'un de vous deux au moins serait encore en vie à 92 ans" in html
     assert any(m.label == "Encore en vie avec une chance sur 2" and m.value == "92 ans"
                for m in app.metric)
+
+
+# --- Âge de décès tiré dans chaque scénario (choix de seb du 2026-12-13) -------------
+
+def test_age_de_prudence_atteint_une_fois_sur_dix() -> None:
+    from investment_calculator.modules.longevity import (
+        PRUDENCE_SURVIVAL_PROBABILITY,
+        death_age_outlook,
+        prudence_age,
+    )
+
+    outlook = death_age_outlook(40, couple=True)
+    age = prudence_age(40, couple=True)
+    assert age == outlook.age_with(PRUDENCE_SURVIVAL_PROBABILITY) == 100
+    assert prudence_age(40, couple=False) < age
+
+
+def test_ages_tires_suivent_la_table() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.longevity import death_age_outlook, draw_death_ages
+
+    drawn = draw_death_ages(40, couple=True, size=20_000)
+    outlook = death_age_outlook(40, couple=True)
+    np.testing.assert_array_equal(drawn, draw_death_ages(40, couple=True, size=20_000))
+    assert drawn.min() >= 40 and drawn.max() <= outlook.ages[-1]
+    # Mort après 92 ans exactement quand on est encore en vie à 93 ans.
+    assert np.mean(drawn > 92) == pytest.approx(outlook.alive_at(93), abs=0.01)
+    with pytest.raises(ValueError, match="au moins un"):
+        draw_death_ages(40, couple=True, size=0)
+
+
+def test_tirage_sans_age_de_prudence_refuse() -> None:
+    with pytest.raises(ValueError, match="âge de prudence"):
+        build_profile_config({**FORM, 'death_age_random': True, 'death_age': None})
+
+
+def test_deces_tire_dans_chaque_scenario() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.longevity import RANDOM_GAPS, prudence_age
+    from web_ui.pipeline import build_projects
+
+    end = prudence_age(FORM['age'], couple=True)
+    budget = {**BUDGET, 'children_ages': [10, 12], 'children_end_age': 20}
+    stay = {'name': 'Ehpad', 'start_year': 40, 'initial_payment': 0.0,
+            'annual_payment': 6_000.0, 'duration_years': 3, 'resale': 0.0,
+            'template': 'care_home'}
+    results = run_projection(
+        build_profile_config({**FORM, 'death_age': end, 'death_age_random': True}),
+        num_scenarios=10, catalog_id='fr-2026', risk_aversion=5.0, couple=True,
+        budget=budget, projects=build_projects([stay]), available_savings=0.0,
+    )
+    draw = results['death_draw']
+    horizon = end - FORM['age']
+    assert draw.death_years.shape == (10,)
+    assert results['transmission'] is draw.transmission
+    assert draw.transmission.net_per_child.size == int((~draw.outlived).sum())
+    np.testing.assert_array_equal(draw.outlived, draw.death_years > horizon)
+    assert results['transmission_before_heirs'] is None
+    assert results['death_draw_gaps'] == RANDOM_GAPS
+    # Le séjour en Ehpad va de l'âge d'entrée jusqu'à l'âge de prudence.
+    assert results['projects_beyond_horizon'] == []
+    # La réduction d'impôt Ehpad (validée) suit chaque année du séjour, l'année d'après.
+    reduction = results['budget']['table']['care_home_reduction']
+    assert (reduction.loc[41:horizon] > 0).all() and (reduction.loc[:40] == 0).all()
+
+
+def test_le_profil_propose_l_age_tire_au_hasard() -> None:
+    from investment_calculator.modules.longevity import prudence_age
+
+    app = _app_profile()
+    next(c for c in app.checkbox if 'tiré au hasard' in c.label).check()
+    _set(app, {'Âge actuel': 40, 'Âge de départ à la retraite': 64})
+    assert not app.exception and not app.error
+    form = app.session_state['form']
+    assert form['death_age_random'] is True
+    assert form['death_age'] == prudence_age(40, couple=False)
+
+
+def test_l_ecran_dit_l_age_tire_et_les_vies_plus_longues() -> None:
+    import json
+
+    from investment_calculator.modules.longevity import prudence_age
+    from web_ui.saved_inputs import load_inputs
+
+    app = _app_profile()
+    for key, value in load_inputs(json.dumps(SAISIE_DECES)).items():
+        app.session_state[key] = value
+    form = dict(app.session_state['form'])
+    form.update(death_age=prudence_age(int(form['age']), couple=bool(form['couple'])),
+                death_age_random=True)
+    app.session_state['form'] = form
+    app.session_state['page'] = 'Projection'
+    app.run()
+    next(b for b in app.button if b.label == "Lancer la projection").click().run()
+    assert not app.exception
+    html = " ".join(m.value for m in app.markdown)
+    assert "Au décès, à un âge tiré au hasard dans chaque scénario," in html
+    assert "l'âge jusqu'auquel le plan finance vos dépenses" in html
