@@ -1,6 +1,6 @@
 """
-Couche LLM interchangeable : la conversation de test tourne sur Claude par la
-seule interface LLMClient (l'adaptateur compatible OpenAI suit). Les SDK sont remplacés
+Couche LLM interchangeable : une même conversation tourne sur Claude et sur une
+API compatible OpenAI sans changer le code de la boucle. Les SDK sont remplacés
 par des doubles qui enregistrent les requêtes et rendent des réponses écrites à
 la main au format de chaque fournisseur ; aucun appel réseau.
 """
@@ -17,6 +17,7 @@ from financyou_assistant.llm import (
     AssistantTurn,
     LLMClient,
     LLMConfig,
+    ToolCall,
     ToolResult,
     ToolResults,
     ToolSpec,
@@ -58,12 +59,30 @@ def claude(content: list[Block], stop: str) -> Any:
         input_tokens=100, output_tokens=20, cache_read_input_tokens=80))
 
 
+def chat(content: str | None, calls: list[Any], finish: str) -> Any:
+    message = Block(role="assistant", content=content, tool_calls=calls or None,
+                    annotations=[], reasoning_content="je réfléchis" if calls else None)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason=finish)],
+        usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20,
+                              prompt_tokens_details=SimpleNamespace(cached_tokens=64)))
+
+
+def function_call(call_id: str, name: str, arguments: str) -> Block:
+    return Block(id=call_id, type="function",
+                 function=SimpleNamespace(name=name, arguments=arguments))
+
+
 SCRIPTS = {
     "anthropic": [
         claude([Block(type="thinking", thinking="", signature="sig"),
                 Block(type="tool_use", id="toolu_1", name="set_profile", input={"age": 40})],
                "tool_use"),
         claude([Block(type="text", text="C'est noté : 40 ans.")], "end_turn"),
+    ],
+    "openai_compatible": [
+        chat(None, [function_call("call_1", "set_profile", '{"age": 40}')], "tool_calls"),
+        chat("C'est noté : 40 ans.", [], "stop"),
     ],
 }
 
@@ -106,10 +125,35 @@ def test_claude_recoit_consignes_en_cache_outils_et_resultats() -> None:
                                    "content": "age=40", "is_error": False}]
 
 
+def test_l_api_compatible_recoit_consignes_et_reponses_d_outil() -> None:
+    sdk = FakeSDK(SCRIPTS["openai_compatible"])
+    run_conversation(make_client(LLMConfig("openai_compatible", "kimi-k2.6"), sdk))
+    messages = sdk.requests[1]["messages"]
+    assert messages[0] == {"role": "system", "content": SYSTEM}
+    assert sdk.requests[1]["tools"][0]["function"]["parameters"]["required"] == ["age"]
+    assert messages[2]["reasoning_content"] == "je réfléchis" and "annotations" not in messages[2]
+    assert messages[3] == {"role": "tool", "tool_call_id": "call_1", "content": "age=40"}
+
+
+def test_un_tour_d_un_autre_fournisseur_est_reconstruit() -> None:
+    turn = AssistantTurn("Je note.", (ToolCall("toolu_9", "set_profile", {"age": 52}),),
+                         "anthropic", [{"type": "thinking", "signature": "x"}])
+    history: list[Turn] = [UserText("52 ans"), turn,
+                           ToolResults((ToolResult("toolu_9", "refusé", is_error=True),))]
+    sdk = FakeSDK([chat("D'accord.", [], "stop")])
+    make_client(LLMConfig("openai_compatible", "mistral"), sdk).complete(SYSTEM, history, TOOLS)
+    assistant, tool = sdk.requests[0]["messages"][2:4]
+    assert "thinking" not in json.dumps(assistant)
+    assert json.loads(assistant["tool_calls"][0]["function"]["arguments"]) == {"age": 52}
+    assert tool["content"] == "ERREUR : refusé"
+
+
 @pytest.mark.parametrize("provider, response, expected", [
     ("anthropic", claude([Block(type="text", text="")], "refusal"), "refusal"),
     ("anthropic", claude([Block(type="text", text="…")], "max_tokens"), "max_tokens"),
     ("anthropic", claude([], "pause_turn"), "other"),
+    ("openai_compatible", chat("", [], "content_filter"), "refusal"),
+    ("openai_compatible", chat("…", [], "length"), "max_tokens"),
 ])
 def test_les_raisons_d_arret_sont_normalisees(provider: str, response: Any, expected: str) -> None:
     client = make_client(LLMConfig(provider, "m"), FakeSDK([response]))  # type: ignore[arg-type]
@@ -117,9 +161,11 @@ def test_les_raisons_d_arret_sont_normalisees(provider: str, response: Any, expe
     assert result.stop_reason == expected and result.raw_stop_reason is not None
 
 
-def test_un_fournisseur_pas_encore_livre_est_declare() -> None:
-    with pytest.raises(NotImplementedError, match="sous-étape suivante"):
-        make_client(LLMConfig("openai_compatible", "kimi-k2.6"), FakeSDK([]))
+def test_des_arguments_illisibles_ne_sont_pas_devines() -> None:
+    sdk = FakeSDK([chat(None, [function_call("c", "set_profile", "{age: quarante")],
+                        "tool_calls")])
+    result = make_client(LLMConfig("openai_compatible", "m"), sdk).complete(SYSTEM, [], TOOLS)
+    assert result.turn.tool_calls[0].arguments == {}
 
 
 def test_l_usage_compte_les_jetons_lus_en_cache() -> None:

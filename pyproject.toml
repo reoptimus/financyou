@@ -58,9 +58,10 @@ web = [
     "streamlit>=1.48,<2",
     "plotly>=5.17,<7",
 ]
-# Assistant de saisie : SDK des fournisseurs de LLM.
+# Assistant de saisie : SDK des fournisseurs de LLM (Claude, API compatibles OpenAI).
 assistant = [
     "anthropic>=2.20,<3",
+    "openai>=3.60,<4",
 ]
 # Outillage de test et de qualite.
 dev = [
