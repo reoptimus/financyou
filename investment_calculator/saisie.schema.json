@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reoptimus/financyou/schemas/saisie-1.json",
+  "title": "Saisie FinancYou (format financyou-saisie/1)",
+  "description": "Ce que l'utilisateur saisit, jamais un résultat : la simulation se relance à partir de la saisie. Montants en euros d'aujourd'hui ; taux et parts en fraction (0,03 pour 3 %) ; « dans N années » compté depuis cette année (0 = cette année). Les listes fermées (placements, modèles de projet, statuts du bailleur) sont tenues alignées sur le catalogue, les modèles et le régime fiscal par tests/test_saisie_contract.py.",
+  "type": "object",
+  "required": ["format"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "financyou-saisie/1"},
+    "form": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/form"}]},
+    "holdings": {"type": ["array", "null"], "items": {"$ref": "#/$defs/holding"}},
+    "projects": {"type": ["array", "null"], "items": {"$ref": "#/$defs/project"}},
+    "available_savings": {
+      "type": ["number", "null"], "minimum": 0,
+      "description": "Épargne déjà disponible pour financer les projets (€), distincte des avoirs, qui restent dans leurs placements."
+    },
+    "budget": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/budget"}]},
+    "loans": {"type": ["array", "null"], "items": {"$ref": "#/$defs/loan"}},
+    "properties": {"type": ["array", "null"], "items": {"$ref": "#/$defs/rental_property"}},
+    "work_changes": {"type": ["array", "null"], "items": {"$ref": "#/$defs/work_change"}},
+    "rental_regime": {
+      "enum": ["micro_foncier", "real_regime", null],
+      "description": "Régime d'imposition des loyers : micro-foncier (abattement forfaitaire) ou régime réel. Absent : micro-foncier."
+    },
+    "risk": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/risk"}]}
+  },
+
+  "$defs": {
+    "amount": {"type": "number", "minimum": 0, "description": "Montant en euros, positif ou nul."},
+    "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+    "in_years": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Dans combien d'années (0 = cette année)."},
+    "name": {"type": "string", "minLength": 1},
+
+    "form": {
+      "type": "object",
+      "description": "Profil : âge, horizon, imposition, contraintes de répartition.",
+      "required": ["age", "retirement_age", "couple"],
+      "additionalProperties": false,
+      "properties": {
+        "age": {"type": "integer", "minimum": 18, "maximum": 100, "description": "Âge actuel."},
+        "retirement_age": {"type": "integer", "minimum": 18, "maximum": 100, "description": "Âge de départ à la retraite."},
+        "death_age": {"type": ["integer", "null"], "minimum": 19, "maximum": 110, "description": "Âge jusqu'auquel projeter, après la retraite. null : la projection s'arrête à la retraite."},
+        "death_age_random": {"type": "boolean", "description": "Mode expert : âge de décès tiré au hasard dans chaque scénario."},
+        "couple": {"type": "boolean", "description": "Imposition en couple."},
+        "max_equity": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/fraction"}], "description": "Part maximale en actions, ou null sans plafond."},
+        "min_bond": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/fraction"}], "description": "Part minimale d'obligations, ou null sans plancher."},
+        "annual_income": {"type": ["number", "null"], "deprecated": true, "description": "Ancien profil, avant la page Budget : relu, jamais écrit."},
+        "annual_expenses": {"type": ["number", "null"], "deprecated": true, "description": "Ancien profil : relu, jamais écrit."},
+        "monthly_amount": {"type": ["number", "null"], "deprecated": true, "description": "Ancien profil : relu, jamais écrit."},
+        "annual_increase": {"type": ["number", "null"], "deprecated": true, "description": "Ancien profil : relu, jamais écrit."}
+      }
+    },
+
+    "holding": {
+      "type": "object",
+      "description": "Un avoir existant, laissé dans son placement.",
+      "required": ["placement", "value", "contributions", "years_held"],
+      "additionalProperties": false,
+      "properties": {
+        "placement": {
+          "enum": ["cto_actions", "cto_obligations", "pea_actions", "av_fonds_euros", "av_uc_actions", "livret_a", "av_scpi", "scpi_direct"],
+          "description": "Identifiant du placement dans le catalogue (placement_catalogs/)."
+        },
+        "value": {"$ref": "#/$defs/amount", "description": "Valeur actuelle (€)."},
+        "contributions": {"$ref": "#/$defs/amount", "description": "Versements cumulés (€)."},
+        "years_held": {"type": "number", "minimum": 0, "maximum": 100, "description": "Ancienneté de l'enveloppe (années)."}
+      }
+    },
+
+    "project": {
+      "type": "object",
+      "description": "Une dépense datée : versement initial l'année de début, puis un versement par an pendant la durée, et une revente éventuelle en fin de projet. Un versement annuel négatif est une recette.",
+      "required": ["name", "start_year", "initial_payment", "annual_payment", "duration_years", "resale"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "start_year": {"$ref": "#/$defs/in_years"},
+        "initial_payment": {"type": "number", "description": "Versement initial (€)."},
+        "annual_payment": {"type": "number", "description": "Versement annuel (€) ; négatif pour une recette."},
+        "duration_years": {"type": "integer", "minimum": 0, "maximum": 100},
+        "resale": {"type": "number", "description": "Revente en fin de projet (€)."},
+        "fixed_annual_payment": {"type": "boolean", "description": "Versement annuel fixe en euros courants (un crédit), au lieu d'indexé."},
+        "funding_priority": {"enum": ["essential", "important", "optional", null], "description": "Enjeu : part des scénarios où le projet doit être financé (pipeline.FUNDING_LEVELS)."},
+        "template": {
+          "enum": ["custom", "one_off", "upkeep", "loan", "studies", "care_home", "energy_works", "income_investment"],
+          "description": "Modèle de projet (web_ui/project_templates.TEMPLATES) dont la ligne est issue."
+        },
+        "answers": {
+          "type": "object",
+          "description": "Réponses aux questions du modèle, clé de champ vers nombre ; les clés dépendent du modèle.",
+          "additionalProperties": {"type": "number"}
+        }
+      }
+    },
+
+    "earner": {
+      "type": "object",
+      "description": "Revenus d'un adulte du foyer.",
+      "required": ["taxable_income", "annual_growth"],
+      "additionalProperties": false,
+      "properties": {
+        "taxable_income": {"$ref": "#/$defs/amount", "description": "Revenu imposable annuel (€)."},
+        "annual_growth": {"type": "number", "minimum": -0.2, "maximum": 0.2, "description": "Hausse annuelle en plus de l'inflation (fraction)."},
+        "retirement_year": {"type": ["integer", "null"], "minimum": 0, "maximum": 60, "description": "Retraite dans N années ; null si après l'horizon."},
+        "replacement_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1.5, "description": "Pension en fraction du dernier revenu ; null : règles de retraite du moteur."}
+      }
+    },
+
+    "home": {
+      "type": "object",
+      "description": "Résidence principale. Locataire : owner false, value et loan null.",
+      "required": ["owner"],
+      "additionalProperties": false,
+      "properties": {
+        "owner": {"type": "boolean"},
+        "value": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/amount"}], "description": "Valeur estimée du bien, net vendeur (€)."},
+        "loan": {
+          "oneOf": [{"type": "null"}, {
+            "type": "object",
+            "required": ["annual_payment", "rate", "years_left"],
+            "additionalProperties": false,
+            "properties": {
+              "annual_payment": {"$ref": "#/$defs/amount", "description": "Annuité (€ par an, 12 mensualités)."},
+              "rate": {"type": "number", "minimum": 0, "maximum": 0.3},
+              "years_left": {"type": "integer", "minimum": 0, "maximum": 50}
+            }
+          }]
+        }
+      }
+    },
+
+    "budget": {
+      "type": "object",
+      "description": "Budget du foyer : l'épargne n'est pas saisie, elle en découle.",
+      "required": ["earners", "rent", "expenses_follow_income"],
+      "additionalProperties": false,
+      "properties": {
+        "earners": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/earner"}, "description": "Un adulte, ou deux en couple."},
+        "rent": {"$ref": "#/$defs/amount", "description": "Loyer annuel de la résidence principale, charges comprises (€) ; 0 pour un propriétaire."},
+        "home": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/home"}]},
+        "dependent_years": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Années restant à charge, par enfant ; déduit de children_ages et children_end_age."},
+        "children_ages": {"type": "array", "maxItems": 10, "items": {"type": "integer", "minimum": 0, "maximum": 40}},
+        "children_end_age": {"type": ["integer", "null"], "minimum": 0, "maximum": 40, "description": "Âge auquel les enfants cessent d'être à charge."},
+        "future_children": {
+          "type": "array", "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["arrival_year", "dependent_years"],
+            "additionalProperties": false,
+            "properties": {
+              "arrival_year": {"type": "integer", "minimum": 0, "maximum": 40},
+              "dependent_years": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "childcare_cost": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/amount"}], "description": "Frais de garde annuels d'un enfant de moins de 6 ans (€)."},
+        "expenses_follow_income": {"type": "boolean", "description": "Les dépenses suivent l'évolution des revenus."},
+        "current_expenses": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/amount"}], "description": "Dépenses courantes annuelles du foyer (€)."},
+        "retirement_expenses_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 2, "description": "Dépenses à la retraite, en fraction des dépenses actuelles."}
+      }
+    },
+
+    "loan": {
+      "type": "object",
+      "description": "Un crédit en cours, hors résidence principale.",
+      "required": ["name", "annual_payment", "rate", "years_left"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "annual_payment": {"$ref": "#/$defs/amount", "description": "Annuité (€)."},
+        "rate": {"type": "number", "minimum": 0, "maximum": 0.3},
+        "years_left": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Annuités restantes."}
+      }
+    },
+
+    "rental_property": {
+      "type": "object",
+      "description": "Un bien acheté à crédit et loué nu.",
+      "required": ["name", "price", "down_payment", "loan_rate", "loan_years", "gross_yield", "collected_share", "annual_charges", "rent_growth", "purchase_year", "market_value"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "price": {"$ref": "#/$defs/amount", "description": "Coût total de l'achat, frais compris (€)."},
+        "market_value": {"$ref": "#/$defs/amount", "description": "Valeur du bien hors frais (€)."},
+        "down_payment": {"$ref": "#/$defs/amount", "description": "Apport (€)."},
+        "loan_rate": {"type": "number", "minimum": 0, "maximum": 0.3},
+        "loan_years": {"type": "integer", "minimum": 0, "maximum": 40},
+        "purchase_year": {"type": "integer", "minimum": 0, "maximum": 60},
+        "gross_yield": {"type": "number", "minimum": 0, "maximum": 0.3, "description": "Loyer annuel hors charges / coût total."},
+        "collected_share": {"$ref": "#/$defs/fraction", "description": "Part du loyer encaissée (vacance, impayés)."},
+        "annual_charges": {"$ref": "#/$defs/amount", "description": "Charges annuelles du propriétaire (€)."},
+        "rent_growth": {"type": "number", "minimum": -0.2, "maximum": 0.2, "description": "Hausse du loyer et des charges en plus de l'inflation, par an."},
+        "landlord_status": {"enum": ["intermediate", "social", "very_social", null], "description": "Statut du bailleur privé ; null : aucun. Clés de rental_income_regimes.private_landlord_amortization.rates du régime."},
+        "housing_type": {"enum": ["new", "renovated_old", null], "description": "Neuf ou ancien rénové ; null : neuf."}
+      }
+    },
+
+    "work_change": {
+      "type": "object",
+      "description": "Temps partiel ou congé : le salaire d'un adulte est multiplié par la part travaillée.",
+      "required": ["name", "earner", "start_year", "years", "worked_share"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "earner": {"type": "integer", "minimum": 0, "maximum": 1, "description": "Indice de l'adulte dans budget.earners."},
+        "start_year": {"$ref": "#/$defs/in_years"},
+        "years": {"type": "integer", "minimum": 1, "maximum": 100},
+        "worked_share": {"$ref": "#/$defs/fraction"}
+      }
+    },
+
+    "risk": {
+      "type": "object",
+      "description": "Rapport au risque (ADR 0006).",
+      "additionalProperties": false,
+      "properties": {
+        "answers": {"type": "array", "maxItems": 3, "items": {"type": "boolean"}, "description": "Réponses au questionnaire de loteries, dans l'ordre (true = accepte)."},
+        "manual": {"type": ["number", "null"], "minimum": 0.5, "maximum": 20, "description": "Aversion réglée au curseur expert ; null : déduite des réponses."},
+        "retirement_profile": {"enum": ["dynamic", "balanced", "prudent", null], "description": "Profil de gestion pilotée de l'épargne retraite."}
+      }
+    }
+  }
+}
