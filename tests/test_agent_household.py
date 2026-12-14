@@ -80,3 +80,20 @@ def test_branche_sur_le_budget(seed: int) -> None:
 def test_retraites_pas_encore_tires() -> None:
     with pytest.raises(NotImplementedError, match="retraités"):
         _draw("retraite_cadre", 0)
+
+
+def test_duree_de_retraite_dernier_survivant() -> None:
+    from investment_calculator.modules import agent_profiles as ap
+    from investment_calculator.modules.retirement import load_retirement_rules
+    rng = np.random.default_rng(7)
+    for _ in range(20):
+        h = ah.draw_household("cadre", rng, FR, SCALE, income_growth=0.0,
+                              retirement=load_retirement_rules(), reference_year=2026)
+        expected = max(ap.csp_life_expectancy("cadre", sex, h.age + e.retirement_year)
+                       for sex, e in zip(h.earner_sexes, h.earners, strict=True))
+        assert ah.retirement_duration(h) == max(1, round(expected))
+
+
+def test_duree_de_retraite_sans_regles_refusee() -> None:
+    with pytest.raises(ValueError, match="retirement"):
+        ah.retirement_duration(_draw("cadre", 1))

@@ -30,7 +30,8 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["CSP_GROUPS", "KNOWN_GAPS", "AgentData", "csp_survival", "load_agent_data",
+__all__ = ["CSP_GROUPS", "KNOWN_GAPS", "AgentData", "csp_life_expectancy", "csp_survival",
+           "load_agent_data",
            "pareto_tail_index", "sample_holdings", "sample_living_standard", "sample_wealth",
            "wealth_quantile"]
 
@@ -231,6 +232,23 @@ def _life_expectancy(q: np.ndarray, age: int) -> float:
     """
     survival = np.cumprod(1 - q[age:])
     return float(survival.sum() + 0.5)
+
+
+def csp_life_expectancy(csp: str, sex: str, age: int, data: AgentData | None = None) -> float:
+    """
+    Espérance de vie à ``age`` révolu, en années, pour la CSP et le sexe, sur
+    les quotients de :func:`csp_survival`. ``sex = "?"`` (sexe non connu du
+    tirage) donne la moyenne des deux sexes.
+
+    Raises:
+        ValueError: sexe inconnu, ou âge hors de la table (0 à 104 ans).
+    """
+    if not 0 <= age <= 104:
+        raise ValueError(f"Âge {age} hors de la table de mortalité (0 à 104 ans).")
+    if sex == "?":
+        return 0.5 * (csp_life_expectancy(csp, "F", age, data)
+                      + csp_life_expectancy(csp, "M", age, data))
+    return _life_expectancy(csp_survival(csp, sex, data), age)
 
 
 def csp_survival(csp: str, sex: str, data: AgentData | None = None) -> np.ndarray:

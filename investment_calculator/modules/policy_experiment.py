@@ -54,8 +54,10 @@ KNOWN_GAPS = [
     "celui de son budget.",
     "Assurance-vie : avec at_wrapper_scale, sa part est cherchée sur une grille de 1 % ; "
     "le nombre de rachats annuels (TaxProfile.withdrawal_years) est un choix de "
-    "comportement sans source, et pendant les rachats la valeur n'est pas revalorisée ni le "
-    "seuil de primes réduit par le capital remboursé (impôt surestimé).",
+    "comportement : pour les agents, la durée de retraite du foyer "
+    "(agent_household.retirement_duration, choix de seb du 2026-12-14) ; pendant les "
+    "rachats la valeur n'est pas revalorisée ni le seuil de primes réduit par le capital "
+    "remboursé (impôt surestimé).",
 ]
 
 

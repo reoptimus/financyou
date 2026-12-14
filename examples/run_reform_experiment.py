@@ -45,6 +45,11 @@ VARIANTS = {
 REFERENCE_YEAR = 2026
 
 
+def _withdrawal_years(option: str, household: ah.AgentHousehold) -> int:
+    """Nombre de rachats annuels : entier donné, ou durée de retraite du foyer."""
+    return ah.retirement_duration(household) if option == "retraite" else int(option)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=40, help="foyers par CSP")
@@ -54,8 +59,9 @@ def main() -> None:
                         help="AV évaluée au montant qu'elle reçoit (policy_experiment)")
     parser.add_argument("--variants", nargs="+", choices=sorted(VARIANTS),
                         default=sorted(VARIANTS), help="variantes à chiffrer")
-    parser.add_argument("--withdrawal-years", type=int, default=1,
-                        help="rachats annuels étalés à la sortie (1 = en une fois)")
+    parser.add_argument("--withdrawal-years", default="1",
+                        help="rachats annuels étalés à la sortie : un entier (1 = en une "
+                             "fois) ou « retraite » (durée de retraite du foyer, par CSP)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -87,7 +93,7 @@ def main() -> None:
             shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
             profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
                                  marginal_income_tax_rate=marginal_rate(regime, taxable, shares),
-                                 withdrawal_years=args.withdrawal_years)
+                                 withdrawal_years=_withdrawal_years(args.withdrawal_years, h))
             row = {"csp": csp, "agent": i, "horizon": horizon, "contributions": total,
                    "gamma": gamma}
             for name, reform in reforms.items():

@@ -49,10 +49,13 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "KNOWN_GAPS", "AgentHousehold", "draw_household", "household_counts",
-    "taxable_from_disposable",
+    "retirement_duration", "taxable_from_disposable",
 ]
 
 KNOWN_GAPS = [
+    "Durée de retraite (retirement_duration) : espérance de vie du moment (quotients "
+    "2023-2025 ajustés par CSP), pas de génération, donc sous-estimée pour les jeunes "
+    "actifs ; dernier survivant du couple ; les deux adultes ont le même âge.",
     "Âge : aucun tableau public ne croise CSP et âge. Un actif reçoit l'âge d'une personne "
     "de référence de 25 à 64 ans tirée dans le recensement (MEN5), uniforme dans sa tranche ; "
     "le même tirage vaut pour toutes les CSP.",
@@ -134,6 +137,7 @@ class AgentHousehold:
     current_savings: float
     net_wealth: float
     holdings: dict[str, bool]
+    earner_sexes: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=4)
@@ -277,4 +281,33 @@ def draw_household(csp: str, rng: np.random.Generator, regime: TaxRegime,
         consumption_units=units, disposable_income=disposable, earners=earners,
         current_savings=rate * disposable,
         net_wealth=float(ap.sample_wealth(csp, 1, rng, data=data)[0]), holdings=holdings,
+        earner_sexes=tuple(sexes),
     )
+
+
+def retirement_duration(household: AgentHousehold, data: ap.AgentData | None = None) -> int:
+    """
+    Durée de la retraite du foyer, en années entières : espérance de vie, à
+    son âge de départ, de l'adulte en emploi qui vivra le plus longtemps en
+    moyenne (table de mortalité de la CSP, :func:`agent_profiles.csp_life_expectancy`).
+
+    Sert de nombre de rachats annuels de l'assurance-vie (choix de seb du
+    2026-12-14). Le dernier survivant est retenu : l'épargne du couple lui
+    reste. Les adultes du foyer ont l'âge de la personne de référence, comme
+    dans :func:`draw_household`.
+
+    Raises:
+        ValueError: aucun adulte en emploi n'a de départ à la retraite (tirage
+            sans règles de retraite), ou sexes des adultes inconnus.
+    """
+    pairs = [(sex, e.retirement_year) for sex, e in zip(household.earner_sexes,
+                                                         household.earners, strict=False)
+             if e.retirement_year is not None]
+    if not household.earner_sexes or not pairs:
+        raise ValueError(
+            "Durée de retraite incalculable : tirez le foyer avec draw_household(..., "
+            "retirement=load_retirement_rules(), reference_year=...)."
+        )
+    years = [ap.csp_life_expectancy(household.csp, sex, household.age + int(year), data)
+             for sex, year in pairs]
+    return max(1, round(max(years)))

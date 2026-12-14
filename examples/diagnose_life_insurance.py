@@ -102,8 +102,9 @@ def main() -> None:
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="outputs/diagnostic_assurance_vie.csv")
-    parser.add_argument("--withdrawal-years", type=int, default=10,
-                        help="rachats annuels de la variante étalée (choix de diagnostic)")
+    parser.add_argument("--withdrawal-years", default="retraite",
+                        help="rachats annuels de la variante étalée : un entier, ou "
+                             "« retraite » (durée de retraite du foyer, choix de seb)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -152,7 +153,10 @@ def main() -> None:
             # Échelle : chaque enveloppe évaluée au montant que l'optimum lui donne
             # (policy_experiment, at_wrapper_scale), avec sortie en une fois, puis en
             # rachats annuels étalés sur --withdrawal-years ans.
-            for label, years in (("echelle_av", 1), ("echelle_av+rachats", args.withdrawal_years)):
+            spread = (ah.retirement_duration(h) if args.withdrawal_years == "retraite"
+                      else int(args.withdrawal_years))
+            row["withdrawal_years"] = spread
+            for label, years in (("echelle_av", 1), ("echelle_av+rachats", spread)):
                 w, _, _ = pe.optimal_allocation(
                     gross, catalog, replace(profile, withdrawal_years=years), horizon, total,
                     gamma, at_wrapper_scale=True)
