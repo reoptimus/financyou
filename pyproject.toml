@@ -58,6 +58,10 @@ web = [
     "streamlit>=1.48,<2",
     "plotly>=5.17,<7",
 ]
+# Assistant de saisie : SDK des fournisseurs de LLM.
+assistant = [
+    "anthropic>=2.20,<3",
+]
 # Outillage de test et de qualite.
 dev = [
     "pytest>=8.0,<10",
