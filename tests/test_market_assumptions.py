@@ -17,6 +17,7 @@ explicitement.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -201,3 +202,15 @@ def test_real_estate_expected_return_est_le_taux_sans_risque_plus_la_prime():
     assumptions = load_market_assumptions()
     expected = assumptions.risk_free_rate_mean + assumptions.real_estate_risk_premium
     assert assumptions.real_estate_expected_return == pytest.approx(expected)
+
+
+def test_dividende_recalcule_sur_cac40_et_cac40_gr() -> None:
+    """Rendement du dividende : écart moyen CAC 40 GR / CAC 40 sur 1988-2015."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    closes = pd.read_csv(root / "market_data" / "euronext" / "cac40_cloture_fin_annee.csv",
+                         index_col="year")
+    returns = closes[["cac40_close", "cac40_gr_close"]].pct_change().loc[1988:2015]
+    measured = float(((1 + returns["cac40_gr_close"]) / (1 + returns["cac40_close"]) - 1).mean())
+    assert load_market_assumptions().dividend_yield == pytest.approx(round(measured, 4))
