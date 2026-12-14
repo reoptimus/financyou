@@ -20,7 +20,9 @@ import copy
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from investment_calculator.modules.net_returns import TaxProfile, build_net_returns
@@ -33,13 +35,19 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "ReformEffect", "counterfactual_catalog", "reform_effect"]
+__all__ = ["KNOWN_GAPS", "ReformEffect", "counterfactual_catalog", "draw_existing_pea",
+           "reform_effect"]
+
+LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
+PEA_CONTRIBUTIONS_FILE = "bdf_2024_pea_versements.csv"
 
 KNOWN_GAPS = [
-    "Épargne existante : les versements déjà faits sur un PEA ne sont pas connus par agent "
-    "(l'enquête Patrimoine donne la détention, pas l'encours) ; reform_effect les accepte "
-    "(existing_contributions) mais run_reform_experiment les suppose nuls, faute de "
-    "source : le plafond y mord donc moins souvent que dans la réalité.",
+    "Versements PEA existants (draw_existing_pea) : détenir un PEA est assimilé à détenir "
+    "des valeurs mobilières (Insee 2021, qui ne distingue pas PEA et compte-titres) ; le "
+    "montant suit la répartition nationale des plans par versements cumulés (Banque de "
+    "France 2024), la même pour toutes les CSP et sans lien avec le patrimoine, uniforme "
+    "dans chaque tranche ; un plan par foyer, alors qu'un couple peut en avoir deux ; "
+    "montant borné par le patrimoine net du foyer.",
     "Coût budgétaire de la réforme non calculé : seul le gain des ménages, en équivalent "
     "certain, est mesuré.",
     "Comportement : l'agent réoptimise son allocation, pas son montant d'épargne, qui reste "
@@ -96,6 +104,47 @@ def counterfactual_catalog(
     return replace(catalog, regime=regime)
 
 
+def load_pea_contributions(path: Path | None = None) -> pd.DataFrame:
+    """Répartition des PEA par tranche de versements cumulés (Banque de France, fin 2024)."""
+    table = pd.read_csv(path or LITERATURE_DIR / PEA_CONTRIBUTIONS_FILE)
+    if abs(table["share_plans"].sum() - 100.0) > 0.5:
+        raise ValueError(f"Les parts de plans de {path or PEA_CONTRIBUTIONS_FILE} somment à "
+                         f"{table['share_plans'].sum():.1f} % : vérifiez la recopie du "
+                         "graphique source.")
+    return table
+
+
+def draw_existing_pea(holds_securities: bool, net_wealth: float, regime: TaxRegime,
+                      rng: np.random.Generator, table: pd.DataFrame | None = None) -> float:
+    """
+    Versements cumulés déjà faits sur le PEA d'un foyer, en euros.
+
+    Nuls si le foyer ne détient pas de valeurs mobilières (``holds_securities``,
+    tiré par :func:`agent_profiles.sample_holdings` aux taux Insee de sa CSP).
+    Sinon, une tranche est tirée selon la part des plans de la Banque de France,
+    puis un montant uniforme dans la tranche ; la dernière tranche, ouverte, est
+    fermée au plafond de versement du PEA dans ``regime``. Le montant est borné
+    par ``max(net_wealth, 0)``.
+
+    Raises:
+        ValueError: le régime n'a pas de plafond PEA pour fermer la dernière tranche.
+    """
+    if not holds_securities:
+        return 0.0
+    table = load_pea_contributions() if table is None else table
+    limit = regime.wrapper("pea").get("contribution_limit")
+    if limit is None:
+        raise ValueError(f"Le régime {regime.id} n'a pas de plafond PEA : la dernière tranche "
+                         "des versements (« > 142 500 € ») ne peut pas être fermée. Passez "
+                         "le régime de référence, pas une réforme sans plafond.")
+    p = table["share_plans"].to_numpy(dtype=float)
+    k = int(rng.choice(len(table), p=p / p.sum()))
+    low = float(table["cumulative_contributions_from"].iloc[k])
+    high = table["cumulative_contributions_to"].iloc[k]
+    high = float(limit) if pd.isna(high) else min(float(high), float(limit))
+    return float(min(rng.uniform(low, high), max(net_wealth, 0.0)))
+
+
 @dataclass(frozen=True)
 class ReformEffect:
     """Optimum d'un agent sous le régime de référence et sous la réforme."""
@@ -137,7 +186,7 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
     abattements ; ``total_contributions`` les plafonds d'enveloppe.
     ``existing_contributions`` (``{"pea": 40000}``) : versements déjà faits par
     enveloppe, imputés sur les plafonds à vie sous les deux régimes ; absent,
-    ils sont supposés nuls (voir ``KNOWN_GAPS``).
+    ils sont nuls. Pour un agent, voir :func:`draw_existing_pea`.
 
     Raises:
         ValueError: versement existant négatif.

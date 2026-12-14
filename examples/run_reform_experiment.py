@@ -7,11 +7,15 @@ retraite fr-2026). Chacun place, pendant H années jusqu'à son départ (bornée
 à 5 et 30 ans), l'épargne de son budget ; son aversion au risque est le γ de
 Cagetti (2003) de sa CSP, validé par seb le 2026-12-10. L'optimum est calculé
 sous fr-2026 puis sous chaque variante (policy_experiment), sur les mêmes
-scénarios.
+scénarios. Les versements déjà faits sur un PEA sont tirés par
+policy_experiment.draw_existing_pea (Banque de France 2024 et détention Insee,
+choix de seb du 2026-12-13), sur un générateur aléatoire distinct pour que les
+foyers tirés restent les mêmes avec ``--existing-pea none``.
 
 Les variantes sont des choix d'expérience, pas des propositions de loi.
 
 Usage : python examples/run_reform_experiment.py [--n 40] [--scenarios 1000]
+        [--existing-pea {bdf2024,none}]
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=40, help="foyers par CSP")
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--existing-pea", choices=("bdf2024", "none"), default="bdf2024",
+                        help="versements PEA déjà faits : tirés (BdF 2024) ou nuls")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -61,6 +67,8 @@ def main() -> None:
     reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()}
     scale, rules = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
+    rng_pea = np.random.default_rng([args.seed, 1])
+    pea_table = pe.load_pea_contributions()
     rows = []
     for csp in ah.SAVINGS_GROUP:
         gamma = bc.lifecycle_preferences(csp).risk_aversion
@@ -76,11 +84,15 @@ def main() -> None:
             shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
             profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
                                  marginal_income_tax_rate=marginal_rate(regime, taxable, shares))
+            existing = (pe.draw_existing_pea(h.holdings["securities"], h.net_wealth, regime,
+                                             rng_pea, pea_table)
+                        if args.existing_pea == "bdf2024" else 0.0)
             row = {"csp": csp, "agent": i, "horizon": horizon, "contributions": total,
-                   "gamma": gamma}
+                   "gamma": gamma, "existing_pea": existing}
             for name, reform in reforms.items():
                 e = pe.reform_effect(gross, catalog, reform, profile, horizon=horizon,
-                                     total_contributions=total, risk_aversion=gamma)
+                                     total_contributions=total, risk_aversion=gamma,
+                                     existing_contributions={"pea": existing})
                 row[name] = e.gain * 1e4
                 if name == "pea_sans_plafond":
                     row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
@@ -96,6 +108,12 @@ def main() -> None:
     print("\nVersements cumulés médians (€), horizon médian, part PEA de référence :")
     print(df.groupby("csp")[["contributions", "horizon", "pea_share_base"]].median()
           .round(2).to_string())
+    print("\nVersements PEA existants (€) : part de détenteurs, moyenne des détenteurs :")
+    held = df[df["existing_pea"] > 0]
+    print(pd.DataFrame({"part_detenteurs": df.groupby("csp")["existing_pea"]
+                        .agg(lambda s: (s > 0).mean()).round(2),
+                        "moyenne_detenteurs": held.groupby("csp")["existing_pea"].mean()
+                        .round(0)}).to_string())
 
 
 if __name__ == "__main__":
