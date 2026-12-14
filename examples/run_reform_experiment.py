@@ -8,13 +8,18 @@ retraite fr-2026). Chacun place, pendant H années jusqu'à son départ (bornée
 Cagetti (2003) de sa CSP, validé par seb le 2026-12-10. L'optimum est calculé
 sous fr-2026 puis sous chaque variante (policy_experiment), sur les mêmes
 scénarios. Le coût budgétaire (impôt perdu par foyer, policy_experiment) est
-agrégé par CSP avec le nombre de ménages du recensement (MEN1), décomposé en
-effet mécanique et effet de réallocation, avec un intervalle de confiance
-bootstrap (tirage des foyers) et sa distribution sur les scénarios.
+agrégé par CSP avec le nombre de ménages du recensement (MEN1). Les versements
+déjà faits sur un PEA sont tirés par policy_experiment.draw_existing_pea (Banque
+de France 2024 et détention Insee, choix de seb du 2026-12-13), sur un
+générateur aléatoire distinct pour que les foyers tirés restent les mêmes avec
+``--existing-pea none``. Le coût est décomposé en effet mécanique et effet de
+réallocation, avec un intervalle de confiance bootstrap (tirage des foyers) et
+sa distribution sur les scénarios.
 
 Les variantes sont des choix d'expérience, pas des propositions de loi.
 
 Usage : python examples/run_reform_experiment.py [--n 1000] [--scenarios 1000] [--boot 1000]
+        [--existing-pea {bdf2024,none}]
 (environ 45 minutes avec les valeurs par défaut).
 """
 
@@ -54,6 +59,8 @@ def main() -> None:
     parser.add_argument("--boot", type=int, default=1000, help="tirages bootstrap")
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--existing-pea", choices=("bdf2024", "none"), default="bdf2024",
+                        help="versements PEA déjà faits : tirés (BdF 2024) ou nuls")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -66,6 +73,8 @@ def main() -> None:
     reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()}
     scale, rules = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
+    rng_pea = np.random.default_rng([args.seed, 1])
+    pea_table = pe.load_pea_contributions()
     rows, costs = [], []
     n_scen = gross.index.get_level_values(0).nunique()
     scenario_sums = {}
@@ -78,6 +87,9 @@ def main() -> None:
             years = min(e.retirement_year or 30 for e in h.earners)
             horizon = int(min(max(years, 5), 30))
             total = h.current_savings * horizon
+            existing = (pe.draw_existing_pea(h.holdings["securities"], h.net_wealth, regime,
+                                             rng_pea, pea_table)
+                        if args.existing_pea == "bdf2024" else 0.0)
             cost = {"csp": csp, "agent": i, "horizon": horizon}
             costs.append(cost)
             if total <= 0:
@@ -89,10 +101,11 @@ def main() -> None:
             profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
                                  marginal_income_tax_rate=marginal_rate(regime, taxable, shares))
             row = {"csp": csp, "agent": i, "horizon": horizon, "contributions": total,
-                   "gamma": gamma}
+                   "gamma": gamma, "existing_pea": existing}
             for name, reform in reforms.items():
                 e = pe.reform_effect(gross, catalog, reform, profile, horizon=horizon,
-                                     total_contributions=total, risk_aversion=gamma)
+                                     total_contributions=total, risk_aversion=gamma,
+                                     existing_contributions={"pea": existing})
                 row[name] = e.gain * 1e4
                 cost[name] = e.fiscal_cost
                 cost[f"{name}|meca"] = e.mechanical_cost
@@ -138,6 +151,13 @@ def main() -> None:
     print("\nVersements cumulés médians (€), horizon médian, part PEA de référence :")
     print(df.groupby("csp")[["contributions", "horizon", "pea_share_base"]].median()
           .round(2).to_string())
+
+    print("\nVersements PEA existants (€) : part de détenteurs, moyenne des détenteurs :")
+    held = df[df["existing_pea"] > 0]
+    print(pd.DataFrame({"part_detenteurs": df.groupby("csp")["existing_pea"]
+                        .agg(lambda s: (s > 0).mean()).round(2),
+                        "moyenne_detenteurs": held.groupby("csp")["existing_pea"].mean()
+                        .round(0)}).to_string())
 
 
 if __name__ == "__main__":

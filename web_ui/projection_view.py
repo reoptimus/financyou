@@ -173,7 +173,8 @@ def real_values_table(values: pd.DataFrame, labels: Mapping[str, str]) -> pd.Dat
     return table.drop(columns='median').reset_index(drop=True)
 
 
-def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any]:
+def transmission_summary(heirs: Any, *, age: int, horizon: int,
+                         draw: Any = None) -> dict[str, Any]:
     """
     Ce que chaque enfant recevrait, en euros d'aujourd'hui (ADR 0007).
 
@@ -182,6 +183,10 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
             ``results['transmission']``.
         age: âge actuel saisi au profil.
         horizon: durée de la projection, en années.
+        draw: :class:`~investment_calculator.modules.transmission.DeathYearTransmission`
+            quand l'âge de décès est tiré dans chaque scénario
+            (``results['death_draw']``) ; ``heirs`` porte alors les scénarios où
+            le décès survient avant la fin du plan.
 
     Returns:
         ``answer`` (net médian), ``range`` (9 scénarios sur 10) et ``rows`` :
@@ -192,8 +197,10 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
     middle = int(np.argsort(net)[(net.size - 1) // 2])
     low, high = np.percentile(net, [5, 95])
     who = "chaque enfant" if heirs.children > 1 else "votre enfant"
+    when = (f"À vos {age + horizon} ans," if draw is None else
+            "Au décès, à un âge tiré au hasard dans chaque scénario,")
     answer = (
-        f"À vos {age + horizon} ans, {who} recevrait environ "
+        f"{when} {who} recevrait environ "
         f"<b>{rounded_euros(float(net[middle]))}</b> en euros d'aujourd'hui, après droits "
         "de succession, dans le scénario médian."
     )
@@ -201,6 +208,29 @@ def transmission_summary(heirs: Any, *, age: int, horizon: int) -> dict[str, Any
         f"Dans 9 scénarios sur 10, entre <strong>{rounded_euros(float(low))}</strong> et "
         f"<strong>{rounded_euros(float(high))}</strong>."
     )
+    if draw is not None:
+        died = draw.death_years[~draw.outlived] + age
+        spread += (
+            f" Âge du décès : {int(np.median(died))} ans dans le scénario médian "
+            "(table de l'Insee)."
+        )
+        if draw.outlived.any():
+            spread += (
+                f" Dans <strong>{fr_percent(draw.outlived_share, 0)}</strong> des scénarios, "
+                f"la vie dure au-delà de {age + horizon} ans, l'âge jusqu'auquel le plan "
+                "finance vos dépenses : l'argent serait épuisé avant le décès. Ces "
+                "scénarios ne sont pas comptés ici."
+            )
+    exhausted = getattr(heirs, 'exhausted', None)
+    if exhausted is not None and np.any(exhausted):
+        share = float(np.mean(exhausted))
+        spread += (
+            f" Dans <strong>{fr_percent(share, 0)}</strong> des scénarios, vos placements "
+            "sont épuisés avant : retraits et projets ont coûté plus qu'ils ne valaient, et "
+            "vos enfants n'en reçoivent rien" + (", hors immobilier." if
+                                                 heirs.real_estate_per_child is not None
+                                                 else ".")
+        )
     life = float(heirs.life_insurance_per_child[middle])
     gross = float(heirs.gross_per_child[middle])
     taxes = float(heirs.taxes_per_child[middle])

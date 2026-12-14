@@ -207,3 +207,20 @@ def test_la_part_immobiliere_a_sa_ligne() -> None:
     )
     rows = dict(transmission_summary(heirs, age=40, horizon=50)['rows'])
     assert rows["dont résidence principale et biens loués, valeur nette"] == "100\u202f000\u202f€"
+
+
+def test_les_scenarios_epuises_sont_dits() -> None:
+    import numpy as np
+
+    from investment_calculator.modules.transmission import Transmission
+    from web_ui.projection_view import transmission_summary
+
+    heirs = Transmission(
+        children=2, parents=1, gross_per_child=np.array([0.0, 300_000.0, 400_000.0, 500_000.0]),
+        taxes_per_child=np.zeros(4), life_insurance_per_child=np.zeros(4),
+        social_contributions_per_child=np.zeros(4), known_gaps=(),
+        exhausted=np.array([True, False, False, False]),
+    )
+    text = transmission_summary(heirs, age=40, horizon=50)['range']
+    assert "<strong>25 %</strong> des scénarios, vos placements sont épuisés" in text
+    assert text.endswith("n'en reçoivent rien.")

@@ -22,6 +22,7 @@ import copy
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -38,13 +39,20 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "KNOWN_GAPS", "ReformEffect", "aggregate_by_scenario", "aggregate_fiscal_cost",
-    "bootstrap_fiscal_cost", "counterfactual_catalog", "reform_effect", "within_base_limits",
+    "bootstrap_fiscal_cost", "counterfactual_catalog", "draw_existing_pea",
+    "load_pea_contributions", "reform_effect", "within_base_limits",
 ]
 
+LITERATURE_DIR = Path(__file__).resolve().parents[2] / "market_data" / "literature"
+PEA_CONTRIBUTIONS_FILE = "bdf_2024_pea_versements.csv"
+
 KNOWN_GAPS = [
-    "Épargne existante : les versements déjà faits sur un PEA ne sont pas connus par agent "
-    "(l'enquête Patrimoine donne la détention, pas l'encours) ; seuls les versements à "
-    "venir comptent contre le plafond, qui mord donc moins souvent que dans la réalité.",
+    "Versements PEA existants (draw_existing_pea) : détenir un PEA est assimilé à détenir "
+    "des valeurs mobilières (Insee 2021, qui ne distingue pas PEA et compte-titres) ; le "
+    "montant suit la répartition nationale des plans par versements cumulés (Banque de "
+    "France 2024), la même pour toutes les CSP et sans lien avec le patrimoine, uniforme "
+    "dans chaque tranche ; un plan par foyer, alors qu'un couple peut en avoir deux ; "
+    "montant borné par le patrimoine net du foyer.",
     "Coût budgétaire : impôt et prélèvements sociaux sur les placements de l'épargne du "
     "budget seulement (ni l'épargne existante, ni l'impôt sur le revenu d'activité) ; "
     "sommés en euros courants sur l'horizon, sans actualisation ; agrégés en supposant que "
@@ -104,6 +112,47 @@ def counterfactual_catalog(
     regime = TaxRegime(document=document, source=catalog.regime.source)
     logger.info("Régime contrefactuel %s construit", document["id"])
     return replace(catalog, regime=regime)
+
+
+def load_pea_contributions(path: Path | None = None) -> pd.DataFrame:
+    """Répartition des PEA par tranche de versements cumulés (Banque de France, fin 2024)."""
+    table = pd.read_csv(path or LITERATURE_DIR / PEA_CONTRIBUTIONS_FILE)
+    if abs(table["share_plans"].sum() - 100.0) > 0.5:
+        raise ValueError(f"Les parts de plans de {path or PEA_CONTRIBUTIONS_FILE} somment à "
+                         f"{table['share_plans'].sum():.1f} % : vérifiez la recopie du "
+                         "graphique source.")
+    return table
+
+
+def draw_existing_pea(holds_securities: bool, net_wealth: float, regime: TaxRegime,
+                      rng: np.random.Generator, table: pd.DataFrame | None = None) -> float:
+    """
+    Versements cumulés déjà faits sur le PEA d'un foyer, en euros.
+
+    Nuls si le foyer ne détient pas de valeurs mobilières (``holds_securities``,
+    tiré par :func:`agent_profiles.sample_holdings` aux taux Insee de sa CSP).
+    Sinon, une tranche est tirée selon la part des plans de la Banque de France,
+    puis un montant uniforme dans la tranche ; la dernière tranche, ouverte, est
+    fermée au plafond de versement du PEA dans ``regime``. Le montant est borné
+    par ``max(net_wealth, 0)``.
+
+    Raises:
+        ValueError: le régime n'a pas de plafond PEA pour fermer la dernière tranche.
+    """
+    if not holds_securities:
+        return 0.0
+    table = load_pea_contributions() if table is None else table
+    limit = regime.wrapper("pea").get("contribution_limit")
+    if limit is None:
+        raise ValueError(f"Le régime {regime.id} n'a pas de plafond PEA : la dernière tranche "
+                         "des versements (« > 142 500 € ») ne peut pas être fermée. Passez "
+                         "le régime de référence, pas une réforme sans plafond.")
+    p = table["share_plans"].to_numpy(dtype=float)
+    k = int(rng.choice(len(table), p=p / p.sum()))
+    low = float(table["cumulative_contributions_from"].iloc[k])
+    high = table["cumulative_contributions_to"].iloc[k]
+    high = float(limit) if pd.isna(high) else min(float(high), float(limit))
+    return float(min(rng.uniform(low, high), max(net_wealth, 0.0)))
 
 
 @dataclass(frozen=True)
@@ -182,9 +231,10 @@ def _tax_by_scenario(net: NetReturns, weights: pd.Series, total: float) -> np.nd
 
 
 def _optimum(net: NetReturns, catalog: PlacementCatalog, horizon: int, total: float,
-             risk_aversion: float) -> tuple[pd.Series, float]:
+             risk_aversion: float,
+             existing: Mapping[str, float] | None) -> tuple[pd.Series, float]:
     constraints = placement_constraints(catalog, net.placement_ids, total_contributions=total,
-                                        n_periods=horizon)
+                                        n_periods=horizon, existing_contributions=existing)
     best = optimize_horizon(net, horizon, constraints, objective="mean_variance",
                             risk_aversion=risk_aversion)
     ce = best.expected_return - 0.5 * risk_aversion * horizon * best.volatility**2
@@ -192,12 +242,14 @@ def _optimum(net: NetReturns, catalog: PlacementCatalog, horizon: int, total: fl
 
 
 def within_base_limits(weights: pd.Series, base: PlacementCatalog,
-                       total_contributions: float) -> pd.Series:
+                       total_contributions: float, *,
+                       existing_contributions: Mapping[str, float] | None = None) -> pd.Series:
     """
     L'allocation ``weights`` ramenée dans les plafonds de versement du régime
     ``base`` : l'excédent d'une enveloppe plafonnée est placé, support pour
     support, dans le compte-titres (enveloppe ``cto``), comme le ferait un
-    épargnant sans le relèvement du plafond.
+    épargnant sans le relèvement du plafond. Les versements déjà faits
+    (``existing_contributions``) réduisent la place restante sous le plafond.
 
     Raises:
         KeyError: aucun placement du compte-titres n'a le même support.
@@ -209,9 +261,11 @@ def within_base_limits(weights: pd.Series, base: PlacementCatalog,
         held = [pid for pid in out.index
                 if pid in placements and placements[pid]["wrapper"] == wrapper["id"]]
         amount = float(out[held].sum()) * total_contributions if held else 0.0
-        if limit is None or amount <= limit:
+        room = None if limit is None else max(
+            float(limit) - float((existing_contributions or {}).get(wrapper["id"], 0.0)), 0.0)
+        if room is None or amount <= room:
             continue
-        scale = limit / amount
+        scale = room / amount
         for pid in held:
             excess = float(out[pid]) * (1.0 - scale)
             support = placements[pid]["support"].get("series")
@@ -227,20 +281,34 @@ def within_base_limits(weights: pd.Series, base: PlacementCatalog,
 
 def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: PlacementCatalog,
                   profile: TaxProfile, *, horizon: int, total_contributions: float,
-                  risk_aversion: float) -> ReformEffect:
+                  risk_aversion: float,
+                  existing_contributions: Mapping[str, float] | None = None) -> ReformEffect:
     """
     Optimum moyenne-variance (λ = ``risk_aversion``, ADR 0004) d'un agent sous
     les deux régimes, à mêmes scénarios (``gross``, GSE+) et mêmes versements.
 
     ``profile.invested_amount`` fixe la part des gains couverte par les
     abattements ; ``total_contributions`` les plafonds d'enveloppe.
+    ``existing_contributions`` (``{"pea": 40000}``) : versements déjà faits par
+    enveloppe, imputés sur les plafonds à vie sous les deux régimes ; absent,
+    ils sont nuls. Pour un agent, voir :func:`draw_existing_pea`.
+
+    Raises:
+        ValueError: versement existant négatif.
     """
+    for wrapper_id, paid in (existing_contributions or {}).items():
+        if paid < 0:
+            raise ValueError(f"Versements existants {paid} sur {wrapper_id} : donnez un montant "
+                             "positif ou nul.")
     total = total_contributions
     net_base = build_net_returns(gross, base, profile, [horizon])
     net_reform = build_net_returns(gross, reform, profile, [horizon])
-    w_base, ce_base = _optimum(net_base, base, horizon, total, risk_aversion)
-    w_reform, ce_reform = _optimum(net_reform, reform, horizon, total, risk_aversion)
-    static = within_base_limits(w_reform, base, total)
+    w_base, ce_base = _optimum(net_base, base, horizon, total, risk_aversion,
+                               existing_contributions)
+    w_reform, ce_reform = _optimum(net_reform, reform, horizon, total, risk_aversion,
+                                   existing_contributions)
+    static = within_base_limits(w_reform, base, total,
+                                existing_contributions=existing_contributions)
     return ReformEffect(horizon=horizon, total_contributions=total,
                         weights_base=w_base, weights_reform=w_reform,
                         certainty_equivalent_base=ce_base,
