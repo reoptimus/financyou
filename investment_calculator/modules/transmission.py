@@ -80,6 +80,9 @@ class Transmission:
     real_estate_per_child: np.ndarray | None = None
     """Part de la succession faite de la résidence principale et des biens loués,
     valeur nette, avant droits ; ``None`` sans bien saisi."""
+    exhausted: np.ndarray | None = None
+    """Scénarios où les placements sont épuisés au décès : retraits et projets
+    ont coûté plus qu'ils ne valaient, et seul l'immobilier peut rester."""
 
     @property
     def net_per_child(self) -> np.ndarray:
@@ -176,6 +179,13 @@ def transmission(
                 life = life - due
             else:
                 estate = estate - due
+    # Une enveloppe vidée par les retraits peut finir négative : ce déficit est une
+    # dette de la succession, payée sur les autres biens. Une succession
+    # déficitaire ne se transmet pas (les enfants y renoncent) : rien n'est reçu.
+    exhausted = net_terminal + sum(exit_tax.values(), np.zeros_like(index)) < 0
+    deficit = np.minimum(life, 0.0)
+    estate = estate + deficit
+    life = life - deficit
     premiums = premiums_by_year.get(LIFE_INSURANCE_WRAPPER)
     if premiums is None:
         premiums = np.zeros((index.size, 1))
@@ -202,10 +212,14 @@ def transmission(
         f"{w} ({social.rates[w] * 100:.1f} %)".replace(".", ",") for w in social.wrappers))]
     logger.info("Transmission à %d enfant(s) : net médian %.0f € d'aujourd'hui par enfant",
                 children, float(np.median(gross - taxes)))
+    if exhausted.any():
+        logger.warning("Placements épuisés au décès dans %d scénario(s) sur %d",
+                       int(exhausted.sum()), exhausted.size)
     return Transmission(children=children, parents=parents, gross_per_child=gross,
                         taxes_per_child=taxes, life_insurance_per_child=insurance,
                         social_contributions_per_child=levies / index * parents / children,
                         known_gaps=tuple(gaps),
                         real_estate_per_child=(None if real_estate is None else
                                                np.asarray(real_estate) / index * parents
-                                               / children))
+                                               / children),
+                        exhausted=exhausted)

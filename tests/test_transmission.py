@@ -219,3 +219,37 @@ def test_immobilier_en_euros_d_aujourd_hui_et_par_parent(rules) -> None:
 
 def test_sans_bien_rien_ne_change(rules) -> None:
     assert _run(rules, net=600_000).real_estate_per_child is None
+
+
+def test_assurance_vie_videe_payee_sur_les_autres_biens(rules) -> None:
+    """
+    Une assurance-vie vidée par les retraits finit à −100 000 € : le déficit est
+    payé sur les 700 000 € du reste, soit 600 000 € de succession. Avant la
+    correction, le calcul s'arrêtait sur « Montant négatif pour
+    life_insurance_before_limit ».
+    """
+    premiums = np.zeros(41)
+    premiums[0] = 50_000
+    result = _run(rules, net=700_000, life=-100_000, premiums=premiums)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.life_insurance_per_child[0] == pytest.approx(0)
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+    assert not result.exhausted[0]
+
+
+def test_placements_epuises_rien_n_est_recu(rules) -> None:
+    result = _run(rules, net=-50_000)
+    assert result.gross_per_child[0] == 0
+    assert result.taxes_per_child[0] == 0
+    assert result.exhausted[0]
+
+
+def test_bien_immobilier_paie_la_dette_des_placements(rules) -> None:
+    """−100 000 € de placements, 700 000 € de maison : 600 000 € transmis."""
+    result = transmission(
+        terminal_value={}, exit_tax={}, net_terminal=np.array([-100_000.0]),
+        premiums_by_year={}, existing_premiums={}, price_index=np.array([1.0]),
+        age=40, children=2, rules=rules, real_estate=np.array([700_000.0]),
+    )
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.exhausted[0]
