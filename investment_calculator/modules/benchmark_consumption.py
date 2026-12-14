@@ -48,9 +48,12 @@ PREFERENCES_FILE = "preferences_csp_cagetti2003.json"
 WEALTH_PROPENSITY_FILE = "arrondel_2015_wealth_propensity.csv"
 
 KNOWN_GAPS = [
-    "Cycle de vie : revenus connus d'avance (pas d'épargne de précaution), aucune "
-    "contrainte d'emprunt, aucun legs ; la survie n'entre que dans l'impatience, sans "
-    "rente viagère : le patrimoine est épuisé à la fin de l'horizon donné.",
+    "Cycle de vie : revenus connus d'avance (pas d'épargne de précaution), aucun legs ; "
+    "la survie n'entre que dans l'impatience, sans rente viagère : le patrimoine est "
+    "épuisé à la fin de l'horizon donné.",
+    "Cycle de vie : la contrainte d'emprunt (no_borrowing=True) interdit tout patrimoine "
+    "négatif ; il n'existe ni crédit à la consommation ni crédit immobilier dans ce "
+    "benchmark, et sans cette option l'emprunt est illimité au taux r.",
     "Règle fixe : b est lu une fois, au rang du patrimoine initial de l'agent dans la "
     "distribution de l'ensemble des ménages (Patrimoine 2021), puis gardé constant ; "
     "l'estimation d'Arrondel et al. (2015) porte sur l'enquête 2010, la consommation "
@@ -111,10 +114,21 @@ def simulate_rule(income: Sequence[float], initial_wealth: float, *, income_prop
 
 def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, risk_aversion: float,
                           discount_factor: float, return_rate: float,
-                          survival: Sequence[float] | None = None) -> pd.DataFrame:
+                          survival: Sequence[float] | None = None,
+                          no_borrowing: bool = False) -> pd.DataFrame:
     """
     Consommation d'un ménage de cycle de vie à aversion relative au risque
     constante (CRRA), revenus connus d'avance.
+
+    Avec ``no_borrowing=True``, le patrimoine ne peut pas devenir négatif :
+    W_t + y_t − c_t ≥ 0 chaque année (contrainte de liquidité). En avenir
+    certain, la solution se découpe en segments : sur chacun la condition
+    d'Euler tient avec égalité, et le patrimoine s'annule à la fin du
+    segment. Depuis l'année k (patrimoine W_k), le niveau retenu est le plus
+    grand qui respecte toutes les contraintes :
+    c_k = min_j (W_k + Σ_{t=k..j} y_t·d_t) / Σ_{t=k..j} p_t·d_t, où d_t est
+    l'actualisation depuis k et p_t le profil d'Euler relatif à k ; le
+    segment s'arrête à l'année j qui atteint ce minimum.
 
     Le ménage maximise Σ β^t · s_t · c_t^(1−γ)/(1−γ) sous la contrainte
     Σ c_t/(1+r)^t = W_0 + Σ y_t/(1+r)^t, où s_t est la probabilité d'être en
@@ -129,11 +143,16 @@ def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, ris
         return_rate: rendement annuel r, hypothèse de l'appelant.
         survival: s_t, probabilité d'être en vie chaque année (1 l'année 0) ;
             toutes à 1 si omis.
+        no_borrowing: interdit le patrimoine négatif (contrainte d'emprunt).
 
     Returns:
         Colonnes ``income``, ``consumption``, ``savings``, ``wealth`` (début
         d'année) ; revenu et consommation tombent en début d'année, le reste
         est capitalisé, et le patrimoine est épuisé à la fin de l'année T.
+
+    Raises:
+        ValueError: paramètre hors domaine, ressources nulles, ou patrimoine
+            initial négatif avec ``no_borrowing``.
     """
     if risk_aversion <= 0 or not math.isfinite(risk_aversion):
         raise ValueError(f"Aversion au risque {risk_aversion} : donnez γ > 0.")
@@ -151,7 +170,14 @@ def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, ris
     resources = initial_wealth + float((y * disc).sum())
     if resources <= 0:
         raise ValueError(f"Ressources actualisées de {resources:,.0f} € : rien à consommer.")
-    consumption = resources / float((profile * disc).sum()) * profile
+    if no_borrowing:
+        if initial_wealth < 0:
+            raise ValueError(
+                f"Patrimoine initial de {initial_wealth:,.0f} € : incompatible avec la "
+                "contrainte d'emprunt. Donnez un patrimoine positif ou no_borrowing=False.")
+        consumption = _constrained_path(y, float(initial_wealth), profile, disc)
+    else:
+        consumption = resources / float((profile * disc).sum()) * profile
     wealth = np.empty(len(y))
     w = float(initial_wealth)
     for k in range(len(y)):
@@ -161,6 +187,27 @@ def lifecycle_consumption(income: Sequence[float], initial_wealth: float, *, ris
         w = (w + y[k] - consumption[k]) * (1 + return_rate)
     return pd.DataFrame({"income": y, "consumption": consumption, "savings": y - consumption,
                          "wealth": wealth})
+
+
+def _constrained_path(y: np.ndarray, initial_wealth: float, profile: np.ndarray,
+                      disc: np.ndarray) -> np.ndarray:
+    """Consommation sous W ≥ 0 : segments d'Euler qui finissent à patrimoine nul."""
+    consumption = np.empty(len(y))
+    k, w = 0, initial_wealth
+    while k < len(y):
+        # Quantités actualisées en k ; le profil est relatif à k.
+        cum_res = w + np.cumsum(y[k:] * disc[k:]) / disc[k]
+        cum_prof = np.cumsum(profile[k:] * disc[k:]) / (profile[k] * disc[k])
+        levels = cum_res / cum_prof
+        # Le dernier minimum : en cas d'égalité, le segment le plus long.
+        j = len(levels) - 1 - int(np.argmin(levels[::-1]))
+        if levels[j] <= 0:
+            raise ValueError(
+                f"Année {k + j} : revenus cumulés négatifs ({levels[j]:,.0f} €), aucune "
+                "consommation positive ne respecte la contrainte d'emprunt. Vérifiez les revenus.")
+        consumption[k:k + j + 1] = levels[j] * profile[k:k + j + 1] / profile[k]
+        k, w = k + j + 1, 0.0
+    return consumption
 
 
 class DraftPreferencesError(RuntimeError):
