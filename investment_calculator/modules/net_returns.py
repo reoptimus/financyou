@@ -90,12 +90,21 @@ class TaxProfile:
 
 @dataclass(frozen=True)
 class NetReturns:
-    """GSE++ : multiples nets par (scénario, horizon, placement)."""
+    """
+    GSE++ : multiples nets par (scénario, horizon, placement).
+
+    ``taxes_paid`` a la même forme : impôt et prélèvements sociaux payés par
+    euro versé jusqu'à l'horizon (revenus distribués imposés chaque année, puis
+    impôt de sortie), sommés en euros courants sans actualisation. C'est la
+    recette publique attachée au placement, utilisée par
+    :mod:`~investment_calculator.modules.policy_experiment`.
+    """
 
     multiples: np.ndarray = field(repr=False)
     scenario_ids: list[str]
     horizons: list[int]
     placement_ids: list[str]
+    taxes_paid: np.ndarray | None = field(default=None, repr=False)
 
     def annualized(self, horizon: int) -> pd.DataFrame:
         """Rendement net annualisé à l'horizon donné : une ligne par scénario."""
@@ -147,7 +156,7 @@ def rental_income_tax_rate(regime: TaxRegime, profile: TaxProfile) -> float:
             "marginale du foyer, que ce profil ne donne pas : renseignez "
             "TaxProfile.marginal_income_tax_rate, ou retirez ces placements du catalogue."
         )
-    return profile.marginal_income_tax_rate + regime.social_rate
+    return profile.marginal_income_tax_rate + regime.social_rate_for("rental_income")
 
 
 def without_unpriced_placements(
@@ -190,11 +199,15 @@ def fund_distribution_rate(series: str) -> float:
 
 def _paths(
     returns: np.ndarray, entry_fee: float, income_yield: np.ndarray | None, income_rate: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Valeur et prix de revient, par euro versé, à chaque fin d'année (scénarios × T+1)."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Valeur, prix de revient et impôt cumulé sur les revenus distribués, par euro
+    versé, à chaque fin d'année (scénarios × T+1).
+    """
     n_scenarios, n_periods = returns.shape
     value = np.empty((n_scenarios, n_periods + 1))
     basis = np.ones((n_scenarios, n_periods + 1))
+    paid = np.zeros((n_scenarios, n_periods + 1))
     value[:, 0] = 1.0 - entry_fee
     for t in range(n_periods):
         grown = value[:, t] * (1.0 + returns[:, t])
@@ -203,8 +216,11 @@ def _paths(
             tax = value[:, t] * income_yield[:, t] * income_rate
             grown = grown - tax
             basis[:, t + 1] += value[:, t] * income_yield[:, t] - tax
+            paid[:, t + 1] = paid[:, t] + tax
+        else:
+            paid[:, t + 1] = paid[:, t]
         value[:, t + 1] = np.clip(grown, 0.0, None)
-    return value, basis
+    return value, basis, paid
 
 
 def build_net_returns(
@@ -248,6 +264,7 @@ def build_net_returns(
     regime = catalog.regime
     amount = profile.invested_amount
     multiples = np.empty((n_scenarios, len(horizons), len(placement_ids)))
+    taxes = np.empty_like(multiples)
 
     for p, pid in enumerate(placement_ids):
         placement = catalog.placement(pid)
@@ -270,6 +287,8 @@ def build_net_returns(
                     regime, wrapper, position.lots(horizon, scale=amount), couple=profile.couple
                 )
                 multiples[:, h_index, p] = sale.net_value / amount
+                taxes[:, h_index, p] = (position.income_tax[:, 1 : horizon + 1].sum(axis=1)
+                                        + sale.total_tax / amount)
             continue
         income_yield = None
         income_rate = 0.0
@@ -280,7 +299,7 @@ def build_net_returns(
             ) + regime.resolve_social_rate(rule)
             if placement["support"].get("income", "distributing") == "distributing":
                 income_yield = _distributed_yield(str(series), returns)
-        value, basis = _paths(returns, entry_fees[pid], income_yield, income_rate)
+        value, basis, paid = _paths(returns, entry_fees[pid], income_yield, income_rate)
 
         seniority = float(profile.wrapper_seniority.get(wrapper, 0.0))
         for h_index, horizon in enumerate(horizons):
@@ -294,12 +313,13 @@ def build_net_returns(
                 cost_basis=basis[:, horizon] * amount if income_yield is not None else None,
             )
             multiples[:, h_index, p] = result.net_value / amount
+            taxes[:, h_index, p] = paid[:, horizon] + result.total_tax / amount
 
     logger.info(
         "GSE++ construit : %d placement(s), %d scénario(s), horizons %s, versement %.0f",
         len(placement_ids), n_scenarios, horizons, amount,
     )
-    return NetReturns(multiples, scenario_ids, list(horizons), placement_ids)
+    return NetReturns(multiples, scenario_ids, list(horizons), placement_ids, taxes)
 
 
 def net_return_moments(net: NetReturns, horizon: int) -> tuple[pd.Series, pd.DataFrame]:

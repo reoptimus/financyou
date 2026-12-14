@@ -22,6 +22,7 @@ from investment_calculator.tax_regime import load_regime
 from tests.reference_r.rental import r_emprunt
 
 FR = load_regime("FR", 2026)
+RENTAL_PS = FR.social_rate_for("rental_income")  # 17,2 % : maintenu par la LFSS 2026
 MICRO = FR.document["rental_income_regimes"]["micro_foncier"]
 R_CASE = json.loads(
     (Path(__file__).parent / "reference_r" / "r_outputs.json").read_text(encoding="utf-8")
@@ -44,7 +45,7 @@ def test_micro_foncier_from_the_regime() -> None:
     rents = [[0.0, 6_000.0], [0.0, 3_000.0]]
     taxable = rental_taxable_income(FR, rents)
     np.testing.assert_allclose(taxable, [0, 9_000 * (1 - MICRO["allowance_rate"])])
-    np.testing.assert_allclose(rental_social_tax(FR, taxable.tolist()), taxable * FR.social_rate)
+    np.testing.assert_allclose(rental_social_tax(FR, taxable.tolist()), taxable * RENTAL_PS)
 
 
 def test_rents_above_the_micro_foncier_threshold_are_refused() -> None:
@@ -69,7 +70,7 @@ def test_budget_taxes_rent_after_allowance_unlike_r() -> None:
     taxable = rent * (1 - MICRO["allowance_rate"])
     extra = ours["income_tax"] - without["income_tax"]
     assert extra[5] == pytest.approx(0.30 * taxable)
-    assert ours["rental_social_tax"][5] == pytest.approx(FR.social_rate * taxable)
+    assert ours["rental_social_tax"][5] == pytest.approx(RENTAL_PS * taxable)
     # Les dépenses restent celles de la situation déclarée.
     np.testing.assert_allclose(ours["expenses"], without["expenses"])
     flows = property_flows(prop, 19)
@@ -173,4 +174,4 @@ def test_private_landlord_lowers_the_tax_in_the_budget() -> None:
     assert rent == pytest.approx(6_480.0)
     assert status["income_tax"].iloc[1] == pytest.approx(FR.income_tax_due(50_000.0 + 2_280.0))
     assert plain["income_tax"].iloc[1] == pytest.approx(FR.income_tax_due(50_000.0 + rent))
-    assert status["rental_social_tax"].iloc[1] == pytest.approx(2_280.0 * FR.social_rate)
+    assert status["rental_social_tax"].iloc[1] == pytest.approx(2_280.0 * RENTAL_PS)

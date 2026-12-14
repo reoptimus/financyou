@@ -26,6 +26,7 @@ from investment_calculator.placement_catalog import PlacementCatalog, load_place
 from investment_calculator.wrapper_tax import real_estate_liquidation_tax
 
 FR_2026 = load_placement_catalog("fr-2026")
+RENTAL_PS = FR_2026.regime.social_rate_for("rental_income")  # loyers : 17,2 %
 ENTRY_FEE = 0.075
 MARGINAL_RATE = 0.30
 DISTRIBUTION = load_market_assumptions().real_estate_fund_distribution_rate
@@ -123,7 +124,7 @@ def test_un_lot_ancien_est_exonere_a_la_cession() -> None:
         np.r_[1.0, np.zeros(5)], 5, holdings=(holding,),
     )
     np.testing.assert_allclose(sim.exit_tax["immobilier_direct"], 0.0, atol=1e-9)
-    rate = MARGINAL_RATE + FR_2026.regime.social_rate
+    rate = MARGINAL_RATE + RENTAL_PS
     assert sim.income_tax["immobilier_direct"][0] > 100_000.0 * DISTRIBUTION * rate
 
 
@@ -136,7 +137,7 @@ def test_un_lot_recent_paie_l_impot_sans_abattement() -> None:
     )
     position = project_distributing(
         returns, np.r_[50_000.0, np.zeros(4)], entry_fee=ENTRY_FEE,
-        distribution_yield=DISTRIBUTION, income_tax_rate=MARGINAL_RATE + FR_2026.regime.social_rate,
+        distribution_yield=DISTRIBUTION, income_tax_rate=MARGINAL_RATE + RENTAL_PS,
     )
     expected = real_estate_liquidation_tax(FR_2026.regime, "immobilier_direct", position.lots(4))
     np.testing.assert_allclose(sim.net_terminal, expected.net_value)

@@ -29,6 +29,7 @@ from investment_calculator.tax_regime import (
     SCHEMA_PATH,
     DraftRegimeError,
     RegimeNotFoundError,
+    RegimeValidationError,
     TaxRegime,
     apply_brackets,
     list_regimes,
@@ -217,13 +218,56 @@ def test_le_prelevement_forfaitaire_ne_double_compte_pas_les_contributions_socia
     Régression du défaut le plus coûteux de l'ancien moteur.
 
     L'ancien code appliquait 30 % puis ajoutait 17,2 % par-dessus, portant le
-    taux à 47,2 %. Le taux global doit être exactement 30 %.
+    taux à 47,2 %. Le taux global doit être exactement celui du PFU : 31,4 %
+    depuis la LFSS 2026 (12,8 % + 18,6 %).
     """
     fr = load_regime("FR", 2026, allow_draft=True)
     assert fr.flat_tax_income_rate == pytest.approx(0.128)
-    assert fr.social_rate == pytest.approx(0.172)
-    assert fr.flat_tax_total_rate() == pytest.approx(0.30)
+    assert fr.social_rate == pytest.approx(0.186)
+    assert fr.flat_tax_total_rate() == pytest.approx(0.314)
     assert fr.flat_tax_total_rate() < fr.flat_tax_income_rate + 2 * fr.social_rate
+
+
+def test_lfss_2026_le_taux_social_suit_la_categorie_de_revenu():
+    """
+    LFSS 2026 (loi n° 2025-1403, art. 12) : 18,6 % sur les revenus du capital,
+    17,2 % maintenus sur l'assurance-vie, les loyers et les plus-values immobilières.
+    """
+    fr = load_regime("FR", 2026, allow_draft=True)
+    assert fr.reduced_social_rate == pytest.approx(0.172)
+    assert fr.social_rate_for("dividends") == pytest.approx(0.186)
+    assert fr.social_rate_for("rental_income") == pytest.approx(0.172)
+    taux = {w: {fr.resolve_social_rate(r) for r in fr.wrapper(w)["withdrawal_rules"]}
+            for w in ("cto", "pea", "per", "assurance_vie", "immobilier_direct", "livret_a")}
+    assert taux == {"cto": {0.186}, "pea": {0.186}, "per": {0.186},
+                    "assurance_vie": {0.172}, "immobilier_direct": {0.172}, "livret_a": {0.0}}
+
+
+def _ecrire_jouet(tmp_path, monkeypatch, document):
+    (tmp_path / "zz-2026.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setenv(ENV_REGIME_PATH, str(tmp_path))
+
+
+def test_un_renvoi_au_taux_reduit_absent_est_refuse(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Retrait", "income_tax_rate": 0.1, "social_rate": "reduced",
+         "taxable_base": "gain_only"}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="investment_income_reduced est absent"):
+        load_regime("ZZ", 2026, allow_draft=True)
+
+
+def test_une_categorie_ne_releve_que_d_un_taux_social(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["social_contributions"] = {
+        "investment_income": {"rate": 0.1, "applies_to": ["rental_income"]},
+        "investment_income_reduced": {"rate": 0.05, "applies_to": ["rental_income"]},
+    }
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="dans un seul applies_to"):
+        load_regime("ZZ", 2026, allow_draft=True)
 
 
 def test_le_quotient_familial_reduit_l_impot():

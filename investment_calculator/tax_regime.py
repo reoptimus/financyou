@@ -194,6 +194,10 @@ def _load_schema() -> dict[str, Any]:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
+#: Contributions sociales sur les revenus du capital, taux général puis dérogatoire.
+_INVESTMENT_SOCIAL_KEYS = ("investment_income", "investment_income_reduced")
+
+
 def _validate(document: dict[str, Any], origin: Path) -> None:
     """Valider le document contre le schéma, plus quelques règles inexprimables en JSON Schema."""
     try:
@@ -270,12 +274,31 @@ def _validate_semantics(document: dict[str, Any], origin: Path) -> None:
                 "ce qui dépasse 100 %"
             )
 
+    # Une catégorie de revenu ne relève que d'un taux social.
+    social = document.get("social_contributions", {})
+    claimed: dict[str, str] = {}
+    for key in _INVESTMENT_SOCIAL_KEYS:
+        for category in (social.get(key) or {}).get("applies_to", []):
+            if category in claimed:
+                problems.append(
+                    f"social_contributions : la catégorie {category!r} figure dans "
+                    f"{claimed[category]} et dans {key} ; gardez-la dans un seul applies_to"
+                )
+            claimed[category] = key
+
     seen_wrappers: set[str] = set()
     for wrapper in document["wrappers"]:
         if wrapper["id"] in seen_wrappers:
             problems.append(f"enveloppe {wrapper['id']!r} déclarée deux fois")
         seen_wrappers.add(wrapper["id"])
         rules = wrapper.get("withdrawal_rules") or []
+        if "investment_income_reduced" not in social and any(
+            r.get("social_rate") == "reduced" for r in rules
+        ):
+            problems.append(
+                f"enveloppe {wrapper['id']!r} : une règle renvoie au taux social « reduced », "
+                "mais social_contributions.investment_income_reduced est absent"
+            )
         if rules and any(r.get("when") for r in rules) and rules[-1].get("when"):
             problems.append(
                 f"enveloppe {wrapper['id']!r} : la dernière règle de retrait porte une "
@@ -419,8 +442,43 @@ class TaxRegime:
 
     @property
     def social_rate(self) -> float:
-        """Taux des contributions sociales sur les revenus du capital."""
+        """Taux général des contributions sociales sur les revenus du capital."""
         return float(self.document["social_contributions"]["investment_income"]["rate"])
+
+    @property
+    def reduced_social_rate(self) -> float:
+        """
+        Taux dérogatoire des contributions sociales (``investment_income_reduced``).
+
+        Raises:
+            TaxRegimeError: le régime ne décrit pas de taux dérogatoire.
+        """
+        reduced = self.document["social_contributions"].get("investment_income_reduced")
+        if reduced is None:
+            raise TaxRegimeError(
+                f"Le régime {self.id} ne décrit pas de taux social dérogatoire : ajoutez "
+                "social_contributions.investment_income_reduced, ou faites renvoyer la "
+                "règle à « standard »."
+            )
+        return float(reduced["rate"])
+
+    def social_rate_for(self, category: str) -> float:
+        """
+        Taux social d'une catégorie de revenu (``rental_income``, ``dividends``…),
+        lu dans la contribution dont ``applies_to`` la cite.
+
+        Raises:
+            NotImplementedError: aucune contribution du régime ne cite la catégorie.
+        """
+        for key in _INVESTMENT_SOCIAL_KEYS:
+            section = self.document["social_contributions"].get(key)
+            if section is not None and category in section.get("applies_to", []):
+                return float(section["rate"])
+        raise NotImplementedError(
+            f"Le régime {self.id} ne dit pas quels prélèvements sociaux frappent la "
+            f"catégorie {category!r}. S'ils la frappent, ajoutez-la à l'applies_to de "
+            "social_contributions.investment_income ou investment_income_reduced."
+        )
 
     @property
     def flat_tax_enabled(self) -> bool:
@@ -718,6 +776,8 @@ class TaxRegime:
             return float(spec)
         if spec == "standard":
             return self.social_rate
+        if spec == "reduced":
+            return self.reduced_social_rate
         if spec == "none":
             return 0.0
         raise TaxRegimeError(f"Renvoi de taux social inconnu : {spec!r}")

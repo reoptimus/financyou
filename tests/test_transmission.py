@@ -17,6 +17,7 @@ from investment_calculator.modules.transmission import (
     LIFE_INSURANCE_WRAPPER,
     split_life_insurance,
     transmission,
+    transmission_at_death_years,
 )
 
 AV = LIFE_INSURANCE_WRAPPER
@@ -154,16 +155,16 @@ def test_prelevements_au_deces_valides_par_une_personne() -> None:
 def test_prelevements_au_deces_lus_dans_le_regime() -> None:
     social = _validated_social()
     assert social.wrappers == ("assurance_vie", "pea")
-    assert social.rate == pytest.approx(0.172)
+    assert social.rates == pytest.approx({"assurance_vie": 0.172, "pea": 0.186})
 
 
 def test_prelevements_au_deces_sur_les_gains(rules) -> None:
     """
-    AV 300 000 € dont 100 000 € de gains : 17 200 € prélevés, 282 800 € versés.
-    PEA 100 000 € dont 50 000 € de gains : 8 600 € dus par la succession.
+    AV 300 000 € dont 100 000 € de gains : 17 200 € prélevés (17,2 %), 282 800 € versés.
+    PEA 100 000 € dont 50 000 € de gains : 9 300 € dus par la succession (18,6 %).
     CTO 200 000 € dont 80 000 € de gains : rien (plus-values purgées).
-    Un enfant : succession 291 400 €, 191 400 € taxés au barème
-    (403,60 + 403,70 + 573,45 + 35 093,60 = 36 474,35 €) ; AV 282 800 − 152 500
+    Un enfant : succession 290 700 €, 190 700 € taxés au barème
+    (403,60 + 403,70 + 573,45 + 34 953,60 = 36 334,35 €) ; AV 282 800 − 152 500
     = 130 300 € à 20 % = 26 060 €.
     """
     premiums = np.zeros(41)
@@ -178,11 +179,12 @@ def test_prelevements_au_deces_sur_les_gains(rules) -> None:
         price_index=np.array([1.0]), age=40, children=1, rules=rules,
         social=_validated_social(),
     )
-    assert result.social_contributions_per_child[0] == pytest.approx(25_800)
+    assert result.social_contributions_per_child[0] == pytest.approx(26_500)
     assert result.life_insurance_per_child[0] == pytest.approx(282_800)
-    assert result.gross_per_child[0] == pytest.approx(574_200)
-    assert result.taxes_per_child[0] == pytest.approx(36_474.35 + 26_060)
-    assert any("17,2 %" in gap for gap in result.known_gaps)
+    assert result.gross_per_child[0] == pytest.approx(573_500)
+    assert result.taxes_per_child[0] == pytest.approx(36_334.35 + 26_060)
+    assert any("assurance_vie (17,2 %)" in gap and "pea (18,6 %)" in gap
+               for gap in result.known_gaps)
 
 
 def test_sans_regle_validee_la_lacune_est_dite(rules) -> None:
@@ -218,3 +220,102 @@ def test_immobilier_en_euros_d_aujourd_hui_et_par_parent(rules) -> None:
 
 def test_sans_bien_rien_ne_change(rules) -> None:
     assert _run(rules, net=600_000).real_estate_per_child is None
+
+
+def test_assurance_vie_videe_payee_sur_les_autres_biens(rules) -> None:
+    """
+    Une assurance-vie vidée par les retraits finit à −100 000 € : le déficit est
+    payé sur les 700 000 € du reste, soit 600 000 € de succession. Avant la
+    correction, le calcul s'arrêtait sur « Montant négatif pour
+    life_insurance_before_limit ».
+    """
+    premiums = np.zeros(41)
+    premiums[0] = 50_000
+    result = _run(rules, net=700_000, life=-100_000, premiums=premiums)
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.life_insurance_per_child[0] == pytest.approx(0)
+    assert result.taxes_per_child[0] == pytest.approx(38_194.35)
+    assert not result.exhausted[0]
+
+
+def test_placements_epuises_rien_n_est_recu(rules) -> None:
+    result = _run(rules, net=-50_000)
+    assert result.gross_per_child[0] == 0
+    assert result.taxes_per_child[0] == 0
+    assert result.exhausted[0]
+
+
+def test_bien_immobilier_paie_la_dette_des_placements(rules) -> None:
+    """−100 000 € de placements, 700 000 € de maison : 600 000 € transmis."""
+    result = transmission(
+        terminal_value={}, exit_tax={}, net_terminal=np.array([-100_000.0]),
+        premiums_by_year={}, existing_premiums={}, price_index=np.array([1.0]),
+        age=40, children=2, rules=rules, real_estate=np.array([700_000.0]),
+    )
+    assert result.gross_per_child[0] == pytest.approx(300_000)
+    assert result.exhausted[0]
+
+
+# Âge de décès tiré dans chaque scénario (avenant ADR 0007 du 2026-12-13).
+
+def _simulated_plan():
+    from tests.test_tranche_simulation import _plan_with_withdrawals
+    return _plan_with_withdrawals()
+
+
+def _at_death(plan, rules, years, **kwargs):
+    index = np.ones(plan.value_paths.shape)
+    return transmission_at_death_years(
+        state_at=plan.state_at, death_years=np.asarray(years), price_index=index,
+        existing_premiums={AV: 7_000.0}, age=40, children=2, rules=rules, **kwargs,
+    )
+
+
+def test_deces_a_l_horizon_comme_la_transmission_du_plan(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    draw = _at_death(plan, rules, [horizon] * n, net_terminal=plan.net_terminal,
+                     exit_tax=plan.exit_tax)
+    direct = transmission(
+        terminal_value=plan.terminal_value, exit_tax=plan.exit_tax,
+        net_terminal=plan.net_terminal, premiums_by_year=plan.premiums_by_year,
+        terminal_basis=plan.terminal_basis, existing_premiums={AV: 7_000.0},
+        price_index=np.ones(n), age=40, children=2, rules=rules,
+    )
+    assert not draw.outlived.any()
+    np.testing.assert_allclose(draw.transmission.net_per_child, direct.net_per_child)
+
+
+def test_deces_tire_annee_par_annee_dans_l_ordre_des_scenarios(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    years = np.arange(n) % horizon  # avant l'horizon, plusieurs années mêlées
+    draw = _at_death(plan, rules, years)
+    for k in (0, 1, n - 1):
+        state = plan.state_at(int(years[k]))
+        alone = transmission(
+            terminal_value={w: v[[k]] for w, v in state.value.items()}, exit_tax={},
+            net_terminal=state.total[[k]],
+            premiums_by_year={w: p[[k]] for w, p in state.premiums_by_year.items()},
+            existing_premiums={AV: 7_000.0}, price_index=np.ones(1), age=40, children=2,
+            rules=rules,
+        )
+        assert draw.transmission.net_per_child[k] == pytest.approx(alone.net_per_child[0])
+
+
+def test_vie_plus_longue_que_le_plan_non_comptee(rules) -> None:
+    plan = _simulated_plan()
+    n, horizon = plan.value_paths.shape[0], plan.value_paths.shape[1] - 1
+    years = np.where(np.arange(n) % 4 == 0, horizon + 3, horizon - 1)
+    draw = _at_death(plan, rules, years)
+    assert draw.outlived_share == pytest.approx(np.mean(np.arange(n) % 4 == 0))
+    assert draw.transmission.net_per_child.size == int((~draw.outlived).sum())
+    assert _at_death(plan, rules, [horizon + 1] * n).transmission is None
+
+
+def test_deces_tire_saisies_refusees(rules) -> None:
+    plan = _simulated_plan()
+    with pytest.raises(ValueError, match="une par scénario"):
+        _at_death(plan, rules, [1, 2])
+    with pytest.raises(ValueError, match="négative"):
+        _at_death(plan, rules, [-1] * plan.value_paths.shape[0])

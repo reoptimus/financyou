@@ -21,7 +21,8 @@ from investment_calculator.modules.placements import UnsourcedValueError
 from investment_calculator.placement_catalog import PlacementCatalog, load_placement_catalog
 
 FR_2026 = load_placement_catalog("fr-2026")
-PS = FR_2026.regime.social_rate          # prélèvements sociaux du régime
+PS = FR_2026.regime.social_rate          # prélèvements sociaux du régime, taux général
+PS_AV = FR_2026.regime.reduced_social_rate  # assurance-vie : taux maintenu par la LFSS 2026
 PFU_IR = FR_2026.regime.flat_tax_income_rate
 
 
@@ -77,7 +78,7 @@ def test_assurance_vie_huit_ans_abattement() -> None:
     gross = _gross("av_uc_actions", [[0.03] * 8])
     net = build_net_returns(gross, _catalog(), PROFILE, [8])
     gain = 1.03 ** 8 - 1
-    assert net.multiples[0, 0, 0] == pytest.approx(1 + gain * (1 - PS))
+    assert net.multiples[0, 0, 0] == pytest.approx(1 + gain * (1 - PS_AV))
 
 
 def test_cto_dividendes_imposes_chaque_annee() -> None:
@@ -166,3 +167,36 @@ def test_sur_les_vrais_scenarios_l_impot_reduit_moyenne_et_volatilite() -> None:
     before = gross["av_uc_actions"].groupby(level=0).apply(lambda r: (1 + r).prod() ** 0.1 - 1)
     assert after.mean() < before.mean()
     assert after.std() < before.std()
+
+
+def test_impot_paye_pea_egal_ecart_au_brut() -> None:
+    """Sans frais ni impôt annuel, l'impôt payé est la valeur brute moins la valeur nette."""
+    gross = _gross("pea_actions", [[0.10] * 6])
+    net = build_net_returns(gross, _catalog(), PROFILE, [3, 6])
+    assert net.taxes_paid is not None
+    for h_index, horizon in enumerate((3, 6)):
+        brut = 1.10 ** horizon
+        assert net.taxes_paid[0, h_index, 0] == pytest.approx(brut - net.multiples[0, h_index, 0])
+
+
+def test_impot_paye_cto_dividendes_annuels_et_sortie() -> None:
+    """CTO : l'impôt sur les dividendes de chaque année s'ajoute à l'impôt de sortie."""
+    gross = _gross("cto_actions", [[0.06, 0.06]])
+    net = build_net_returns(gross, _catalog(), PROFILE, [2])
+    d = load_market_assumptions().dividend_yield
+    rate = PFU_IR + PS
+    value, basis, paid = 1.0, 1.0, 0.0
+    for _ in range(2):
+        tax = value * d * rate
+        paid += tax
+        basis += value * d - tax
+        value = value * 1.06 - tax
+    assert net.taxes_paid is not None
+    assert net.taxes_paid[0, 0, 0] == pytest.approx(paid + (value - basis) * rate)
+
+
+def test_livret_a_aucun_impot_paye() -> None:
+    gross = _gross("livret_a", [[0.015] * 4])
+    net = build_net_returns(gross, FR_2026, PROFILE, [4])
+    assert net.taxes_paid is not None
+    assert net.taxes_paid[0, 0, 0] == 0.0

@@ -47,8 +47,10 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "AgentHousehold", "draw_household", "retirement_expenses_ratio",
-           "saving_rate", "taxable_from_disposable"]
+__all__ = [
+    "KNOWN_GAPS", "AgentHousehold", "draw_household", "household_counts",
+    "retirement_expenses_ratio", "saving_rate", "taxable_from_disposable",
+]
 
 KNOWN_GAPS = [
     "Âge : aucun tableau public ne croise CSP et âge. Un actif reçoit l'âge d'une personne "
@@ -144,6 +146,16 @@ def _census(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     men5 = pd.read_csv(data_dir / "menages_type_age_2023.csv").set_index("household_type")
     savings = pd.read_csv(data_dir / "taux_epargne_2022.csv")
     return men1, men5, savings
+
+
+def household_counts(data_dir: Path = ap.DATA_DIR) -> pd.Series:
+    """
+    Nombre de ménages par CSP de la personne de référence (RP 2023, MEN1),
+    pour les CSP actives tirées par :func:`draw_household`.
+    """
+    men1, _, _ = _census(data_dir)
+    counts = men1.groupby("csp")["Ensemble"].sum().astype(float)
+    return counts.reindex(list(SAVINGS_GROUP))
 
 
 def taxable_from_disposable(regime: TaxRegime, disposable: float, *, adults: int,

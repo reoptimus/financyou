@@ -7,7 +7,8 @@ retraite fr-2026). Chacun place, pendant H années jusqu'à son départ (bornée
 à 5 et 30 ans), l'épargne de son budget ; son aversion au risque est le γ de
 Cagetti (2003) de sa CSP, validé par seb le 2026-12-10. L'optimum est calculé
 sous fr-2026 puis sous chaque variante (policy_experiment), sur les mêmes
-scénarios.
+scénarios. Le coût budgétaire (impôt perdu par foyer, policy_experiment) est
+agrégé par CSP avec le nombre de ménages du recensement (MEN1).
 
 Les variantes sont des choix d'expérience, pas des propositions de loi.
 
@@ -61,7 +62,7 @@ def main() -> None:
     reforms = {k: pe.counterfactual_catalog(catalog, k, **v) for k, v in VARIANTS.items()}
     scale, rules = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
-    rows = []
+    rows, costs = [], []
     for csp in ah.SAVINGS_GROUP:
         gamma = bc.lifecycle_preferences(csp).risk_aversion
         for i in range(args.n):
@@ -70,7 +71,10 @@ def main() -> None:
             years = min(e.retirement_year or 30 for e in h.earners)
             horizon = int(min(max(years, 5), 30))
             total = h.current_savings * horizon
+            cost = {"csp": csp, "agent": i, "horizon": horizon}
+            costs.append(cost)
             if total <= 0:
+                cost.update(dict.fromkeys(VARIANTS, 0.0))
                 continue
             taxable = sum(e.taxable_income for e in h.earners)
             shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
@@ -82,6 +86,7 @@ def main() -> None:
                 e = pe.reform_effect(gross, catalog, reform, profile, horizon=horizon,
                                      total_contributions=total, risk_aversion=gamma)
                 row[name] = e.gain * 1e4
+                cost[name] = e.fiscal_cost
                 if name == "pea_sans_plafond":
                     row["pea_share_base"] = float(e.weights_base.filter(like="pea").sum())
             rows.append(row)
@@ -93,6 +98,12 @@ def main() -> None:
     print("\nPart des foyers touchés (|gain| > 0,1 pb) :")
     print((df.groupby("csp")[list(VARIANTS)].agg(lambda s: (s.abs() > 0.1).mean()))
           .round(2).to_string())
+    cost_df = pd.DataFrame(costs)
+    print("\nCoût budgétaire moyen par foyer et par an (€, négatif = recette) :")
+    print(cost_df[list(VARIANTS)].div(cost_df["horizon"], axis=0).assign(csp=cost_df["csp"])
+          .groupby("csp").mean().round(1).to_string())
+    print("\nCoût budgétaire annuel agrégé (M€, foyers MEN1 2023) :")
+    print((pe.aggregate_fiscal_cost(cost_df, ah.household_counts()) / 1e6).round(1).to_string())
     print("\nVersements cumulés médians (€), horizon médian, part PEA de référence :")
     print(df.groupby("csp")[["contributions", "horizon", "pea_share_base"]].median()
           .round(2).to_string())

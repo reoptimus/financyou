@@ -20,7 +20,7 @@ se calculent sur chaque moitié, avec les abattements de chaque parent.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,11 +33,12 @@ from investment_calculator.modules.estate_tax import (
     InheritanceRules,
     inheritance_by_child,
 )
+from investment_calculator.modules.tranche_simulation import WrapperState
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "LIFE_INSURANCE_WRAPPER", "Transmission", "split_life_insurance",
-           "transmission"]
+__all__ = ["DeathYearTransmission", "KNOWN_GAPS", "LIFE_INSURANCE_WRAPPER", "Transmission",
+           "split_life_insurance", "transmission", "transmission_at_death_years"]
 
 LIFE_INSURANCE_WRAPPER = "assurance_vie"
 """Enveloppe transmise hors succession (régime de l'assurance-vie au décès)."""
@@ -62,8 +63,8 @@ KNOWN_GAPS = [
 
 SOCIAL_GAP = ("Prélèvements sociaux dus au décès (gains de l'assurance-vie et du PEA) non "
               "comptés : leur règle n'est pas encore validée dans le régime fiscal.")
-SOCIAL_COUNTED = ("Prélèvements sociaux dus au décès comptés sur les gains de {wrappers}, "
-                  "au taux de {rate} ; un PER suit en réalité ses propres règles.")
+SOCIAL_COUNTED = ("Prélèvements sociaux dus au décès comptés sur les gains de {rates} ; "
+                  "un PER suit en réalité ses propres règles.")
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,9 @@ class Transmission:
     real_estate_per_child: np.ndarray | None = None
     """Part de la succession faite de la résidence principale et des biens loués,
     valeur nette, avant droits ; ``None`` sans bien saisi."""
+    exhausted: np.ndarray | None = None
+    """Scénarios où les placements sont épuisés au décès : retraits et projets
+    ont coûté plus qu'ils ne valaient, et seul l'immobilier peut rester."""
 
     @property
     def net_per_child(self) -> np.ndarray:
@@ -176,6 +180,13 @@ def transmission(
                 life = life - due
             else:
                 estate = estate - due
+    # Une enveloppe vidée par les retraits peut finir négative : ce déficit est une
+    # dette de la succession, payée sur les autres biens. Une succession
+    # déficitaire ne se transmet pas (les enfants y renoncent) : rien n'est reçu.
+    exhausted = net_terminal + sum(exit_tax.values(), np.zeros_like(index)) < 0
+    deficit = np.minimum(life, 0.0)
+    estate = estate + deficit
+    life = life - deficit
     premiums = premiums_by_year.get(LIFE_INSURANCE_WRAPPER)
     if premiums is None:
         premiums = np.zeros((index.size, 1))
@@ -198,14 +209,127 @@ def transmission(
         taxes[k] = result.per_child.taxes
         insurance[k] = result.per_child.life_insurance
     gross, taxes, insurance = gross * parents, taxes * parents, insurance * parents
-    gaps = [*KNOWN_GAPS, SOCIAL_GAP if social is None else SOCIAL_COUNTED.format(
-        wrappers=", ".join(social.wrappers), rate=f"{social.rate * 100:.1f} %".replace(".", ","))]
+    gaps = [*KNOWN_GAPS, SOCIAL_GAP if social is None else SOCIAL_COUNTED.format(rates=", ".join(
+        f"{w} ({social.rates[w] * 100:.1f} %)".replace(".", ",") for w in social.wrappers))]
     logger.info("Transmission à %d enfant(s) : net médian %.0f € d'aujourd'hui par enfant",
                 children, float(np.median(gross - taxes)))
+    if exhausted.any():
+        logger.warning("Placements épuisés au décès dans %d scénario(s) sur %d",
+                       int(exhausted.sum()), exhausted.size)
     return Transmission(children=children, parents=parents, gross_per_child=gross,
                         taxes_per_child=taxes, life_insurance_per_child=insurance,
                         social_contributions_per_child=levies / index * parents / children,
                         known_gaps=tuple(gaps),
                         real_estate_per_child=(None if real_estate is None else
                                                np.asarray(real_estate) / index * parents
-                                               / children))
+                                               / children),
+                        exhausted=exhausted)
+
+
+@dataclass(frozen=True)
+class DeathYearTransmission:
+    """
+    Transmission à un âge de décès tiré dans chaque scénario (ADR 0007, avenant
+    du 2026-12-13) : les enfants reçoivent le patrimoine de l'année du décès.
+    """
+
+    death_years: np.ndarray  # [scénarios], années à partir d'aujourd'hui
+    outlived: np.ndarray  # [scénarios], décès après l'horizon : le plan ne finance plus
+    transmission: Transmission | None
+    """Scénarios où le décès survient dans le plan (``~outlived``), dans leur
+    ordre ; ``None`` s'il n'y en a aucun."""
+
+    @property
+    def outlived_share(self) -> float:
+        """Part des scénarios où l'on vit plus longtemps que le plan."""
+        return float(self.outlived.mean())
+
+
+def transmission_at_death_years(
+    *,
+    state_at: Callable[[int], WrapperState],
+    death_years: np.ndarray,
+    price_index: np.ndarray,
+    existing_premiums: Mapping[str, float],
+    age: int,
+    children: int,
+    rules: InheritanceRules,
+    parents: int = 1,
+    social: DeathSocialContributions | None = None,
+    real_estate: np.ndarray | None = None,
+    net_terminal: np.ndarray | None = None,
+    exit_tax: Mapping[str, np.ndarray] | None = None,
+) -> DeathYearTransmission:
+    """
+    Transmission scénario par scénario, chacun à sa propre année de décès.
+
+    Args:
+        state_at: enveloppes à une date du plan
+            (:meth:`tranche_simulation.TranchePlanSimulation.state_at`).
+        death_years: année du décès de chaque scénario, à partir d'aujourd'hui ;
+            au-delà de l'horizon, le scénario est compté dans ``outlived`` et
+            ne transmet rien ici.
+        price_index: indice des prix cumulé, [scénarios, années + 1].
+        real_estate: valeur nette de l'immobilier, [scénarios, années + 1], en
+            euros de l'époque ; ``None`` sans bien.
+        net_terminal, exit_tax: sorties du plan à l'horizon ; un décès cette
+            année-là compte aussi l'argent arrivé trop tard pour être placé,
+            comme :func:`transmission`. Sans elles, seules les enveloppes comptent.
+        Les autres arguments : voir :func:`transmission`.
+
+    Raises:
+        ValueError: ``death_years`` n'a pas un élément par scénario, ou une
+            année est négative.
+    """
+    years = np.asarray(death_years, dtype=int)
+    index = np.asarray(price_index, dtype=float)
+    if years.shape != (index.shape[0],):
+        raise ValueError(f"{years.size} année(s) de décès pour {index.shape[0]} scénarios : "
+                         "il en faut une par scénario.")
+    if (years < 0).any():
+        raise ValueError("Année de décès négative : l'âge de décès précède l'âge actuel.")
+    horizon = index.shape[1] - 1
+    outlived = years > horizon
+    parts: list[tuple[np.ndarray, Transmission]] = []
+    for year in np.unique(years[~outlived]):
+        rows = np.flatnonzero(years == year)
+        state = state_at(int(year))
+        final = year == horizon and net_terminal is not None
+        taxes = (exit_tax or {}) if final else {}
+        parts.append((rows, transmission(
+            terminal_value={w: v[rows] for w, v in state.value.items()},
+            exit_tax={w: t[rows] for w, t in taxes.items()},
+            net_terminal=(np.asarray(net_terminal)[rows] if final and net_terminal is not None
+                          else state.total[rows]),
+            premiums_by_year={w: p[rows] for w, p in state.premiums_by_year.items()},
+            terminal_basis={w: b[rows] for w, b in state.basis.items()},
+            existing_premiums=existing_premiums, price_index=index[rows, year], age=age,
+            children=children, rules=rules, parents=parents, social=social,
+            real_estate=None if real_estate is None else real_estate[rows, year],
+        )))
+    return DeathYearTransmission(death_years=years, outlived=outlived,
+                                 transmission=_concatenate(parts))
+
+
+def _concatenate(parts: list[tuple[np.ndarray, Transmission]]) -> Transmission | None:
+    """Rassembler les transmissions de chaque année, dans l'ordre des scénarios."""
+    if not parts:
+        return None
+    rows = np.concatenate([r for r, _ in parts])
+    order = np.argsort(rows, kind="stable")
+    first = parts[0][1]
+
+    def stack(name: str) -> np.ndarray:
+        return np.concatenate([np.asarray(getattr(t, name)) for _, t in parts])[order]
+
+    with_estate = first.real_estate_per_child is not None
+    gaps = tuple(dict.fromkeys(g for _, t in parts for g in t.known_gaps))
+    return Transmission(
+        children=first.children, parents=first.parents, gross_per_child=stack("gross_per_child"),
+        taxes_per_child=stack("taxes_per_child"),
+        life_insurance_per_child=stack("life_insurance_per_child"),
+        social_contributions_per_child=stack("social_contributions_per_child"),
+        known_gaps=gaps,
+        real_estate_per_child=stack("real_estate_per_child") if with_estate else None,
+        exhausted=stack("exhausted"),
+    )
