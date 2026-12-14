@@ -141,7 +141,7 @@ def figures(out: Path, mart: list[dict], mart_big: list[dict], n_big: int, mats:
     ax.legend(frameon=False, fontsize=7, title="bandes : ±2 erreurs-types", title_fontsize=7)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig(out / "fig_martingale_fr.pdf")
+    fig.savefig(out / "fig_martingale_fr.pdf", metadata={"CreationDate": None})
     plt.close(fig)
 
     t = np.arange(1, HORIZON + 1)
@@ -158,7 +158,7 @@ def figures(out: Path, mart: list[dict], mart_big: list[dict], n_big: int, mats:
         ax.spines[["top", "right"]].set_visible(False)
     axes[1].set_yscale("log")
     fig.tight_layout()
-    fig.savefig(out / "fig_gse_fans_fr.pdf")
+    fig.savefig(out / "fig_gse_fans_fr.pdf", metadata={"CreationDate": None})
     plt.close(fig)
 
 
