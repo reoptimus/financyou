@@ -6,6 +6,9 @@ Pour chaque foyer actif tiré (agent_household, départ fr-2026) :
 
 - FinancYou : budget du foyer (household_budget), épargne libre de chaque
   année jusqu'à 100 ans, dépenses proportionnelles aux revenus (pension comprise) ;
+- FinancYou, variante R : dépenses constantes, puis réduites à la retraite d'un
+  ratio calé pour que l'épargne de la première année de retraite soit le taux
+  IF338 des 65 ans ou plus (8 %) ;
 - règle fixe C = a·Y + b·W : b selon le rang du patrimoine net de l'agent
   (Arrondel et al. 2015, tableau 4 A), a calé pour redonner l'épargne
   FinancYou de l'année 0 ;
@@ -23,6 +26,7 @@ Usage : python examples/compare_benchmark_csp.py [--n 200]
 from __future__ import annotations
 
 import argparse
+import logging
 
 import numpy as np
 import pandas as pd
@@ -60,6 +64,10 @@ def main() -> None:
     regime, scale, rules = load_regime("FR", 2026), load_consumption_scale(), \
         load_retirement_rules()
     rng = np.random.default_rng(42)
+    retired_rate = ah.saving_rate("Âge", "65 ans ou plus")
+    # Le budget à dépenses constantes, qui sert seulement à caler le ratio de la
+    # variante R, puise souvent dans le capital : son avertissement n'informe pas ici.
+    logging.getLogger("investment_calculator.modules.household_budget").setLevel(logging.ERROR)
     rows = []
     for csp in ah.SAVINGS_GROUP:
         pref = bc.lifecycle_preferences(csp)
@@ -71,6 +79,16 @@ def main() -> None:
                 regime, h.earners, horizon=horizon, current_savings=h.current_savings,
                 rent=0.0, dependent_years=[18 - a for a in h.child_ages],
                 child_ages=list(h.child_ages), child_end_age=18, expenses_follow_income=True)
+            retired = max(int(e.retirement_year or 0) for e in h.earners)
+            constant = dict(regime=regime, earners=h.earners, horizon=horizon,
+                            current_savings=h.current_savings, rent=0.0,
+                            dependent_years=[18 - a for a in h.child_ages],
+                            child_ages=list(h.child_ages), child_end_age=18,
+                            expenses_follow_income=False)
+            ratio = ah.retirement_expenses_ratio(household_budget(**constant), retired,
+                                                 retired_rate)
+            fyr = household_budget(**constant, retirement_expenses_ratio=ratio)[
+                "free_savings"].to_numpy()
             income = (budget["salaries"] + budget["pensions"] - budget["income_tax"]).to_numpy()
             fy = budget["free_savings"].to_numpy()
             lc_args = {"risk_aversion": pref.risk_aversion,
@@ -89,6 +107,7 @@ def main() -> None:
                                + rule["savings"].iloc[-1])
             retire = min(e.retirement_year or horizon for e in h.earners)
             w_fy, w_lc = wealth_path(fy, pref.return_rate), wealth_path(lc, pref.return_rate)
+            w_fyr = wealth_path(fyr, pref.return_rate)
             w_lcc = wealth_path(lcc, pref.return_rate)
             at_85 = min(85 - h.age, horizon)
             rows.append({
@@ -98,7 +117,8 @@ def main() -> None:
                 "wealth_retire_fy": w_fy[retire], "wealth_retire_lc": w_lc[retire],
                 "wealth_retire_lcc": w_lcc[retire],
                 "wealth_85_fy": w_fy[at_85], "wealth_85_lc": w_lc[at_85],
-                "wealth_85_lcc": w_lcc[at_85],
+                "wealth_85_lcc": w_lcc[at_85], "wealth_85_fyr": w_fyr[at_85],
+                "wealth_100_fyr": w_fyr[horizon], "ratio": ratio,
                 "years_at_zero_lcc": int((w_lcc[1:len(lcc)] < 1e-6).sum()),
                 "wealth_retire_rule": w_rule[retire], "wealth_85_rule": w_rule[at_85], "b": b,
                 "income": income[0],
@@ -112,17 +132,23 @@ def main() -> None:
     rates = pd.DataFrame({
         "taux_epargne_FY": med["rate_fy"], "taux_epargne_CV": med["rate_lc"],
         "taux_epargne_CVc": med["rate_lcc"], "b_median": med["b"],
+        "ratio_depenses_R": med["ratio"],
         "annees_a_zero_CVc": med["years_at_zero_lcc"],
     })
     print(rates.round(3).to_string())
     wealth = pd.DataFrame({
         "retraite_FY": med["wealth_retire_fy"], "retraite_CV": med["wealth_retire_lc"],
         "retraite_CVc": med["wealth_retire_lcc"], "retraite_RF": med["wealth_retire_rule"],
-        "85ans_FY": med["wealth_85_fy"], "85ans_CV": med["wealth_85_lc"],
+        "85ans_FY": med["wealth_85_fy"], "85ans_FYR": med["wealth_85_fyr"],
+        "85ans_CV": med["wealth_85_lc"],
         "85ans_CVc": med["wealth_85_lcc"], "85ans_RF": med["wealth_85_rule"],
     })
     print("\nPatrimoine médian (euros) :")
     print(wealth.round(0).to_string())
+    print("\nVariante R : part des foyers à patrimoine négatif à 85 et 100 ans :")
+    print(pd.DataFrame({"85 ans": (df["wealth_85_fyr"] < 0).groupby(df["csp"]).mean(),
+                        "100 ans": (df["wealth_100_fyr"] < 0).groupby(df["csp"]).mean()})
+          .round(2).to_string())
     print("\nPart des foyers dont le cycle de vie épargne plus que FinancYou l'année 0 "
           "(CV, CVc) :")
     print(pd.DataFrame({"CV": (df["rate_lc"] > df["rate_fy"]),
