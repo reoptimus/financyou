@@ -150,3 +150,49 @@ def test_une_repartition_manquante_est_refusee() -> None:
     with pytest.raises(ValueError, match="Pas de répartition pour les durées"):
         simulate_tranche_plan(_gross(), FR_2026, PROFILE, tranches,
                               _same_weights([2], livret_a=1.0))
+
+
+# --- Enveloppes à chaque date (âge de décès tiré au hasard, ADR 0007) -----------
+
+def _plan_with_withdrawals():
+    gross = _gross()
+    tranches = split_into_tranches([30_000.0, 30_000.0, 30_000.0, 20_000.0, 25_000.0, 25_000.0])
+    weights = _same_weights(plan_horizons(tranches), pea_actions=0.4, av_uc_actions=0.4,
+                            cto_obligations=0.2)
+    holding = Holding("av_fonds_euros", value=8_000.0, contributions=7_000.0, years_held=2.0)
+    return simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights, (holding,))
+
+
+def test_les_enveloppes_de_chaque_date_somment_au_capital_place() -> None:
+    plan = _plan_with_withdrawals()
+    assert plan.withdrawals
+    horizon = plan.value_paths.shape[1] - 1
+    total = sum(plan.value_by_year.values())
+    # Avant l'horizon, le capital placé est la somme des enveloppes ; à l'horizon,
+    # s'y ajoutent l'argent arrivé trop tard pour être placé et le surplus en liquide.
+    np.testing.assert_allclose(total[:, :horizon], plan.value_paths[:, :horizon], rtol=1e-10)
+    for wrapper, value in plan.terminal_value.items():
+        np.testing.assert_allclose(plan.value_by_year[wrapper][:, horizon], value, rtol=1e-10)
+        np.testing.assert_allclose(plan.basis_by_year[wrapper][:, horizon],
+                                   plan.terminal_basis[wrapper], rtol=1e-10)
+
+
+def test_etat_a_une_date_avec_les_tranches_pas_encore_retirees() -> None:
+    plan = _plan_with_withdrawals()
+    horizon = plan.value_paths.shape[1] - 1
+    first = min(w.year for w in plan.withdrawals)
+    before = plan.state_at(first - 1)
+    np.testing.assert_allclose(before.total, plan.value_paths[:, first - 1], rtol=1e-10)
+    # Les versements en assurance-vie des tranches pas encore retirées comptent.
+    paid = sum(p["assurance_vie"][: first].sum() for y, p in plan.withdrawn_premiums
+               if y > first - 1 and "assurance_vie" in p)
+    assert paid > 0
+    np.testing.assert_allclose(
+        before.premiums_by_year["assurance_vie"][:, : first].sum(axis=1),
+        plan.premiums_by_year["assurance_vie"][:, : first].sum(axis=1) + paid,
+    )
+    at_end = plan.state_at(horizon)
+    for wrapper, value in plan.terminal_value.items():
+        np.testing.assert_allclose(at_end.value[wrapper], value)
+    with pytest.raises(ValueError, match="hors du plan"):
+        plan.state_at(horizon + 1)
