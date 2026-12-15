@@ -638,6 +638,9 @@ class TestStochasticScenarioGeneration:
             'use_stochastic': True,
             'currency': 'EUR',
             'filter_explosive_rates': True,
+            # La correction de martingale décale les taux : la borne testée
+            # ici est celle du seul filtre.
+            'martingale_correction': False,
         }
         results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
         info = results['metadata']['calibration_info']
@@ -691,6 +694,51 @@ class TestStochasticScenarioGeneration:
                 f"({component['max_standard_errors']:.1f} erreurs types) : "
                 "le GSE n'est plus risque-neutre au pas annuel."
             )
+
+    def test_correction_de_martingale_a_1000_scenarios(self):
+        """
+        Chantier GSE, PR A4 (choix de seb du 2026-12-15) : à 1 000 scénarios,
+        la valeur déflatée moyenne des taux, des actions et de l'immobilier
+        est exacte à chaque date après correction. Avant, sur 30 graines, elle
+        s'écartait de sa cible de 3,6 % en moyenne pour les actions (jusqu'à
+        12,5 %) et de 3,1 % pour l'immobilier (jusqu'à 7,4 %).
+
+        La correction ne retire que du bruit : à la graine 42, chaque facteur
+        reste dans le bruit d'échantillonnage du modèle brut, et le test de
+        martingale brut (diagnostics['martingale_test']) n'est pas touché.
+        """
+        config = {
+            'num_scenarios': 1000,
+            'time_horizon': 30,
+            'timestep': 1.0,
+            'use_stochastic': True,
+            'currency': 'EUR',
+        }
+        corrected = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
+        raw = scenario_generator.ScenarioGenerator(random_seed=42).generate(
+            {**config, 'martingale_correction': False}
+        )
+        diagnostics = corrected['diagnostics']
+        for name in ('rates', 'equity', 'real_estate'):
+            assert diagnostics['martingale_test_corrected'][name][
+                'max_relative_deviation'] < 1e-10, name
+            assert not diagnostics['martingale_correction'][name]['beyond_noise'], name
+            # Le diagnostic du modèle brut est le même, corrigé ou non.
+            assert diagnostics['martingale_test'][name]['max_relative_deviation'] == (
+                raw['diagnostics']['martingale_test'][name]['max_relative_deviation']
+            )
+        # Sans correction, les scénarios sont ceux du modèle brut.
+        assert not raw['diagnostics']['martingale_correction']['applied']
+        assert raw['diagnostics']['martingale_test_corrected']['equity'][
+            'max_relative_deviation'] > 0.01
+
+        # Même facteur date par date pour tous les scénarios : la forme de la
+        # distribution des rendements monde réel est inchangée.
+        for column in ('stock_return', 'real_estate_return'):
+            ratio = (
+                (1 + corrected['scenarios'][column]) / (1 + raw['scenarios'][column])
+            ).to_numpy().reshape(1000, -1)
+            np.testing.assert_allclose(ratio, ratio[:1].repeat(1000, axis=0), rtol=1e-9)
 
     def test_martingale_equity_est_risque_neutre(self):
         """
