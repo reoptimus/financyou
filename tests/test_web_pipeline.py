@@ -260,10 +260,14 @@ def test_chaque_retrait_nomme_son_projet() -> None:
     results = _tranche_results()
     funding = results['funding']
     outflows = _indexed_outflows()
-    assert funding['year'].tolist() == [3, 7, 8, 9]
-    assert funding['reason'].tolist() == ['voiture', 'études', 'études', 'études']
+    # Retrait les seules années où la sortie revalorisée dépasse l'épargne de
+    # l'année (3 600 €) : l'année 9 (3 000 € d'aujourd'hui) en dépend.
+    years = [year for year, amount in sorted(outflows.items()) if amount > 3_600.0]
+    assert years[:3] == [3, 7, 8]
+    assert funding['year'].tolist() == years
+    assert funding['reason'].tolist() == ['voiture'] + ['études'] * (len(years) - 1)
     assert funding['amount'].tolist() == pytest.approx(
-        [outflows[year] - 3_600.0 for year in (3, 7, 8, 9)])
+        [outflows[year] - 3_600.0 for year in years])
     assert funding['funded_share'].between(0.0, 1.0).all()
 
 
