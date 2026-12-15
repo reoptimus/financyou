@@ -41,9 +41,9 @@ def test_provenance_de_l_aversion() -> None:
 
 
 def test_repere_de_merton() -> None:
-    # Prime 5 %, volatilité 18 % : 0,05 / (2 × 0,0324) = 77 %.
-    assert "77\u00a0%" in equity_share_text(2.0)
-    assert "19\u00a0%" in equity_share_text(8.0)
+    # Prime 5 %, volatilité 21,1 % : 0,05 / (2 × 0,211²) = 56 % ; λ = 8 : 14 %.
+    assert "56\u00a0%" in equity_share_text(2.0)
+    assert "14\u00a0%" in equity_share_text(8.0)
 
 
 def test_profils_retraite_du_plus_dynamique_au_plus_prudent() -> None:

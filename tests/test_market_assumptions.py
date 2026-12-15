@@ -236,3 +236,15 @@ def test_dividende_recalcule_sur_cac40_et_cac40_gr() -> None:
     returns = closes[["cac40_close", "cac40_gr_close"]].pct_change().loc[1988:2015]
     measured = float(((1 + returns["cac40_gr_close"]) / (1 + returns["cac40_close"]) - 1).mean())
     assert load_market_assumptions().dividend_yield == pytest.approx(round(measured, 4))
+
+
+def test_volatilite_actions_recalculee_sur_le_cac40() -> None:
+    """σ des actions : écart-type des log-rendements annuels du CAC 40, 1988-2025."""
+    import numpy as np
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    closes = pd.read_csv(root / "market_data" / "euronext" / "cac40_cloture_fin_annee.csv",
+                         index_col="year")
+    measured = float(np.log(closes["cac40_close"]).diff().loc[1988:2025].std(ddof=1))
+    assert load_market_assumptions().equity_volatility == pytest.approx(round(measured, 3))

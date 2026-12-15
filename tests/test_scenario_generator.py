@@ -757,7 +757,10 @@ class TestStochasticScenarioGeneration:
         avant d'écrire ce test). Le seuil ci-dessous (1 %) est calibré sur la
         graine fixe utilisée par ce test précisément, pas sur n'importe
         quelle graine : ce n'est pas un objectif de précision universel comme
-        celui du test de taux.
+        celui du test de taux. La volatilité est donc fixée ici à 18 %, la
+        valeur de ce calibrage : la propriété testée (le drift) ne dépend pas
+        de σ, alors que le bruit Monte-Carlo, lui, en dépend (1,007 % à
+        σ = 21,1 %, la valeur par défaut depuis le 2026-12-15).
         """
         gen = scenario_generator.ScenarioGenerator(random_seed=42)
         config = {
@@ -766,6 +769,7 @@ class TestStochasticScenarioGeneration:
             'timestep': 0.25,
             'use_stochastic': True,
             'currency': 'EUR',
+            'economic_params': {'equity_volatility': 0.18},
         }
 
         results = gen.generate(config)
