@@ -1367,3 +1367,36 @@ def test_matrice_des_chocs_refuse_une_matrice_impossible():
     broken = MarketAssumptions(document=document, source=load_market_assumptions().source)
     with pytest.raises(ValueError, match='définie positive'):
         broken.shock_correlation_matrix()
+
+
+def test_inflation_persistante():
+    """
+    Chantier GSE, PR A5 : l'inflation du chemin stochastique suit un AR(1)
+    (φ = 0,47, IPC Insee 2000-2025) au lieu de tirages indépendants. Avant, son
+    autocorrélation simulée était nulle ; la dispersion de l'indice des prix
+    cumulé était donc sous-estimée (known_gap de la PR #188).
+    """
+    results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
+        'num_scenarios': 2000, 'time_horizon': 30, 'timestep': 1.0,
+        'use_stochastic': True, 'currency': 'EUR',
+    })
+    inflation = results['scenarios'].pivot(
+        index='scenario_id', columns='time_period', values='inflation').to_numpy()
+    late = inflation[:, 10:]
+    centred = late - late.mean()
+    autocorr = float((centred[:, 1:] * centred[:, :-1]).mean() / centred.var())
+    assert autocorr == pytest.approx(0.47, abs=0.03)
+    assert late.std() == pytest.approx(0.0122, rel=0.05)
+    assert late.mean() == pytest.approx(0.02, abs=0.001)
+
+
+def test_inflation_sans_persistance_redonne_les_tirages_independants():
+    """φ = 0 : mêmes valeurs que l'ancienne formule mean + σ · ε."""
+    rng = np.random.default_rng(0)
+    shocks = rng.standard_normal((50, 12))
+    rates = scenario_generator.persistent_inflation(
+        shocks, mean=0.02, stationary_volatility=0.0122, annual_persistence=0.0, dt=1.0)
+    np.testing.assert_allclose(rates[:, 1:], 0.02 + 0.0122 * shocks[:, 1:], rtol=1e-12)
+    with pytest.raises(ValueError, match='inflation.persistence'):
+        scenario_generator.persistent_inflation(
+            shocks, mean=0.02, stationary_volatility=0.0122, annual_persistence=1.0, dt=1.0)

@@ -215,6 +215,17 @@ def test_inflation_volatility_recalculee_sur_l_ipc_insee() -> None:
     assert load_market_assumptions().inflation_volatility == pytest.approx(round(measured, 4))
 
 
+def test_persistance_de_l_inflation_recalculee_sur_l_ipc_insee() -> None:
+    """φ de l'inflation : autocorrélation d'ordre 1 des taux annuels de l'IPC Insee 2000-2025."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    csv = root / "market_data" / "insee" / "ipc_001759970_annuel.csv"
+    cpi = pd.read_csv(csv).set_index("year")["cpi_annual_mean"]
+    measured = float(cpi.pct_change().loc[2000:2025].autocorr(1))
+    assert load_market_assumptions().inflation_persistence == pytest.approx(round(measured, 2))
+
+
 def test_dividende_recalcule_sur_cac40_et_cac40_gr() -> None:
     """Rendement du dividende : écart moyen CAC 40 GR / CAC 40 sur 1988-2015."""
     import pandas as pd

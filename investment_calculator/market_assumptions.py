@@ -272,6 +272,11 @@ class MarketAssumptions:
         return float(self.document["inflation"]["volatility"])
 
     @property
+    def inflation_persistence(self) -> float:
+        """Autocorrélation annuelle φ de l'inflation du chemin stochastique (0 si absente)."""
+        return float(self.document["inflation"].get("persistence", 0.0))
+
+    @property
     def gdp_growth_mean(self) -> float:
         """Croissance du PIB moyenne supposée."""
         return float(self.document["gdp_growth"]["mean"])
