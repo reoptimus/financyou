@@ -67,6 +67,16 @@
       "covers": ["real_estate.dynamics.rate_correlation"]
     },
     {
+      "label": "Armel K., Planchet F. (2018), même article, tableau 5, matrice 1 (Hull-White et G2++), corrélations historiques sur l'Euribor 12 mois : taux / action −53,7 %, action / immobilier 11,2 %. Retenues par Sébastien Gallet le 2026-12-15 (choix « Armel et Planchet, tableau 5 » pour la matrice des chocs du GSE). L'article ne précise ni la fréquence, ni la période, ni l'indice actions.",
+      "url": "https://assets.erudit.tech/en/revue/agr/2018/v85/n1-2/1051315ar.pdf",
+      "consulted_on": "2026-12-15",
+      "covers": ["shock_correlations.short_rate.equity", "shock_correlations.real_estate.equity"]
+    },
+    {
+      "label": "Corrélations des chocs d'inflation, absentes d'Armel et Planchet, estimées par examples/estimate_shock_correlations.py sur 2000-2025 en annuel (25 observations) : IPC Insee (idBank 001759970, market_data/insee), Euribor 3 mois BCE (market_data/ecb), CAC 40 prix (market_data/euronext), indice des logements anciens Insee (market_data/insee). Innovations AR(1) de l'inflation et de l'immobilier, intervalles de Fisher à 95 %. Proposées à Sébastien Gallet le 2026-12-15, validation par la fusion de la PR.",
+      "covers": ["shock_correlations.short_rate.inflation", "shock_correlations.inflation.equity", "shock_correlations.inflation.real_estate"]
+    },
+    {
       "label": "Prix du logement. Tendance réelle de 0 % retenue par Sébastien Gallet le 2026-12-13 (choix « 0 % au-dessus de l'inflation »). Appuis : indice INSEE des logements anciens (idBank 010567059, market_data/insee) déflaté par l'IPC annuel (idBank 001759970) : +2,3 %/an au-delà de l'inflation de 1996 à 2025, −0,4 %/an de 2007 à 2025, écart-type annuel 5,2 %, autocorrélation 0,71 ; J. Friggit (IGEDD), rapport prix des logements / revenu par ménage resté entre 0,84 et 1,03 de 1965 à 2000 (base 2000 = 1) et à 1,55 en 2024-2025, loyers suivant le revenu depuis 1970. L'écart-type de long terme (20 %) et la vitesse de rappel (0,10, demi-vie 7 ans) sont un ordre de grandeur lu sur ce couloir, pas une estimation statistique.",
       "url": "https://www.igedd.developpement-durable.gouv.fr/IMG/pdf/prix-immobilier-friggit-ceseridf-2025_cle2d7a8c-1.pdf",
       "consulted_on": "2026-12-13",
@@ -81,6 +91,7 @@
   ],
 
   "known_gaps": [
+    "shock_correlations : la matrice suppose une corrélation constante dans le temps et identique en risque-neutre et en monde réel. Les coefficients d'inflation reposent sur 25 points annuels (intervalles de confiance de ±0,3 à ±0,4) ; taux / action (−53,7 %) n'est pas recoupé sur données françaises : sur 2000-2025, CAC 40 contre variations de l'Euribor donne −0,10, IC 95 % [−0,47 ; 0,30], avec un indice et une fréquence différents de l'article. Les chocs de loyers réutilisent les chocs d'inflation (rental_yield n'influe sur aucun résultat publié). L'ancien champ correlations n'est lu par aucun chemin de génération.",
     "STATUT BROUILLON : les hypothèses de comportement (répartition loyer/appréciation, part réalisée) restent l'extraction fidèle de littéraux qui étaient codés en dur dans tax_engine.py, jamais vérifiées contre une source de marché réelle. À sourcer avant tout usage présenté comme réaliste à un utilisateur.",
     "Aucune de ces hypothèses ne varie par pays, par classe d'actif au sein d'une classe (par exemple actions US vs actions EU), ni par horizon : ce sont des constantes globales.",
     "reference_household_income (50 000 €) est un choix arbitraire destiné à approximer un barème progressif par un taux moyen ; il ne représente aucun foyer réel ni aucune médiane statistique sourcée.",
@@ -168,6 +179,17 @@
   "gdp_growth": {
     "mean": 0.025,
     "volatility": 0.02
+  },
+
+  "shock_correlations": {
+    "factors": ["short_rate", "inflation", "real_estate", "equity"],
+    "pairs": [
+      {"pair": ["short_rate", "equity"], "value": -0.537, "source": "Armel et Planchet (2018), tableau 5, matrice 1 (Hull-White et G2++) : taux / action, -53,7 %."},
+      {"pair": ["real_estate", "equity"], "value": 0.112, "source": "Armel et Planchet (2018), tableau 5, matrice 1 (Hull-White et G2++) : action / immobilier, 11,2 %."},
+      {"pair": ["short_rate", "inflation"], "value": 0.566, "source": "Estimation, examples/estimate_shock_correlations.py, 2000-2025 annuel : innovations AR(1) de l'inflation IPC Insee contre variations de l'Euribor 3 mois BCE, IC 95 % [0,22 ; 0,79]."},
+      {"pair": ["inflation", "equity"], "value": -0.330, "source": "Estimation, examples/estimate_shock_correlations.py, 2000-2025 annuel : innovations AR(1) de l'inflation IPC Insee contre log-rendements du CAC 40 (prix), IC 95 % [-0,64 ; 0,07]."},
+      {"pair": ["inflation", "real_estate"], "value": -0.158, "source": "Estimation, examples/estimate_shock_correlations.py, 2000-2025 annuel : innovations AR(1) de l'inflation IPC Insee contre innovations AR(1) des log-rendements annuels de l'indice des logements anciens Insee, IC 95 % [-0,52 ; 0,25]."}
+    ]
   },
 
   "correlations": [

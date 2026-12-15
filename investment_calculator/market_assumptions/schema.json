@@ -4,7 +4,7 @@
   "title": "Hypothèses de marché et de comportement FinancYou",
   "description": "Décrit des hypothèses de MARCHÉ et de COMPORTEMENT (rendement, répartition, comportement de réalisation), PAS de la fiscalité. Voir docs/adr/0001-le-regime-fiscal-est-une-donnee-d-entree.md, section « ce qui n'est pas de la fiscalité ». Le moteur fiscal (investment_calculator/modules/tax_engine.py) ne doit contenir aucune de ces valeurs en dur ; il charge ce document.",
   "type": "object",
-  "required": ["schema_version", "id", "status", "equity", "real_estate", "house_price", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations"],
+  "required": ["schema_version", "id", "status", "equity", "real_estate", "house_price", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations", "shock_correlations"],
   "additionalProperties": false,
 
   "properties": {
@@ -274,6 +274,40 @@
             "maxItems": 2
           },
           "value": { "type": "number", "minimum": -1, "maximum": 1 }
+        }
+      }
+    },
+
+    "shock_correlations": {
+      "type": "object",
+      "description": "Corrélations des chocs du chemin stochastique (GSE risque-neutre). Le couple taux court / immobilier n'y figure pas : il est lu dans real_estate.dynamics.rate_correlation, une seule source par valeur. Les facteurs suivent l'ordre du générateur, le taux court en premier.",
+      "required": ["factors", "pairs"],
+      "additionalProperties": false,
+      "properties": {
+        "factors": {
+          "type": "array",
+          "items": { "enum": ["short_rate", "inflation", "real_estate", "equity"] },
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pair", "value", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "pair": {
+                "type": "array",
+                "items": { "enum": ["short_rate", "inflation", "real_estate", "equity"] },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "value": { "type": "number", "minimum": -1, "maximum": 1 },
+              "source": { "type": "string", "minLength": 1 }
+            }
+          }
         }
       }
     },
