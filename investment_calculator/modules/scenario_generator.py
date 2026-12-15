@@ -93,6 +93,9 @@ logger = logging.getLogger(__name__)
 # la grille. Quatre erreurs types laissent passer le bruit d'échantillonnage
 # sur une trentaine de dates corrélées, pas un biais de quelques pour cent.
 MARTINGALE_MAX_STANDARD_ERRORS = 4.0
+# Facteurs du chemin stochastique, dans l'ordre de la matrice des chocs : les
+# résidus Hull-White occupent la première place.
+SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity']
 # Écart relatif en deçà duquel un écart, même significatif, est jugé sans
 # portée : 0,5 % d'un prix. Au pas annuel, la discrétisation des taux laisse
 # un biais de cet ordre à 30 ans, que l'erreur type devient assez fine pour
@@ -490,6 +493,7 @@ class ScenarioGenerator:
         # Step 3: Generate correlated shocks
         corr_gen = CorrelatedRandomGenerator(
             correlation_matrix=shock_correlation_matrix(params['re_rate_correlation']),
+            asset_names=list(SHOCK_FACTORS),
             n_scenarios=n_scenarios,
             n_steps=n_dates,
             random_seed=self.random_seed
@@ -1056,17 +1060,18 @@ def shock_correlation_matrix(rate_real_estate_correlation: float) -> np.ndarray:
     """
     Matrice de corrélation des chocs du chemin stochastique.
 
-    Seul le coefficient taux court / immobilier est une hypothèse sourcée
-    (``real_estate.dynamics.rate_correlation`` de market_assumptions) ; les
-    autres coefficients gardent les valeurs par défaut de
-    :class:`CorrelatedRandomGenerator` (Ahlgrim et al.), non vérifiées pour la
-    France.
+    Donnée d'entrée : ``shock_correlations`` des hypothèses de marché (Armel et
+    Planchet 2018, tableau 5, complété par estimation pour l'inflation), dans
+    l'ordre de :data:`SHOCK_FACTORS`. ``rate_real_estate_correlation`` remplace
+    le coefficient taux court / immobilier (sensibilités).
     """
-    matrix = CorrelatedRandomGenerator.DEFAULT_CORRELATION_MATRIX.copy()
-    names = CorrelatedRandomGenerator.DEFAULT_ASSET_NAMES
-    i, j = names.index('short_rate'), names.index('real_estate')
-    matrix[i, j] = matrix[j, i] = rate_real_estate_correlation
-    return matrix
+    assumptions = load_market_assumptions()
+    if assumptions.shock_correlation_factors != SHOCK_FACTORS:
+        raise ValueError(
+            f"shock_correlations.factors vaut {assumptions.shock_correlation_factors}, "
+            f"le générateur attend {SHOCK_FACTORS}. Alignez l'ordre des facteurs."
+        )
+    return assumptions.shock_correlation_matrix(rate_real_estate_correlation)
 
 
 def generate_scenarios(config: dict, random_seed: int | None = None) -> dict:
