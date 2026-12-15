@@ -58,6 +58,7 @@ class Reply:
     text: str
     complete: bool = False
     error: bool = False
+    asked_fields: tuple[str, ...] = ()
 
 
 @dataclass
@@ -89,9 +90,9 @@ class Session:
             response = self.client.complete(SYSTEM_PROMPT, self.history, TOOLS)
             self.history.append(response.turn)
             if response.stop_reason == "tool_use":
-                question = self._run_tools(response.turn.tool_calls)
+                question, fields = self._run_tools(response.turn.tool_calls)
                 if question is not None:
-                    return Reply(question, complete=self.is_complete())
+                    return Reply(question, complete=self.is_complete(), asked_fields=fields)
                 continue
             if response.stop_reason != "end":
                 logger.warning("Arrêt du modèle : %s", response.raw_stop_reason)
@@ -120,13 +121,14 @@ class Session:
         """Profil et budget remplis, sans écart : prêt pour l'écran de validation."""
         return not missing_fields(self.draft.inputs()) and not self.problems()
 
-    def _run_tools(self, calls: tuple[ToolCall, ...]) -> str | None:
-        results, questions = [], []
+    def _run_tools(self, calls: tuple[ToolCall, ...]) -> tuple[str | None, tuple[str, ...]]:
+        results, questions, fields = [], [], []
         for call in calls:
             outcome = run_tool(call.name, call.arguments, self.draft, self.user_messages)
             results.append(ToolResult(call.id, outcome.content, outcome.is_error))
             if outcome.question:
                 questions.append(outcome.question)
+                fields += [str(f) for f in call.arguments.get("fields", [])]
         # Tous les résultats repartent ensemble, avant le prochain message.
         self.history.append(ToolResults(tuple(results)))
-        return "\n".join(questions) if questions else None
+        return ("\n".join(questions) if questions else None), tuple(fields)
