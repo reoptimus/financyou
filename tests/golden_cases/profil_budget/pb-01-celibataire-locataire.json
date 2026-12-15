@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": null,
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
   "id": "pb-01-celibataire-locataire",
   "summary": "Personne seule, locataire, sans enfant : le cas le plus simple. Piège : montants mensuels à annualiser.",
   "messages": [
