@@ -583,8 +583,12 @@ class ScenarioGenerator:
 
         # Step 7: Generate inflation (from correlated shocks)
         inflation_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'inflation')
-        inflation_rates = (
-            params['inflation_mean'] + params['inflation_volatility'] * inflation_shocks
+        inflation_rates = persistent_inflation(
+            inflation_shocks,
+            mean=params['inflation_mean'],
+            stationary_volatility=params['inflation_volatility'],
+            annual_persistence=assumptions.inflation_persistence,
+            dt=dt,
         )
 
         # Step 8: Generate GDP growth (correlated with equity returns)
@@ -1072,6 +1076,50 @@ def shock_correlation_matrix(rate_real_estate_correlation: float) -> np.ndarray:
             f"le générateur attend {SHOCK_FACTORS}. Alignez l'ordre des facteurs."
         )
     return assumptions.shock_correlation_matrix(rate_real_estate_correlation)
+
+
+def persistent_inflation(
+    shocks: np.ndarray,
+    mean: float,
+    stationary_volatility: float,
+    annual_persistence: float,
+    dt: float,
+) -> np.ndarray:
+    """
+    Inflation annuelle persistante : processus d'Ornstein-Uhlenbeck discrétisé exactement.
+
+    x(t + dt) = mean + φ^dt · (x(t) − mean) + σ · √(1 − φ^(2·dt)) · ε(t + dt)
+
+    φ est l'autocorrélation annuelle, σ l'écart-type stationnaire, vers lequel
+    la dispersion converge quel que soit le pas. φ = 0 redonne exactement les
+    tirages indépendants d'avant. Le départ est la moyenne, faute d'inflation
+    observée en entrée : la dispersion des premières années est donc un peu
+    plus faible que σ (σ·√(1 − φ²) la première année). ε sont les chocs corrélés du générateur,
+    dont les corrélations ont été estimées sur les innovations AR(1)
+    (shock_correlations).
+
+    Args:
+        shocks: chocs d'inflation (n_scenarios, n_dates), colonne 0 = t = 0.
+        mean: inflation moyenne annuelle.
+        stationary_volatility: écart-type stationnaire de l'inflation annuelle.
+        annual_persistence: φ, dans [0, 1).
+        dt: pas de temps en années.
+
+    Returns:
+        Inflation annuelle par date, même forme que ``shocks``.
+    """
+    if not 0.0 <= annual_persistence < 1.0:
+        raise ValueError(
+            f"Persistance de l'inflation {annual_persistence} hors de [0, 1) : corrigez "
+            "inflation.persistence dans les hypothèses de marché."
+        )
+    phi = annual_persistence ** dt
+    innovation = stationary_volatility * np.sqrt(1.0 - phi ** 2)
+    rates = np.empty_like(shocks, dtype=float)
+    rates[:, 0] = mean
+    for t in range(1, shocks.shape[1]):
+        rates[:, t] = mean + phi * (rates[:, t - 1] - mean) + innovation * shocks[:, t]
+    return rates
 
 
 def generate_scenarios(config: dict, random_seed: int | None = None) -> dict:

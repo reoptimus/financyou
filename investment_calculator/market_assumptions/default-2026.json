@@ -29,6 +29,11 @@
       "covers": ["inflation.volatility"]
     },
     {
+      "label": "INSEE, même série IPC (idBank 001759970) : autocorrélation d'ordre 1 des 26 taux d'inflation annuels de 2000 à 2025, 0,47 (recalculée par tests/test_market_assumptions.py). Même fenêtre que l'écart-type, et que les corrélations des chocs d'inflation (PR #196), estimées sur les innovations AR(1). Proposée le 2026-12-15, validation par la fusion de la PR.",
+      "url": "https://www.insee.fr/fr/statistiques/serie/001759970",
+      "covers": ["inflation.persistence"]
+    },
+    {
       "label": "Euronext, indices CAC 40 et CAC 40 GR (dividendes bruts réinvestis), clôtures de fin d'année de market_data/euronext/cac40_cloture_fin_annee.csv (exports Stooq et Yahoo fournis par Sébastien Gallet le 2026-12-14). Rendement du dividende : moyenne sur 1988-2015 de (1 + R_GR) / (1 + R_CAC) − 1, soit 3,13 % (médiane 3,16 %, de 1,50 % à 4,46 %). Script : examples/estimate_equity_parameters.py ; recalculé par tests/test_market_assumptions.py. Méthode choisie par Sébastien Gallet le 2026-12-14 (« Calcul CAC 40 GR vs CAC 40 »).",
       "covers": ["equity.dividend_yield"]
     },
@@ -173,7 +178,8 @@
 
   "inflation": {
     "mean": 0.02,
-    "volatility": 0.0122
+    "volatility": 0.0122,
+    "persistence": 0.47
   },
 
   "gdp_growth": {

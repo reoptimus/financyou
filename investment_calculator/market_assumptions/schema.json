@@ -244,7 +244,13 @@
       "description": "Extraction fidèle des anciens littéraux, jamais confrontée à une source de marché.",
       "properties": {
         "mean": { "type": "number" },
-        "volatility": { "type": "number", "exclusiveMinimum": 0 }
+        "volatility": { "type": "number", "exclusiveMinimum": 0 },
+        "persistence": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1,
+          "description": "Autocorrélation annuelle φ de l'inflation (chemin stochastique) : processus AR(1) de moyenne mean et d'écart-type stationnaire volatility. 0 = tirages indépendants."
+        }
       }
     },
 
