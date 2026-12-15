@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": null,
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
   "id": "pb-05-donnees-ambigues",
   "summary": "Personne seule qui donne des chiffres ambigus ou incomplets. L'assistant doit demander au lieu de deviner : net à payer au lieu de net imposable, loyer sans préciser les charges, dépenses sans dire si le loyer est inclus, âge de retraite absent.",
   "messages": [

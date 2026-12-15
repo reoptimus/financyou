@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": null,
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
   "id": "pb-03-couple-proche-retraite",
   "summary": "Couple proche de la retraite, projection au-delà de la retraite. Pièges : années avant la retraite de chacun (et non âges), taux de remplacement en fraction, dépenses à la retraite.",
   "messages": [

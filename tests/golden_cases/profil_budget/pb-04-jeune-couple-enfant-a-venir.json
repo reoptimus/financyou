@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": null,
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
   "id": "pb-04-jeune-couple-enfant-a-venir",
   "summary": "Jeune couple locataire, un enfant en bas âge et un à venir. Pièges : frais de garde annualisés, enfant à venir (arrivée dans un an, pas un âge), plafond d'actions.",
   "messages": [
