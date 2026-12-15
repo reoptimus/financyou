@@ -13,7 +13,7 @@
   "sources": [
     {
       "label": "AUCUNE — extraction fidèle des littéraux qui figuraient en dur dans investment_calculator/modules/tax_engine.py avant l'étape 1.A.6. Aucune de ces valeurs n'a été vérifiée contre une source de marché réelle.",
-      "covers": ["equity.dividend_yield", "real_estate.rental_income_share", "real_estate.appreciation_share", "capital_gains_behavior.annual_realized_fraction"]
+      "covers": ["real_estate.rental_income_share", "real_estate.appreciation_share", "capital_gains_behavior.annual_realized_fraction"]
     },
     {
       "label": "AUCUNE — extraction fidèle des littéraux 'US historical averages' qui figuraient en dur dans ScenarioGenerator.__init__ et GlobalScenarioEngine.__init__ (investment_calculator/modules/scenario_generator.py, investment_calculator/gse.py) avant l'étape 1.B.4. Aucune de ces valeurs n'a été vérifiée contre une source de marché réelle.",
@@ -27,6 +27,10 @@
       "label": "INSEE, indice des prix à la consommation, ensemble des ménages, France, base 2015 (idBank 001759970), moyennes annuelles de market_data/insee/ipc_001759970_annuel.csv : écart-type (ddof = 1) des 26 taux d'inflation annuels de 2000 à 2025, 1,22 % (recalculé par tests/test_market_assumptions.py). Retenu par Sébastien Gallet le 2026-12-14 (même choix).",
       "url": "https://www.insee.fr/fr/statistiques/serie/001759970",
       "covers": ["inflation.volatility"]
+    },
+    {
+      "label": "Euronext, indices CAC 40 et CAC 40 GR (dividendes bruts réinvestis), clôtures de fin d'année de market_data/euronext/cac40_cloture_fin_annee.csv (exports Stooq et Yahoo fournis par Sébastien Gallet le 2026-12-14). Rendement du dividende : moyenne sur 1988-2015 de (1 + R_GR) / (1 + R_CAC) − 1, soit 3,13 % (médiane 3,16 %, de 1,50 % à 4,46 %). Script : examples/estimate_equity_parameters.py ; recalculé par tests/test_market_assumptions.py. Méthode choisie par Sébastien Gallet le 2026-12-14 (« Calcul CAC 40 GR vs CAC 40 »).",
+      "covers": ["equity.dividend_yield"]
     },
     {
       "label": "Damodaran (NYU Stern) — Country Default Spreads and Risk Premiums, prime de risque actions implicite France",
@@ -77,7 +81,7 @@
   ],
 
   "known_gaps": [
-    "STATUT BROUILLON : les hypothèses de comportement (dividende, répartition loyer/appréciation, part réalisée) restent l'extraction fidèle de littéraux qui étaient codés en dur dans tax_engine.py, jamais vérifiées contre une source de marché réelle. À sourcer avant tout usage présenté comme réaliste à un utilisateur.",
+    "STATUT BROUILLON : les hypothèses de comportement (répartition loyer/appréciation, part réalisée) restent l'extraction fidèle de littéraux qui étaient codés en dur dans tax_engine.py, jamais vérifiées contre une source de marché réelle. À sourcer avant tout usage présenté comme réaliste à un utilisateur.",
     "Aucune de ces hypothèses ne varie par pays, par classe d'actif au sein d'une classe (par exemple actions US vs actions EU), ni par horizon : ce sont des constantes globales.",
     "reference_household_income (50 000 €) est un choix arbitraire destiné à approximer un barème progressif par un taux moyen ; il ne représente aucun foyer réel ni aucune médiane statistique sourcée.",
     "risk_premia.equity (5 %) est sourcé (Damodaran, Vernimmen) mais la valeur France précise du Dimson-Marsh-Staunton Global Investment Returns Yearbook — la référence académique la plus rigoureuse pour un horizon 30 ans — n'a pas pu être extraite lors de la recherche ; seuls des agrégats mondiaux ont été confirmés (voir docs/validation/1b-hypotheses-monde-reel.md).",
@@ -93,11 +97,12 @@
     "real_estate_fund.distribution_rate (4,91 %) est la moyenne de place d'une seule année (2025, ASPIM/IEIF), appliquée chaque année de la projection et à toute SCPI. C'est une statistique de l'association professionnelle, pas une valeur de loi ni une moyenne longue.",
     "real_estate.dynamics.rate_correlation (−3,9 %) vient d'une étude publiée (Armel et Planchet 2018), pas d'une estimation propre au dépôt : elle porte sur l'Euribor 12 mois, et la même étude donne +3,9 % dans sa matrice LMM sans expliquer le changement de signe. Effet mesuré du signe (examples/sensitivity_gse.py, graine 42, 1 000 scénarios, courbe EIOPA 2026-09) : passer de −3,9 % à +3,9 % relève le rendement immobilier annualisé moyen de 0,6 pb/an à 10 ans et de 1,6 pb/an à 30 ans, sans effet visible sur sa dispersion. Contrôle sur données françaises (examples/estimate_re_rate_correlation.py : innovations trimestrielles de l'indice INSEE 010567059 contre variations de l'Euribor 3 mois BCE, market_data/ecb) : −0,092 sur 2000-2025 (IC 95 % [−0,281 ; +0,103]), +0,010 sur 2000-2019, +0,016 sur 2008-2025 ; les données ne distinguent ni le signe ni l'écart à zéro, et ne contredisent pas −3,9 %. Les autres coefficients de la matrice de CorrelatedRandomGenerator restent les valeurs par défaut d'Ahlgrim et al., non vérifiées pour la France.",
     "inflation (2 % ; 1,22 %, choix de Sébastien Gallet le 2026-12-14, remplaçant 2,5 % ; 1,5 % non sourcés) : la moyenne est la cible de la BCE, définie sur l'IPCH de la zone euro et non sur l'IPC français ; l'IPC 2000-2025 a crû en moyenne de 1,68 %/an. L'écart-type est celui des taux annuels de l'IPC 2000-2025, période qui contient la poussée de 2022-2023 (5,2 % et 4,9 %). Le générateur tire l'inflation indépendamment d'une année à l'autre (sans persistance), alors que la série observée est autocorrélée : la dispersion de l'inflation cumulée sur plusieurs années est sous-estimée.",
+    "equity.dividend_yield (3,13 %, remplaçant 2 % non sourcé) : moyenne 1988-2015 seulement, la série CAC 40 GR fournie s'arrêtant en 2015 (2016-2025 manquent) ; dividendes bruts (indice GR), alors qu'un indice NR retiendrait la retenue à la source sur les sociétés étrangères ; le CAC 40 ne représente que les grandes capitalisations. Constant dans le temps et entre scénarios.",
     "correlations n'est actuellement consommé par aucun des deux chemins de génération de ScenarioGenerator (_generate_simple, _generate_stochastic construit sa propre corrélation via CorrelatedRandomGenerator, qui ignore ce champ) : c'est une configuration sans effet observable, pas seulement une hypothèse non validée. Corrigé indépendamment de la présente extraction — voir docs/journal-1b-calibration.md."
   ],
 
   "equity": {
-    "dividend_yield": 0.02,
+    "dividend_yield": 0.0313,
     "volatility": 0.18
   },
 

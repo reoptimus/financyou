@@ -213,3 +213,15 @@ def test_inflation_volatility_recalculee_sur_l_ipc_insee() -> None:
     cpi = pd.read_csv(csv).set_index("year")["cpi_annual_mean"]
     measured = float(cpi.pct_change().loc[2000:2025].std(ddof=1))
     assert load_market_assumptions().inflation_volatility == pytest.approx(round(measured, 4))
+
+
+def test_dividende_recalcule_sur_cac40_et_cac40_gr() -> None:
+    """Rendement du dividende : écart moyen CAC 40 GR / CAC 40 sur 1988-2015."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    closes = pd.read_csv(root / "market_data" / "euronext" / "cac40_cloture_fin_annee.csv",
+                         index_col="year")
+    returns = closes[["cac40_close", "cac40_gr_close"]].pct_change().loc[1988:2015]
+    measured = float(((1 + returns["cac40_gr_close"]) / (1 + returns["cac40_close"]) - 1).mean())
+    assert load_market_assumptions().dividend_yield == pytest.approx(round(measured, 4))
