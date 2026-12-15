@@ -13,6 +13,7 @@ INPUT STRUCTURE:
     'currency': str,                # Currency for calibration (e.g., 'EUR', 'USD')
     'correlation_matrix': dict,     # Cross-asset correlations (optional)
     'filter_explosive_rates': bool, # Stochastique : retirer les taux hors bornes (défaut False)
+    'martingale_correction': bool,  # Stochastique : correction de martingale (défaut True)
     'economic_params': {
         'mean_reversion_speed': float,    # Hull-White parameter
         'volatility': float,              # Interest rate volatility
@@ -274,6 +275,11 @@ class ScenarioGenerator:
             # pas annuel) : il n'est plus appliqué par défaut. Voir
             # HullWhiteModel.generate_scenarios(filter_explosive=...).
             'filter_explosive_rates': bool(config.get('filter_explosive_rates', False)),
+            # Chemin stochastique : correction de martingale des indices
+            # actions et immobilier (défaut), qui retire le bruit
+            # d'échantillonnage de leur valeur déflatée moyenne. Voir
+            # ScenarioGenerator._martingale_adjustment.
+            'martingale_correction': bool(config.get('martingale_correction', True)),
             'economic_params': {}
         }
 
@@ -582,6 +588,73 @@ class ScenarioGenerator:
             0.6 * equity_shocks + 0.4 * (hw_results['residuals'] / params['hw_volatility'])
         )
 
+        # Step 8 bis: correction de martingale (chantier GSE, PR A4). Le test
+        # de martingale porte sur le modèle BRUT, avant correction : c'est lui
+        # qui dit si la dérive risque-neutre (RN-IMO, covariance comprise) est
+        # juste. La correction ne retire ensuite que le bruit d'échantillonnage.
+        raw_martingale = self._test_martingale(
+            hw_results['deflators'],
+            P0t,
+            equity_index=np.exp(np.cumsum(equity_results_rn['total_returns'], axis=1)),
+            real_estate_index=np.exp(np.cumsum(re_results_rn['total_returns'], axis=1)),
+        )
+        correction_info: dict = {'applied': bool(config['martingale_correction'])}
+        if config['martingale_correction']:
+            # Les taux d'abord : E[D(t)] recalé sur P(0, t) par un décalage
+            # déterministe des taux de période. Sans cela, le bruit du
+            # déflateur se reporterait sur le facteur des actifs risqués.
+            raw_deflators = hw_results['deflators']
+            n_cols = raw_deflators.shape[1]
+            rate_log_factor = np.log(np.asarray(P0t, dtype=float)[:n_cols]) - np.log(
+                raw_deflators.mean(axis=0)
+            )
+            hw_results['Rt'] = hw_results['Rt'] - np.diff(rate_log_factor, prepend=0.0)
+            hw_results['deflators'] = raw_deflators * np.exp(rate_log_factor)
+            correction_info['rates'] = {
+                'max_factor_deviation': float(np.abs(np.expm1(rate_log_factor)).max()),
+                'final_factor': float(np.exp(rate_log_factor[-1])),
+                'final_standard_error': raw_martingale['rates']['final_standard_error'],
+            }
+            for name, rn_results, rw_results in (
+                ('equity', equity_results_rn, equity_results),
+                ('real_estate', re_results_rn, re_results),
+            ):
+                adjustment = self._martingale_adjustment(
+                    hw_results['deflators'], rn_results['total_returns']
+                )
+                # Même facteur date par date pour l'univers risque-neutre et
+                # le monde réel : la prime s'ajoute aux mêmes chocs, le bruit
+                # d'échantillonnage est le même.
+                for results in (rn_results, rw_results):
+                    for key in ('total_returns', 'price_returns'):
+                        if key in results:
+                            results[key] = results[key] + adjustment
+                factors = np.exp(np.cumsum(adjustment))
+                standard_error = raw_martingale[name]['final_standard_error']
+                correction_info[name] = {
+                    'max_factor_deviation': float(np.abs(factors - 1.0).max()),
+                    'final_factor': float(factors[-1]),
+                    'final_standard_error': standard_error,
+                }
+            for name, info in correction_info.items():
+                if not isinstance(info, dict):
+                    continue
+                # Un facteur loin de 1 en erreurs types ne corrige plus du bruit
+                # mais un biais : le signaler plutôt que le masquer.
+                deviation = abs(info['final_factor'] - 1.0)
+                info['beyond_noise'] = bool(
+                    deviation > MARTINGALE_IMMATERIAL_DEVIATION
+                    and deviation > MARTINGALE_MAX_STANDARD_ERRORS * info['final_standard_error']
+                )
+                if info['beyond_noise']:
+                    logger.warning(
+                        "Correction de martingale %s : facteur %.4f à l'horizon, au-delà "
+                        "du bruit d'échantillonnage (%.1f erreurs types). Le modèle brut est "
+                        "biaisé : voir diagnostics['martingale_test'] avant d'utiliser ces "
+                        "scénarios.",
+                        name, info['final_factor'], deviation / info['final_standard_error'],
+                    )
+
         # Step 9: Assemble into DataFrame
         # Les modèles produisent des rendements logarithmiques (taux continus
         # de période, log-rendements de l'indice). Les consommateurs des
@@ -650,12 +723,16 @@ class ScenarioGenerator:
         equity_index = np.exp(np.cumsum(equity_results_rn['total_returns'], axis=1))
         real_estate_index = np.exp(np.cumsum(re_results_rn['total_returns'], axis=1))
 
-        diagnostics['martingale_test'] = self._test_martingale(
+        # Modèle brut (avant correction) : voir l'étape 8 bis.
+        diagnostics['martingale_test'] = raw_martingale
+        # Après correction, les indices déflatés sont exacts par construction.
+        diagnostics['martingale_test_corrected'] = self._test_martingale(
             hw_results['deflators'],
             P0t,
             equity_index=equity_index,
             real_estate_index=real_estate_index,
         )
+        diagnostics['martingale_correction'] = correction_info
 
         # Metadata
         metadata = {
@@ -675,6 +752,7 @@ class ScenarioGenerator:
                 # régénérés si le filtre est actif (ce qui tronque la
                 # distribution), gardés sinon.
                 'filter_explosive_rates': config['filter_explosive_rates'],
+                'martingale_correction': config['martingale_correction'],
                 'rate_paths_out_of_bounds': hw_results['n_out_of_bounds'],
                 # Les rendements projetés (scenarios_df) sont monde réel :
                 # taux sans risque + cette prime. Voir
@@ -908,6 +986,32 @@ class ScenarioGenerator:
             component['passes'] for component in result.values() if isinstance(component, dict)
         )
         return result
+
+    @staticmethod
+    def _martingale_adjustment(deflators: np.ndarray, log_returns: np.ndarray) -> np.ndarray:
+        """
+        Ajustement des log-rendements qui rend la valeur déflatée moyenne exacte.
+
+        Correction de martingale : à chaque date t, l'indice I(t) de chaque
+        scénario est multiplié par c(t) = I(0) / moyenne(D(t) * I(t)), de sorte
+        que moyenne(D(t) * c(t) * I(t)) = I(0) exactement. Les dates sont
+        corrigées en log-rendement : log c(t) - log c(t - 1), le même pour tous
+        les scénarios. La forme de la distribution est inchangée ; seul son
+        niveau moyen, bruité par l'échantillon, est recalé. Un facteur très
+        éloigné de 1 signalerait un biais du modèle, pas du bruit : le test de
+        martingale brut le surveille.
+
+        Args:
+            deflators: D(t), (n_scenarios, n_dates), colonne 0 = t = 0.
+            log_returns: log-rendements de l'indice risque-neutre, même forme,
+                colonne 0 nulle.
+
+        Returns:
+            Ajustement à ajouter aux log-rendements, (n_dates,), nul en t = 0.
+        """
+        index = np.exp(np.cumsum(log_returns, axis=1))
+        log_factor = np.log(index[:, 0].mean()) - np.log((deflators * index).mean(axis=0))
+        return np.diff(log_factor, prepend=0.0)
 
     @staticmethod
     def _martingale_deviation(samples: np.ndarray, target: np.ndarray) -> dict:
