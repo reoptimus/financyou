@@ -1404,3 +1404,36 @@ def test_inflation_sans_persistance_redonne_les_tirages_independants():
     with pytest.raises(ValueError, match='inflation.persistence'):
         scenario_generator.persistent_inflation(
             shocks, mean=0.02, stationary_volatility=0.0122, annual_persistence=1.0, dt=1.0)
+
+
+def test_prime_de_terme_monde_reel_du_fonds_obligataire(monkeypatch):
+    """
+    PR B1 : la prime de terme des hypothèses (0,33 % à 10 ans, BIS WP 574)
+    donne un λ taux publié dans les métadonnées. Elle relève le rendement du
+    fonds obligataire par rapport au même tirage sans prime, sans toucher aux
+    taux courts, aux actions ni à l'immobilier.
+    """
+    from investment_calculator.market_assumptions import MarketAssumptions
+
+    config = {
+        'num_scenarios': 200,
+        'time_horizon': 10,
+        'timestep': 1.0,
+        'use_stochastic': True,
+        'currency': 'EUR',
+    }
+    with_premium = scenario_generator.ScenarioGenerator(random_seed=42).generate(dict(config))
+    info = with_premium['metadata']['calibration_info']
+    assert info['term_premium_10y'] == pytest.approx(0.0033)
+    assert info['rate_market_price_of_risk'] > 0
+
+    monkeypatch.setattr(MarketAssumptions, 'term_premium_10y', property(lambda self: 0.0))
+    without = scenario_generator.ScenarioGenerator(random_seed=42).generate(dict(config))
+    assert without['metadata']['calibration_info']['rate_market_price_of_risk'] == 0.0
+
+    a, b = with_premium['scenarios'], without['scenarios']
+    excess = a['bond_return'] - b['bond_return']
+    # Fonds 8 ans : entre σλB(1 an) et σλB(8 ans), soit environ 0,07 % à 0,53 %.
+    assert 0.0005 < excess.mean() < 0.006
+    for column in ('interest_rate', 'stock_return', 'real_estate_return', 'inflation'):
+        pd.testing.assert_series_equal(a[column], b[column])
