@@ -286,15 +286,15 @@
 
     "shock_correlations": {
       "type": "object",
-      "description": "Corrélations des chocs du chemin stochastique (GSE risque-neutre). Le couple taux court / immobilier n'y figure pas : il est lu dans real_estate.dynamics.rate_correlation, une seule source par valeur. Les facteurs suivent l'ordre du générateur, le taux court en premier.",
+      "description": "Corrélations des chocs du chemin stochastique (GSE risque-neutre). Les couples taux court / immobilier et taux court / taux immobilier n'y figurent pas : ils sont lus dans real_estate.dynamics.rate_correlation (ImmoHW_V2.R applique le même rho aux deux), une seule source par valeur. Les facteurs suivent l'ordre du générateur, le taux court en premier.",
       "required": ["factors", "pairs"],
       "additionalProperties": false,
       "properties": {
         "factors": {
           "type": "array",
-          "items": { "enum": ["short_rate", "inflation", "real_estate", "equity"] },
-          "minItems": 4,
-          "maxItems": 4,
+          "items": { "enum": ["short_rate", "inflation", "real_estate", "equity", "real_estate_rate"] },
+          "minItems": 5,
+          "maxItems": 5,
           "uniqueItems": true
         },
         "pairs": {
@@ -306,7 +306,7 @@
             "properties": {
               "pair": {
                 "type": "array",
-                "items": { "enum": ["short_rate", "inflation", "real_estate", "equity"] },
+                "items": { "enum": ["short_rate", "inflation", "real_estate", "equity", "real_estate_rate"] },
                 "minItems": 2,
                 "maxItems": 2
               },

@@ -22,6 +22,7 @@ from plotly.colors import sample_colorscale
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from investment_calculator.macro_scenarios import load_macro_scenarios
 from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
     COUPLE_GAP,
@@ -2232,7 +2233,7 @@ def run_analysis(form):
         return None
 
 
-def project(form, budget, risk_aversion, retirement_profile=None):
+def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None):
     """La projection d'un profil, d'un budget et d'une aversion, avec le reste de la saisie."""
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
@@ -2248,6 +2249,7 @@ def project(form, budget, risk_aversion, retirement_profile=None):
         projects=build_projects(st.session_state.projects),
         available_savings=st.session_state.available_savings,
         budget=budget,
+        macro_scenario=macro_scenario,
     )
 
 
@@ -2259,6 +2261,19 @@ WHAT_IFS = {
     'more_risk': "Je prends plus de risque (aversion divisée par deux)",
     'no_glide': "Sans prudence liée à la retraite",
 }
+# Scénarios macro (chantier GSE, phase C) : même saisie, autre économie. Un
+# facteur est décalé, les autres suivent par la corrélation des chocs.
+MACRO_PREFIX = 'macro:'
+MACRO_SCENARIOS = {s.id: s for s in load_macro_scenarios()}
+WHAT_IFS.update({f"{MACRO_PREFIX}{s.id}": f"Économie : {s.label.lower()}"
+                 for s in MACRO_SCENARIOS.values()})
+
+
+def macro_scenario_of(what_if):
+    """Le scénario macro d'une hypothèse « Et si… », ``None`` si elle porte sur la saisie."""
+    if not what_if.startswith(MACRO_PREFIX):
+        return None
+    return MACRO_SCENARIOS[what_if.removeprefix(MACRO_PREFIX)]
 
 
 def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None):
@@ -2280,6 +2295,8 @@ def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None)
         risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
     elif what_if == 'no_glide':
         retirement_profile = None
+    elif macro_scenario_of(what_if) is not None:
+        pass  # La saisie ne change pas : c'est l'économie qui change.
     else:
         raise ValueError(f"Hypothèse inconnue : {what_if!r}. Choisissez parmi {list(WHAT_IFS)}.")
     return form, budget, risk_aversion, retirement_profile
@@ -2307,7 +2324,7 @@ def display_what_if(results):
             inputs.get('retirement_profile'))
         try:
             with st.spinner("Calcul de l'hypothèse en cours..."):
-                other = project(form, budget, aversion, profile)
+                other = project(form, budget, aversion, profile, macro_scenario_of(what_if))
         except (ValueError, NotImplementedError) as error:
             st.error(f"Calcul impossible avec cette hypothèse : {error}")
             return
@@ -2320,6 +2337,10 @@ def display_what_if(results):
     age = int(inputs['form']['age'])
     unit = display_unit()
     st.caption(f"Montants en {UNITS[unit].lower()}, comme le résultat principal.")
+    scenario = macro_scenario_of(what_if)
+    if scenario is not None:
+        st.caption(f"{scenario.label} : {scenario.effect} Les autres grandeurs suivent par "
+                   "les corrélations du modèle ; c'est un « et si », pas une prévision.")
     st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if], unit),
                 unsafe_allow_html=True)
     st.plotly_chart(what_if_chart(in_unit(results, unit)['wealth_bands'],

@@ -32,7 +32,8 @@ def house_price_returns(
     deviation_volatility: float,
     mean_reversion: float,
     timestep: float = 1.0,
-    rng: np.random.Generator,
+    rng: np.random.Generator | None = None,
+    shocks: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Rendements nominaux simples du prix d'un logement, période par période.
@@ -44,7 +45,10 @@ def house_price_returns(
         deviation_volatility: écart-type de long terme ``s`` de l'écart réel.
         mean_reversion: vitesse de rappel annuelle ``a`` (> 0).
         timestep: durée d'une période, en années.
-        rng: générateur des chocs de l'écart réel.
+        rng: générateur des chocs de l'écart réel (si ``shocks`` est absent).
+        shocks: chocs normés de l'écart réel, [scénarios, périodes], déjà
+            tirés (chemin stochastique : choc immobilier du GSE, corrélé aux
+            autres facteurs et décalé par les scénarios macro).
 
     Returns:
         [scénarios, périodes] : la colonne ``k`` couvre la période ``k``.
@@ -65,7 +69,17 @@ def house_price_returns(
     decay = np.exp(-mean_reversion * timestep)
     shock_sd = deviation_volatility * np.sqrt(1.0 - decay**2)
     deviation = np.zeros((n_scenarios, n_steps + 1))
-    shocks = rng.standard_normal((n_scenarios, n_steps))
+    if shocks is None:
+        if rng is None:
+            raise ValueError(
+                "Prix du logement : passez rng (tirages propres) ou shocks (chocs du GSE)."
+            )
+        shocks = rng.standard_normal((n_scenarios, n_steps))
+    elif shocks.shape != (n_scenarios, n_steps):
+        raise ValueError(
+            f"Prix du logement : chocs de forme {shocks.shape}, attendu "
+            f"{(n_scenarios, n_steps)} (une colonne par période, comme l'inflation)."
+        )
     for step in range(n_steps):
         deviation[:, step + 1] = deviation[:, step] * decay + shock_sd * shocks[:, step]
     real_log_growth = real_trend * timestep + np.diff(deviation, axis=1)

@@ -146,6 +146,7 @@ class HullWhiteModel:
         max_retries: int = 50,
         use_antithetic: bool = True,
         filter_explosive: bool = False,
+        shock_shift: np.ndarray | None = None,
     ) -> dict[str, Any]:
         """
         Generate interest rate scenarios using Hull-White model.
@@ -166,6 +167,9 @@ class HullWhiteModel:
                 il est désactivé par défaut. ``False`` garde tous les chemins
                 (le modèle est gaussien, un taux négatif n'est pas aberrant) et
                 se contente de compter ceux qui sortent des bornes.
+            shock_shift: décalage de la moyenne du choc normé de chaque date,
+                (n_steps,), colonne i = choc qui mène à t_i (scénario macro,
+                chantier GSE phase C). ``None`` : chocs centrés.
 
         Returns:
             Dictionary containing:
@@ -198,6 +202,8 @@ class HullWhiteModel:
                 shocks = np.concatenate([shocks_half, -shocks_half])
             else:
                 shocks = np.random.normal(0, 1, n_sim)
+            if shock_shift is not None:
+                shocks = shocks + shock_shift[i + 1]
 
             # Hull-White dynamics for r(t)
             # dr = [θ(t) - a*r(t)]dt + σ*dW

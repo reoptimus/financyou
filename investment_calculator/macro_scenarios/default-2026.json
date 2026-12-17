@@ -1,0 +1,41 @@
+{
+  "id": "default-2026",
+  "status": "proposed",
+  "method": "Chaque scénario décale la moyenne du choc normé d'un facteur du GSE (short_rate, inflation, real_estate, equity), en écarts-types, sur une fenêtre d'années. Les autres facteurs suivent par la matrice de corrélation des chocs (market_assumptions, shock_correlations) : c'est l'espérance conditionnelle d'un vecteur gaussien, E[ε | ε_f décalé de m] = Σ[:, f]·m, sans autre valeur ajoutée à la main. Les ampleurs sont des « et si », pas des prévisions ; l'effet de chacune, mesuré, est dans effect. Un scénario peut finir par un retour (recovery_years) : le choc est alors décalé en sens inverse, réparti sur ces années, pour que le décalage cumulé revienne à zéro. magnitude_basis « window » : l'ampleur porte sur le choc cumulé de la fenêtre (magnitude_sd / √years par an).",
+  "validation": {
+    "validated_by": null,
+    "note": "Ampleurs proposées le 2026-12-17, revues par Sébastien Gallet le 2026-12-17 (inflation 2 écarts-types sur 15 ans, actions 3 et immobilier 2 écarts-types avec retour sur 10 ans, taux bas retiré). Validation à la fusion."
+  },
+  "scenarios": [
+    {
+      "id": "inflation_durable",
+      "label": "Inflation durable",
+      "factor": "inflation",
+      "magnitude_sd": 2.0,
+      "start_year": 0,
+      "years": 15,
+      "effect": "Mesuré (2 000 scénarios, graine 42, courbe 2018) : inflation plus haute d'un point pendant quinze ans (environ 3 % au lieu de 2 %), puis retour ; par la corrélation, taux court plus haut de 2,8 points à quinze ans, indice actions plus bas de 28 % à quinze ans, prix du logement plus haut de 9 % en euros courants (plus bas de 6 % en pouvoir d'achat).",
+      "magnitude_basis": "window"
+    },
+    {
+      "id": "krach_actions",
+      "label": "Krach boursier",
+      "factor": "equity",
+      "magnitude_sd": -3.0,
+      "start_year": 0,
+      "years": 1,
+      "effect": "Mesuré : actions plus basses de 47 % la première année, puis retour au niveau du scénario central en dix ans ; par la corrélation, taux court plus haut d'un point pendant quelques années.",
+      "recovery_years": 10
+    },
+    {
+      "id": "immobilier_en_baisse",
+      "label": "Immobilier en baisse",
+      "factor": "real_estate",
+      "magnitude_sd": -2.0,
+      "start_year": 0,
+      "years": 1,
+      "effect": "Mesuré : prix du logement plus bas de 15 % la première année, revenu au niveau du scénario central vers la huitième année (le prix a déjà son propre rappel, le retour le fait légèrement dépasser ensuite) ; rendement immobilier plus faible de 4 points la deuxième année.",
+      "recovery_years": 10
+    }
+  ]
+}

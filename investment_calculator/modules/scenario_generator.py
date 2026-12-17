@@ -95,7 +95,7 @@ logger = logging.getLogger(__name__)
 MARTINGALE_MAX_STANDARD_ERRORS = 4.0
 # Facteurs du chemin stochastique, dans l'ordre de la matrice des chocs : les
 # résidus Hull-White occupent la première place.
-SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity']
+SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity', 'real_estate_rate']
 # Écart relatif en deçà duquel un écart, même significatif, est jugé sans
 # portée : 0,5 % d'un prix. Au pas annuel, la discrétisation des taux laisse
 # un biais de cet ordre à 30 ans, que l'erreur type devient assez fine pour
@@ -207,6 +207,30 @@ class ScenarioGenerator:
         )
 
         # Choose generation method
+        scenario = validated_config['macro_scenario']
+        if scenario is not None and not validated_config['use_stochastic']:
+            raise ValueError(
+                "Un scénario macro décale les chocs corrélés du GSE stochastique : "
+                "passez use_stochastic=True."
+            )
+        if (scenario is not None and validated_config['martingale_correction']
+                and validated_config['martingale_reference'] is None):
+            # La correction de martingale recentrerait le scénario sur le
+            # risque-neutre : on lui impose les facteurs du tirage central, de
+            # même graine, qui ne retirent que le bruit d'échantillonnage.
+            if self.random_seed is None:
+                raise ValueError(
+                    "Un scénario macro se compare au central sur les mêmes tirages : "
+                    "donnez une graine (ScenarioGenerator(random_seed=...))."
+                )
+            central = ScenarioGenerator(random_seed=self.random_seed).generate(
+                {**config, 'macro_scenario': None}
+            )
+            validated_config['martingale_reference'] = (
+                central['diagnostics']['martingale_correction']['log_adjustments']
+            )
+            np.random.seed(self.random_seed)
+
         if validated_config['use_stochastic']:
             results = self._generate_stochastic(validated_config)
         else:
@@ -223,7 +247,7 @@ class ScenarioGenerator:
 
     def _add_house_price_returns(
         self, scenarios_df: pd.DataFrame, n_scenarios: int, n_steps: int,
-        timestep: float, params: dict,
+        timestep: float, params: dict, shocks: np.ndarray | None = None,
     ) -> None:
         """
         Ajoute la colonne ``house_price_return`` : rendement nominal du prix d'un
@@ -231,6 +255,10 @@ class ScenarioGenerator:
 
         Les chocs viennent d'un générateur à part, de graine dérivée de
         ``random_seed`` : les autres séries gardent exactement leurs tirages.
+        Chemin stochastique : ``shocks`` est le choc immobilier du GSE (le
+        facteur real_estate est estimé sur l'indice Insee des logements
+        anciens) ; l'écart réel du prix suit alors les corrélations des chocs
+        et les scénarios macro.
         """
         seed = None if self.random_seed is None else self.random_seed + HOUSE_PRICE_SEED_OFFSET
         inflation = scenarios_df['inflation'].to_numpy().reshape(n_scenarios, n_steps)
@@ -240,7 +268,8 @@ class ScenarioGenerator:
             deviation_volatility=params['house_price_deviation_volatility'],
             mean_reversion=params['house_price_mean_reversion'],
             timestep=timestep,
-            rng=np.random.default_rng(seed),
+            rng=None if shocks is not None else np.random.default_rng(seed),
+            shocks=shocks,
         )
         scenarios_df['house_price_return'] = returns.reshape(-1)
 
@@ -281,6 +310,11 @@ class ScenarioGenerator:
             # d'échantillonnage de leur valeur déflatée moyenne. Voir
             # ScenarioGenerator._martingale_adjustment.
             'martingale_correction': bool(config.get('martingale_correction', True)),
+            # Scénario macro (chantier GSE, phase C) : MacroScenario ou None.
+            'macro_scenario': config.get('macro_scenario'),
+            # Facteurs de la correction de martingale imposés (ceux du tirage
+            # central), pour qu'un scénario macro ne soit pas recentré.
+            'martingale_reference': config.get('martingale_reference'),
             'economic_params': {}
         }
 
@@ -476,20 +510,33 @@ class ScenarioGenerator:
             T=T_model
         )
 
+        # Scénario macro : décalage des chocs indépendants, rangée 0 pour les
+        # taux (Hull-White), les autres pour CorrelatedRandomGenerator.
+        correlation = shock_correlation_matrix(params['re_rate_correlation'])
+        macro = config['macro_scenario']
+        independent_shift = (
+            None if macro is None
+            else macro.independent_shock_shift(
+                np.linalg.cholesky(correlation), list(SHOCK_FACTORS), n_dates, dt
+            )
+        )
         hw_results = hw_model.generate_scenarios(
-            filter_explosive=config['filter_explosive_rates']
+            filter_explosive=config['filter_explosive_rates'],
+            shock_shift=None if independent_shift is None else independent_shift[0],
         )
 
         # Step 3: Generate correlated shocks
         corr_gen = CorrelatedRandomGenerator(
-            correlation_matrix=shock_correlation_matrix(params['re_rate_correlation']),
+            correlation_matrix=correlation,
             asset_names=list(SHOCK_FACTORS),
             n_scenarios=n_scenarios,
             n_steps=n_dates,
             random_seed=self.random_seed
         )
 
-        corr_results = corr_gen.generate(rate_residuals=hw_results['residuals'])
+        corr_results = corr_gen.generate(
+            rate_residuals=hw_results['residuals'], mean_shift=independent_shift
+        )
 
         # Deux univers, explicitement séparés (étape 1.B.3) : le monde réel
         # (taux sans risque + prime de risque) alimente les scénarios
@@ -532,7 +579,8 @@ class ScenarioGenerator:
         )
 
         re_price_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'real_estate')
-        re_rental_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'inflation')
+        # Choc propre du processus auxiliaire r2, comme alea_r2 d'ImmoHW_V2.R.
+        re_rental_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'real_estate_rate')
 
         # Le drift d'ImmoHW_V2.R ne corrige ni la convexité ni la covariance
         # avec les taux ; celui-ci rend l'indice déflaté martingale, calculé
@@ -542,7 +590,7 @@ class ScenarioGenerator:
             P0t,
             n_dates,
             hw_model.log_deflator_loadings(),
-            corr_gen.shock_covariances(['short_rate', 'real_estate', 'inflation']),
+            corr_gen.shock_covariances(['short_rate', 'real_estate', 'real_estate_rate']),
         )
 
         re_results = re_model.generate_returns(
@@ -604,11 +652,16 @@ class ScenarioGenerator:
             # Les taux d'abord : E[D(t)] recalé sur P(0, t) par un décalage
             # déterministe des taux de période. Sans cela, le bruit du
             # déflateur se reporterait sur le facteur des actifs risqués.
+            reference = config['martingale_reference']
             raw_deflators = hw_results['deflators']
             n_cols = raw_deflators.shape[1]
-            rate_log_factor = np.log(np.asarray(P0t, dtype=float)[:n_cols]) - np.log(
-                raw_deflators.mean(axis=0)
+            rate_log_factor = (
+                np.log(np.asarray(P0t, dtype=float)[:n_cols]) - np.log(raw_deflators.mean(axis=0))
+                if reference is None else np.asarray(reference['rates'])
             )
+            log_adjustments: dict = {'rates': rate_log_factor}
+            correction_info['log_adjustments'] = log_adjustments
+            correction_info['reference_imposed'] = reference is not None
             hw_results['Rt'] = hw_results['Rt'] - np.diff(rate_log_factor, prepend=0.0)
             hw_results['deflators'] = raw_deflators * np.exp(rate_log_factor)
             correction_info['rates'] = {
@@ -620,9 +673,13 @@ class ScenarioGenerator:
                 ('equity', equity_results_rn, equity_results),
                 ('real_estate', re_results_rn, re_results),
             ):
-                adjustment = self._martingale_adjustment(
-                    hw_results['deflators'], rn_results['total_returns']
+                adjustment = (
+                    self._martingale_adjustment(
+                        hw_results['deflators'], rn_results['total_returns']
+                    )
+                    if reference is None else np.asarray(reference[name])
                 )
+                log_adjustments[name] = adjustment
                 # Même facteur date par date pour l'univers risque-neutre et
                 # le monde réel : la prime s'ajoute aux mêmes chocs, le bruit
                 # d'échantillonnage est le même.
@@ -638,7 +695,7 @@ class ScenarioGenerator:
                     'final_standard_error': standard_error,
                 }
             for name, info in correction_info.items():
-                if not isinstance(info, dict):
+                if not isinstance(info, dict) or name == 'log_adjustments':
                     continue
                 # Un facteur loin de 1 en erreurs types ne corrige plus du bruit
                 # mais un biais : le signaler plutôt que le masquer.
@@ -698,7 +755,9 @@ class ScenarioGenerator:
             'real_estate_return': real_estate_returns_list,
             'inflation': inflation_rates_list,
         })
-        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params)
+        # Période k : colonne k du choc immobilier, comme l'inflation.
+        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params,
+                                      shocks=re_price_shocks[:, 1:])
 
         # Create deflators DataFrame
         # Colonne t_k = D(k*dt), fin de la période k ; D(0) = 1 n'est pas repris.
@@ -751,6 +810,9 @@ class ScenarioGenerator:
                 # distribution), gardés sinon.
                 'filter_explosive_rates': config['filter_explosive_rates'],
                 'martingale_correction': config['martingale_correction'],
+                'macro_scenario': (
+                    None if config['macro_scenario'] is None else config['macro_scenario'].id
+                ),
                 'rate_paths_out_of_bounds': hw_results['n_out_of_bounds'],
                 # Les rendements projetés (scenarios_df) sont monde réel :
                 # taux sans risque + cette prime. Voir

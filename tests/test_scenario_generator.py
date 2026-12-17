@@ -1333,7 +1333,7 @@ def test_matrice_des_chocs_armel_planchet(monkeypatch):
     })
     (drawn,) = used
     names = drawn['asset_names']
-    assert names == ['short_rate', 'inflation', 'real_estate', 'equity']
+    assert names == ['short_rate', 'inflation', 'real_estate', 'equity', 'real_estate_rate']
     matrix = drawn['correlation_matrix']
     expected = {
         ('short_rate', 'equity'): -0.537,
@@ -1342,6 +1342,11 @@ def test_matrice_des_chocs_armel_planchet(monkeypatch):
         ('short_rate', 'inflation'): 0.566,
         ('inflation', 'equity'): -0.330,
         ('inflation', 'real_estate'): -0.158,
+        # Choc propre de r2 (ImmoHW_V2.R) : même rho que le prix, 0 ailleurs.
+        ('short_rate', 'real_estate_rate'): -0.039,
+        ('inflation', 'real_estate_rate'): 0.0,
+        ('real_estate', 'real_estate_rate'): 0.0,
+        ('equity', 'real_estate_rate'): 0.0,
     }
     shocks = drawn['shocks'][:, :, 1:].reshape(len(names), -1)
     empirical = np.corrcoef(shocks)
