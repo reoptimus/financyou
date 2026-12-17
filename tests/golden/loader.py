@@ -174,6 +174,8 @@ def _compute_wrapper_withdrawal(regime: TaxRegime, inputs: dict[str, Any]) -> di
     )
 
     taxable_base = rule.get("taxable_base", "full_withdrawal")
+    if taxable_base == "contributions_and_gain":
+        return _compute_split_withdrawal(regime, rule, inputs, withdrawal_amount, shares)
     if taxable_base == "full_withdrawal":
         taxable_amount = withdrawal_amount
     elif taxable_base == "gain_only":
@@ -212,6 +214,32 @@ def _compute_wrapper_withdrawal(regime: TaxRegime, inputs: dict[str, Any]) -> di
 
     income_tax = income_tax_base * income_tax_rate
     social_contributions = social_base * social_rate
+    total = income_tax + social_contributions
+    return {
+        "income_tax": income_tax,
+        "social_contributions": social_contributions,
+        "total": total,
+        "net": withdrawal_amount - total,
+    }
+
+
+def _compute_split_withdrawal(
+    regime: TaxRegime, rule: dict[str, Any], inputs: dict[str, Any],
+    withdrawal_amount: float, shares: float,
+) -> dict[str, float]:
+    """Retrait scindé : les taux de la règle sur les versements, ceux de gain_part sur le gain."""
+    gain = float(inputs["gain_amount"])
+    if not 0.0 <= gain <= withdrawal_amount:
+        raise GoldenCaseError("gain_amount doit être compris entre 0 et withdrawal_amount")
+    contributions = withdrawal_amount - gain
+    gain_rule = rule["gain_part"]
+    income_tax = (
+        contributions
+        * regime.resolve_income_tax_rate(rule, taxable_amount=contributions, shares=shares)
+        + gain * regime.resolve_income_tax_rate(gain_rule, taxable_amount=gain, shares=shares)
+    )
+    social_contributions = (contributions * regime.resolve_social_rate(rule)
+                            + gain * regime.resolve_social_rate(gain_rule))
     total = income_tax + social_contributions
     return {
         "income_tax": income_tax,

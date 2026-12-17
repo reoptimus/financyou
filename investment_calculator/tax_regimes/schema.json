@@ -171,6 +171,7 @@
           "additionalProperties": false,
           "description": "Avantages fiscaux qui dépendent de l'âge des enfants à charge, en plus des parts du quotient familial.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "childcare_credit": {
               "type": "object",
               "additionalProperties": false,
@@ -425,6 +426,7 @@
           "required": ["land_share", "rates", "annual_cap", "cap_increase", "cap_increase_min_rent_share", "eligible_purchase_until", "deficit_on_global_income"],
           "description": "Déduction au titre de l'amortissement d'un logement loué nu à loyer encadré (statut du bailleur privé), au régime réel.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "reference": { "type": "string" },
             "land_share": { "$ref": "#/$defs/rate", "description": "Part forfaitaire du terrain, non amortissable, dans le prix net de frais." },
             "rates": {
@@ -681,8 +683,28 @@
                 }
               },
               "taxable_base": {
-                "enum": ["gain_only", "full_withdrawal", "proportional_gain"],
-                "description": "Sur quoi porte l'impôt : le seul gain, la totalité du retrait, ou la quote-part de gain contenue dans le retrait."
+                "enum": ["gain_only", "full_withdrawal", "proportional_gain", "contributions_and_gain"],
+                "description": "Sur quoi porte l'impôt : le seul gain, la totalité du retrait, la quote-part de gain contenue dans le retrait, ou le retrait scindé en deux parts (contributions_and_gain) : les taux de la règle frappent la part de versements, ceux de gain_part la part de gain."
+              },
+              "gain_part": {
+                "type": "object",
+                "required": ["income_tax_rate", "social_rate"],
+                "additionalProperties": false,
+                "description": "Taux applicables à la part de gain d'un retrait scindé (taxable_base contributions_and_gain). Exemple : sortie en capital d'un PER, versements au barème sans prélèvements sociaux, gains au prélèvement forfaitaire avec prélèvements sociaux.",
+                "properties": {
+                  "income_tax_rate": {
+                    "oneOf": [
+                      { "$ref": "#/$defs/rate" },
+                      { "enum": ["progressive", "flat_tax"] }
+                    ]
+                  },
+                  "social_rate": {
+                    "oneOf": [
+                      { "$ref": "#/$defs/rate" },
+                      { "enum": ["standard", "reduced", "none"] }
+                    ]
+                  }
+                }
               }
             }
           }

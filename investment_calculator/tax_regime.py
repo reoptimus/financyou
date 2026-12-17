@@ -292,13 +292,22 @@ def _validate_semantics(document: dict[str, Any], origin: Path) -> None:
             problems.append(f"enveloppe {wrapper['id']!r} déclarée deux fois")
         seen_wrappers.add(wrapper["id"])
         rules = wrapper.get("withdrawal_rules") or []
-        if "investment_income_reduced" not in social and any(
-            r.get("social_rate") == "reduced" for r in rules
-        ):
+        social_specs = [r.get("social_rate") for r in rules] + [
+            (r.get("gain_part") or {}).get("social_rate") for r in rules
+        ]
+        if "investment_income_reduced" not in social and "reduced" in social_specs:
             problems.append(
                 f"enveloppe {wrapper['id']!r} : une règle renvoie au taux social « reduced », "
                 "mais social_contributions.investment_income_reduced est absent"
             )
+        for rule in rules:
+            split = rule.get("taxable_base") == "contributions_and_gain"
+            if split != ("gain_part" in rule):
+                problems.append(
+                    f"enveloppe {wrapper['id']!r}, règle {rule.get('label', '?')!r} : "
+                    "gain_part et taxable_base contributions_and_gain vont ensemble ; "
+                    "donnez les deux, ou aucun"
+                )
         if rules and any(r.get("when") for r in rules) and rules[-1].get("when"):
             problems.append(
                 f"enveloppe {wrapper['id']!r} : la dernière règle de retrait porte une "

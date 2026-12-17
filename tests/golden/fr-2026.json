@@ -207,24 +207,31 @@
     },
     {
       "id": "per_sortie_capital_retraite",
-      "description": "Sortie en capital d'un PER à la retraite, pour un célibataire (une part) : la totalité du retrait est imposée au barème progressif, prélèvements sociaux dus sur la totalité du retrait.",
+      "description": "Sortie en capital d'un PER à la retraite, versements déduits à l'entrée, pour un célibataire (une part) sans autre revenu : retrait de 50 000 € dont 10 000 € de gains. La part de versements (40 000 €) est imposée au barème sans prélèvements sociaux ; la part de gain au prélèvement forfaitaire de 12,8 % et aux prélèvements sociaux de 18,6 %.",
       "kind": "wrapper_withdrawal",
-      "status": "pending_regime_data",
+      "status": "ready",
       "inputs": {
         "wrapper_id": "per",
         "withdrawal_amount": 50000,
+        "gain_amount": 10000,
         "exit_form": "lump_sum",
         "shares": 1.0
       },
+      "expected": { "income_tax": 6383.99, "social_contributions": 1860.00, "total": 8243.99, "net": 41756.01 },
       "sources": [
+        {
+          "label": "Service-public.fr F36526 — PER individuel, fiscalité de la sortie en capital (vérifié le 12 octobre 2026)",
+          "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36526/0",
+          "consulted_on": "2026-12-17"
+        },
         {
           "label": "Service-public.fr — Impôt sur le revenu : tranches et taux d'imposition 2026",
           "url": "https://www.service-public.gouv.fr/particuliers/actualites/A18045",
           "consulted_on": "2026-08-25"
         }
       ],
-      "confidence": "low",
-      "notes": "IR seul (non affecté par la hausse de CSG) : (29 579-11 600)×11 % + (50 000-29 579)×30 % = 8 103,99 €. Mais le PER figure parmi les enveloppes concernées par la hausse de CSG de la LFSS 2026 : PS à 17,2 % donnerait 8 600 €, à 18,6 % réel 9 300 €. DÉCOUVERTE TARDIVE, NON CORRIGÉE — voir le known_gap prelevements_sociaux_18_6_pourcent_2025. S'ajoute la limitation déjà connue : ce modèle n'ajoute pas le retrait à un revenu existant (TaxRegime.resolve_income_tax_rate)."
+      "confidence": "medium",
+      "notes": "Versements : (29 579 − 11 600) × 11 % + (40 000 − 29 579) × 30 % = 5 103,99 € ; gain : 10 000 × 12,8 % = 1 280 € d'IR et 10 000 × 18,6 % = 1 860 € de PS. Avant la correction du 2026-12-17, la règle appliquait barème et PS à tout le retrait (8 103,99 € d'IR et 9 300 € de PS). Limite connue : le retrait n'est pas ajouté à un revenu existant (TaxRegime.resolve_income_tax_rate), et l'option globale pour le barème sur le gain n'est pas modélisée."
     },
     {
       "id": "livret_a_retrait_exonere",
