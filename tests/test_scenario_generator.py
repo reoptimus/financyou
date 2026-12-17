@@ -258,9 +258,11 @@ class TestSimpleScenarioGeneration:
         # Check required columns
         required_cols = ['scenario_id', 'time_period', 'interest_rate',
                         'stock_return', 'bond_return', 'real_estate_return',
-                        'inflation', 'gdp_growth']
+                        'inflation']
         for col in required_cols:
             assert col in scenarios_df.columns
+        # Retirée (chantier GSE) : poids écrits en dur, lue par aucun module.
+        assert 'gdp_growth' not in scenarios_df.columns
 
     def test_simple_scenarios_ids(self):
         """Test scenario ID formatting."""
@@ -405,7 +407,7 @@ class TestStochasticScenarioGeneration:
 
         required_cols = ['scenario_id', 'time_period', 'interest_rate',
                         'stock_return', 'bond_return', 'real_estate_return',
-                        'inflation', 'gdp_growth']
+                        'inflation']
         for col in required_cols:
             assert col in scenarios_df.columns
 
@@ -1101,7 +1103,7 @@ class TestDataQuality:
         scenarios_df = results['scenarios']
 
         numeric_cols = ['interest_rate', 'stock_return', 'bond_return',
-                       'real_estate_return', 'inflation', 'gdp_growth']
+                       'real_estate_return', 'inflation']
 
         for col in numeric_cols:
             assert not np.isinf(scenarios_df[col]).any()
