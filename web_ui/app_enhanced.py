@@ -1637,7 +1637,9 @@ def display_expert(plan, risk_aversion):
             "Rendements nets de frais et d'impôts, annualisés sur la durée ; volatilité : "
             "écart-type de ce rendement entre les scénarios du calcul. Un placement seul "
             "peut se trouver au-dessus de la frontière : la frontière respecte les plafonds "
-            "des enveloppes, un placement seul les ignorerait."
+            "des enveloppes, un placement seul les ignorerait. Un placement à frais d'entrée "
+            "élevés (les SCPI, environ 8 %) a un rendement négatif sur une courte durée : "
+            "revendu tôt, il ne rembourse pas ses frais."
         )
         omitted = FRONTIER_POINTS - len(frontier)
         if omitted > 0:

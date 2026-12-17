@@ -16,6 +16,12 @@
 
   "sources": [
     {
+      "label": "BOFiP, BOI-RPPM-PVBMI-20-10-40 (publication du 10/04/2025), imputation des moins-values de cession de valeurs mobilières : 11 de l'article 150-0 D du CGI, report sur les plus-values de même nature jusqu'à la dixième année inclusivement ; le solde imputé vaut pour l'impôt sur le revenu et les prélèvements sociaux ; aucune imputation sur le revenu global. Ajouté le 2026-12-17 (audit des rendements négatifs, choix de Sébastien Gallet) : correction d'une règle absente du millésime.",
+      "url": "https://bofip.impots.gouv.fr/doctrine/BOI-RPPM-PVBMI-20-10-40",
+      "consulted_on": "2026-12-17",
+      "covers": ["wrappers.cto.capital_loss_carryforward_years"]
+    },
+    {
       "label": "Service-public.fr — Impôt sur le revenu : tranches et taux d'imposition 2026",
       "url": "https://www.service-public.gouv.fr/particuliers/actualites/A18045",
       "consulted_on": "2026-08-25",
@@ -256,6 +262,7 @@
       "contribution_deductible": false,
       "eligible_assets": ["equity", "bond", "fund", "etf", "money_market"],
       "growth_taxed_annually": false,
+      "capital_loss_carryforward_years": 10,
       "withdrawal_rules": [
         {
           "label": "Prélèvement forfaitaire unique, sauf option pour le barème",

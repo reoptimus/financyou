@@ -261,6 +261,11 @@ def _support_returns(
         )
         rounded = np.floor(raw / step + 0.5 + 1e-9) * step
         rate = np.maximum(rounded, float(support["floor_rate"]))
+        in_force = support.get("rate_in_force")
+        if in_force is not None:
+            # Taux connu à la date de la projection : la formule ne vaut qu'après.
+            known = scenarios["time_period"].to_numpy(dtype=float) <= float(in_force["years"])
+            rate = np.where(known, float(in_force["rate"]), rate)
         result = _after_fee(rate, annual_fee)
         return result
 

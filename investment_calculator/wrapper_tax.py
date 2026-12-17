@@ -24,8 +24,14 @@ Choix de modélisation (à faire valider par un fiscaliste)
 ---------------------------------------------------------
 - Liquidation totale à l'horizon, en une fois ; la durée de détention est celle
   de l'ouverture de l'enveloppe, pas du dernier versement.
-- Une moins-value ne donne ni impôt ni crédit : elle n'est pas imputée sur
-  d'autres gains.
+- Une moins-value ne donne ni impôt ni crédit, sauf dans une enveloppe dont le
+  régime porte ``capital_loss_carryforward_years`` (le compte-titres : 11 de
+  l'article 150-0 D du CGI). Là, elle vaut un crédit d'impôt et de prélèvements
+  sociaux aux taux de la règle de sortie : on suppose que le foyer réalise
+  d'autres plus-values de même nature pendant le délai de report, et le crédit
+  n'est pas actualisé. Hypothèse retenue par seb le 2026-12-17 (audit des
+  rendements négatifs) ; sans elle, l'impôt d'un placement volatil compte ses
+  gains et ignore ses pertes.
 - Assurance-vie : quand les primes dépassent le seuil de la règle, la plus-value
   est répartie au prorata des primes sous le seuil (règle réduite) et au-delà
   (règle suivante). L'abattement annuel s'impute d'abord sur la fraction taxée
@@ -56,8 +62,9 @@ class LiquidationResult:
 
     Attributes:
         gain: plus-value imposable (valeur finale moins versements, plancher 0).
-        income_tax: impôt sur le revenu dû à la sortie.
-        social_tax: prélèvements sociaux dus à la sortie.
+        income_tax: impôt sur le revenu dû à la sortie ; négatif quand une
+            moins-value imputable donne un crédit (voir le module).
+        social_tax: prélèvements sociaux dus à la sortie, négatifs de même.
         net_value: valeur finale moins les deux impôts.
     """
 
@@ -145,6 +152,35 @@ def _exit_tax(
     return income_tax, social_tax
 
 
+def _loss_credit(
+    regime: TaxRegime,
+    wrapper_id: str,
+    loss: np.ndarray,
+    *,
+    premiums: float,
+    holding_years: float,
+    couple: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Crédit d'une moins-value imputable : l'impôt et les prélèvements qu'elle
+    efface sur d'autres plus-values, aux taux de la règle de sortie.
+
+    Un abattement rendrait le crédit dépendant des autres gains du foyer, que le
+    modèle ne connaît pas : une telle règle est refusée.
+    """
+    rule = regime.select_withdrawal_rule(
+        wrapper_id, holding_years=holding_years, premiums_paid=premiums
+    )
+    if _income_allowance(rule, couple) > 0:
+        raise NotImplementedError(
+            f"Enveloppe {wrapper_id!r} : moins-value imputable et abattement sur la même "
+            "règle de sortie, non modélisé. Retirez capital_loss_carryforward_years du "
+            "régime ou modélisez l'abattement avant de l'utiliser."
+        )
+    return _exit_tax(regime, wrapper_id, loss, premiums=premiums,
+                     holding_years=holding_years, couple=couple)
+
+
 def liquidation_tax(
     regime: TaxRegime,
     wrapper_id: str,
@@ -212,6 +248,16 @@ def liquidation_tax(
                                        holding_years=holding_years + k, couple=couple)
         income_tax += income_k
         social_tax += social_k
+
+    if regime.wrapper(wrapper_id).get("capital_loss_carryforward_years"):
+        loss = np.clip(basis - value, 0.0, None)
+        if loss.any():
+            income_credit, social_credit = _loss_credit(
+                regime, wrapper_id, loss, premiums=contributions,
+                holding_years=holding_years, couple=couple,
+            )
+            income_tax -= income_credit
+            social_tax -= social_credit
 
     net = value - income_tax - social_tax
     return LiquidationResult(gain=gain, income_tax=income_tax, social_tax=social_tax, net_value=net)
