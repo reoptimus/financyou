@@ -219,6 +219,11 @@
     "reference_household_income": 50000
   },
 
+  "rental_lease": {
+    "duration_years": 3,
+    "source": "Loi n° 89-462 du 6 juillet 1989, article 10 : le bail d'un logement loué nu par un bailleur personne physique est conclu pour au moins trois ans. Retenu comme durée du bail en cours à l'achat ; à valider par Sébastien Gallet."
+  },
+
   "risk_premia": {
     "equity": {
       "value": 0.05,

@@ -57,6 +57,7 @@ from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_G
 from investment_calculator.modules.rental_property import (
     RentalProperty,
     in_current_euros,
+    leased_property_values,
     property_flows,
     property_values,
 )
@@ -272,6 +273,7 @@ def _house_price_returns(scenarios: pd.DataFrame, horizon: int) -> np.ndarray:
 
 def property_equity_bands(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame:
     """
     Valeur nette des biens loués en début d'année : 5e centile, médiane et 95e
@@ -283,22 +285,34 @@ def property_equity_bands(
     saisi en euros d'aujourd'hui est acheté en euros de son année d'achat
     (:func:`in_current_euros`), comme dans le budget.
     """
-    return _bands(property_net_values(budget, scenarios, horizon, inflation))
+    return _bands(property_net_values(budget, scenarios, horizon, inflation, valuation))
 
 
 def property_net_values(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
+    valuation: Mapping[str, Any] | None = None,
 ) -> np.ndarray:
     """
     Valeur nette des biens loués, ``[scénarios, années 0 à horizon]``, scénarios
     dans l'ordre de ``scenario_id`` : voir :func:`property_equity_bands`.
+
+    Avec ``valuation`` (scénarios du GSE stochastique, ``generate(...)['valuation']``),
+    un bien déjà détenu est valorisé selon RN-IMO, bail en cours et valeur libre
+    (:func:`leased_property_values`, PR B2) ; un achat futur garde l'indice de
+    prix des logements (lacune déclarée dans ``RENTAL_GAPS``).
     """
     returns = _house_price_returns(scenarios, horizon)
     equity = np.zeros((returns.shape[0], horizon + 1))
+    lease_years = None if valuation is None else load_market_assumptions().rental_lease_years
     for row in budget.get('properties', []):
         prop = in_current_euros(build_property(row), inflation)
         outstanding = property_flows(prop, horizon)['outstanding'].to_numpy()
-        equity += property_values(prop, returns) - outstanding
+        if valuation is not None and lease_years is not None and prop.purchase_year == 0:
+            values, _ = leased_property_values(prop, valuation, lease_years)
+            values = values[:, :horizon + 1]
+        else:
+            values = property_values(prop, returns)
+        equity += values - outstanding
     return equity
 
 
@@ -551,6 +565,7 @@ def home_net_values(
 
 def real_estate_paths(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame | None:
     """
     Valeur nette de la résidence principale (si le foyer en est propriétaire) et
@@ -562,7 +577,7 @@ def real_estate_paths(
     owner = bool(home and home.get('owner'))
     if not owner and not budget.get('properties'):
         return None
-    total = property_net_values(budget, scenarios, horizon, inflation)
+    total = property_net_values(budget, scenarios, horizon, inflation, valuation)
     if home and owner:
         total = total + home_net_values(home, scenarios, horizon)
     ids = np.sort(scenarios['scenario_id'].unique())
@@ -571,12 +586,13 @@ def real_estate_paths(
 
 def real_estate_at_horizon(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.Series | None:
     """
     Valeur nette à l'horizon de :func:`real_estate_paths`, indexée par
     ``scenario_id`` ; ``None`` sans aucun bien.
     """
-    paths = real_estate_paths(budget, scenarios, horizon, inflation)
+    paths = real_estate_paths(budget, scenarios, horizon, inflation, valuation)
     return None if paths is None else paths[horizon].rename('real_estate')
 
 
@@ -921,7 +937,8 @@ def run_projection(
                                           'indicators': budget_indicators(table)}
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
-                budget, scenario_results['scenarios'], horizon, inflation
+                budget, scenario_results['scenarios'], horizon, inflation,
+                scenario_results.get('valuation'),
             )
         home = budget.get('home')
         if home and home.get('owner'):
@@ -970,11 +987,12 @@ def run_projection(
             rules=load_inheritance_rules(catalog.regime),
             social=load_death_social_contributions(catalog.regime), existing_premiums=existing,
             real_estate=(None if budget is None else real_estate_at_horizon(
-                budget, scenario_results['scenarios'], horizon, inflation)),
+                budget, scenario_results['scenarios'], horizon, inflation,
+                scenario_results.get('valuation'))),
         )
     estate_paths = (None if setup is None or budget is None or not random_death
                     else real_estate_paths(budget, scenario_results['scenarios'], horizon,
-                                           inflation))
+                                           inflation, scenario_results.get('valuation')))
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(

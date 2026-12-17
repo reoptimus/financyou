@@ -158,6 +158,18 @@ class MarketAssumptions:
         return float(self.document["risk_premia"]["real_estate"]["value"])
 
     @property
+    def rental_lease_years(self) -> int:
+        """Durée, en années, du bail d'un bien loué nu (rental_lease.duration_years)."""
+        lease = self.document.get("rental_lease")
+        if lease is None:
+            raise ValueError(
+                f"Les hypothèses de marché {self.id!r} n'ont pas rental_lease : la "
+                "valorisation d'un bien loué (RN-IMO) a besoin de la durée du bail. "
+                f"Ajoutez-la dans market_assumptions/{self.id}.json."
+            )
+        return int(lease["duration_years"])
+
+    @property
     def term_premium_10y(self) -> float:
         """
         Prime de terme du zéro-coupon 10 ans (monde réel), 0 si absente.

@@ -101,3 +101,62 @@ def test_values_follow_the_gse_price_index() -> None:
 def test_invalid_property_is_refused(changes: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         _flat(**changes)
+
+
+@pytest.fixture(scope="module")
+def stochastic_scenarios() -> dict:
+    """GSE stochastique, EUR, pas annuel, 20 ans : entrées de valorisation (PR B2)."""
+    from investment_calculator.modules.scenario_generator import ScenarioGenerator
+
+    return ScenarioGenerator(random_seed=42).generate({
+        'num_scenarios': 4000, 'time_horizon': 20, 'timestep': 1.0,
+        'use_stochastic': True, 'currency': 'EUR',
+    })
+
+
+def test_valeur_rn_imo_d_un_bien_detenu(stochastic_scenarios: dict) -> None:
+    """
+    Bien déjà détenu, bail de 3 ans : la valeur part de la valeur saisie, les
+    trois premiers loyers sont ceux du bail, les suivants dépendent du scénario.
+    """
+    from investment_calculator.modules.rental_property import leased_property_values
+
+    prop = _flat(purchase_year=0, rent_growth=0.01, annual_charges=1_200.0)
+    values, rents = leased_property_values(prop, stochastic_scenarios['valuation'], 3)
+    np.testing.assert_allclose(values[:, 0], prop.market_value)
+    # Loyer net : encaissé (vacance déduite) moins les charges du propriétaire.
+    first = prop.price * prop.gross_yield * prop.collected_share - 1_200.0
+    expected = np.broadcast_to(first * 1.01 ** np.arange(3), (len(rents), 3))
+    np.testing.assert_allclose(rents[:, 1:4], expected)
+    assert rents[:, 4:].std(axis=0).min() > 0
+    assert np.all(values > 0)
+
+
+def test_bien_loue_rn_imo_martingale(stochastic_scenarios: dict) -> None:
+    """
+    Preuve de B2 : en risque neutre, valeur déflatée plus loyers déflatés perçus
+    ont pour espérance la valeur d'aujourd'hui, à toute date, avec les sorties du
+    générateur (taux corrigés, indice immobilier risque-neutre).
+    """
+    from investment_calculator.modules.rental_property import leased_property_values
+
+    valuation = dict(stochastic_scenarios['valuation'])
+    valuation['real_estate_log_returns'] = valuation['real_estate_log_returns_rn']
+    prop = _flat(purchase_year=0, annual_charges=1_200.0)
+    values, rents = leased_property_values(prop, valuation, 3)
+    deflators = valuation['deflators']
+    gains = deflators * values + np.cumsum(deflators * rents, axis=1)
+    ratio = gains.mean(axis=0) / prop.market_value
+    # Erreur type à 20 ans d'environ 1 % avec 4 000 scénarios (indice immobilier).
+    assert np.max(np.abs(ratio - 1)) < 0.03
+
+
+def test_valeur_rn_imo_refuse_un_achat_futur(stochastic_scenarios: dict) -> None:
+    from investment_calculator.modules.rental_property import leased_property_values
+
+    with pytest.raises(NotImplementedError, match="achat futur"):
+        leased_property_values(_flat(purchase_year=2), stochastic_scenarios['valuation'], 3)
+    with pytest.raises(ValueError, match="sans loyer net"):
+        leased_property_values(
+            _flat(purchase_year=0, gross_yield=0.0), stochastic_scenarios['valuation'], 3
+        )

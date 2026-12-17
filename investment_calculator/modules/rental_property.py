@@ -38,18 +38,24 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from investment_calculator.modules.household_loans import Loan, loan_schedule
+from investment_calculator.stochastic_models.leased_property import (
+    FixedRentLease,
+    leased_property_paths,
+)
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "KNOWN_GAPS", "RentalProperty", "in_current_euros", "loan_annuity", "property_flows",
-    "property_values",
+    "KNOWN_GAPS", "RentalProperty", "in_current_euros", "leased_property_values",
+    "loan_annuity", "property_flows", "property_values",
 ]
 
 KNOWN_GAPS = [
@@ -70,6 +76,11 @@ KNOWN_GAPS = [
     "trois ans après un déficit imputé n'est pas vérifié. Un déficit qui dépasse le "
     "revenu global de l'année est perdu au lieu d'être reporté.",
     "L'achat de la résidence principale (fin du loyer versé) n'est pas encore porté.",
+    "Valeur RN-IMO (leased_property_values, GSE stochastique seulement) : seuls les biens "
+    "déjà détenus (achat cette année) sont valorisés par le bail ; un achat futur garde "
+    "l'indice de prix des logements. Le rendement de marché à la relocation est celui du "
+    "bien à l'achat, constant. Les loyers du scénario après le bail ne remplacent pas "
+    "encore ceux du budget et de l'impôt, qui suivent l'évolution saisie.",
 ]
 
 
@@ -268,3 +279,73 @@ def property_values(prop: RentalProperty, house_price_returns: np.ndarray) -> np
     values[:, start] = prop.market_value
     values[:, start + 1:] = prop.market_value * growth
     return values
+
+
+def leased_property_values(
+    prop: RentalProperty,
+    valuation: Mapping[str, Any],
+    lease_years: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Valeur et loyers d'un bien loué selon RN-IMO, scénario par scénario.
+
+    Le bail en cours à l'achat fixe ``lease_years`` loyers nets en euros : le
+    loyer encaissé de l'année d'achat (vacance déduite) moins les charges du
+    propriétaire, qui suivent ensuite l'évolution saisie. L'impôt n'est pas
+    retiré : c'est une valeur de marché, l'impôt passe par le budget. Ces
+    loyers sont valorisés en zéro-coupons Hull-White ; le reste du bien est la
+    valeur libre H, qui suit l'indice immobilier de rendement total du
+    scénario (prime de risque immobilière comprise en monde réel) moins le
+    rendement de marché y. Après le bail, le bien est reloué au rendement y.
+    y est celui du bien à l'achat, y = ln(1 + loyer net / valeur) : aucune
+    hypothèse de marché supplémentaire.
+
+    Args:
+        prop: le bien, acheté cette année (``purchase_year = 0``).
+        valuation: ``ScenarioGenerator.generate(...)['valuation']``, chemin
+            stochastique ; grille annuelle, colonne 0 = aujourd'hui.
+        lease_years: durée du bail, hypothèse de marché ``rental_lease``.
+
+    Returns:
+        ``(values, rents)``, [scénarios, années + 1] chacun : valeur du bien en
+        début d'année et loyer net de charges de l'année écoulée.
+
+    Raises:
+        NotImplementedError: bien acheté dans le futur (lacune déclarée).
+        ValueError: grille non annuelle, bien sans valeur ou sans loyer.
+    """
+    if prop.purchase_year != 0:
+        raise NotImplementedError(
+            f"Bien « {prop.name} » acheté dans {prop.purchase_year} an(s) : la valeur "
+            "RN-IMO ne porte que sur un bien déjà détenu. Utilisez property_values "
+            "(indice de prix des logements) pour un achat futur."
+        )
+    rates = valuation['hull_white']
+    if rates.dt != 1.0:
+        raise ValueError(
+            f"Pas de temps de {rates.dt} an : la valeur d'un bien loué suit la grille "
+            "annuelle du budget. Générez les scénarios avec timestep = 1."
+        )
+    if prop.market_value <= 0:
+        raise ValueError(
+            f"Bien « {prop.name} » sans valeur : saisissez sa valeur à l'achat."
+        )
+    first_rent = prop.price * prop.gross_yield * prop.collected_share - prop.annual_charges
+    if first_rent <= 0:
+        raise ValueError(
+            f"Bien « {prop.name} » sans loyer net : le loyer encaissé ne couvre pas les "
+            "charges, ou le bien n'est pas loué. La valeur RN-IMO suppose un loyer net "
+            "positif : vérifiez le rendement locatif, la part encaissée et les charges."
+        )
+    rents = first_rent * (1 + prop.rent_growth) ** np.arange(lease_years)
+    lease = FixedRentLease(
+        rents=rents, market_yield=float(np.log1p(first_rent / prop.market_value))
+    )
+    paths = leased_property_paths(
+        rates,
+        valuation['short_rates'],
+        valuation['real_estate_log_returns'],
+        lease,
+        prop.market_value,
+    )
+    return paths.value, paths.rent
