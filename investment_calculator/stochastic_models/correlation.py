@@ -173,7 +173,8 @@ class CorrelatedRandomGenerator:
 
     def generate(
         self,
-        rate_residuals: np.ndarray | None = None
+        rate_residuals: np.ndarray | None = None,
+        mean_shift: np.ndarray | None = None,
     ) -> dict[str, Any]:
         """
         Generate correlated random shocks for all asset classes.
@@ -225,6 +226,15 @@ class CorrelatedRandomGenerator:
                 n_scenarios=n_sim,
                 n_steps=self.n_steps
             )
+
+        if mean_shift is not None:
+            # Scénario macro (chantier GSE, phase C) : décalage de la moyenne des
+            # chocs indépendants, (n_assets × n_steps). Le facteur des taux, déjà
+            # décalé dans Hull-White quand rate_residuals est fourni, est ignoré.
+            shift = np.array(mean_shift, dtype=float)
+            if rate_residuals is not None:
+                shift[0] = 0.0
+            independent_shocks = independent_shocks + shift[:, None, :self.n_steps]
 
         # Apply correlation structure using Cholesky decomposition
         correlated_shocks = self._apply_correlation(independent_shocks)

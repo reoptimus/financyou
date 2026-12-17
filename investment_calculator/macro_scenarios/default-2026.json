@@ -1,0 +1,47 @@
+{
+  "id": "default-2026",
+  "status": "proposed",
+  "method": "Chaque scénario décale la moyenne du choc normé d'un facteur du GSE (short_rate, inflation, real_estate, equity), en écarts-types, sur une fenêtre d'années. Les autres facteurs suivent par la matrice de corrélation des chocs (market_assumptions, shock_correlations) : c'est l'espérance conditionnelle d'un vecteur gaussien, E[ε | ε_f décalé de m] = Σ[:, f]·m, sans autre valeur ajoutée à la main. Les ampleurs sont des « et si », pas des prévisions ; l'effet de chacune, mesuré, est dans effect.",
+  "validation": {
+    "validated_by": null,
+    "note": "Ampleurs proposées le 2026-12-17, à valider par Sébastien Gallet."
+  },
+  "scenarios": [
+    {
+      "id": "inflation_durable",
+      "label": "Inflation durable",
+      "factor": "inflation",
+      "magnitude_sd": 1.0,
+      "start_year": 0,
+      "years": 10,
+      "effect": "Mesuré (2 000 scénarios, graine 42, courbe 2018) : inflation de 2 % à 4 % pendant dix ans, puis retour vers 2 % ; par la corrélation, taux court plus haut de 3,5 points à dix ans et actions plus faibles d'environ 6 points par an les premières années."
+    },
+    {
+      "id": "taux_bas",
+      "label": "Taux bas durables",
+      "factor": "short_rate",
+      "magnitude_sd": -0.25,
+      "start_year": 0,
+      "years": 10,
+      "effect": "Mesuré : taux court plus bas de 1,5 point à dix ans, écart qui reste ensuite (retour à la moyenne quasi nul) ; actions plus fortes de 2 à 3 points par an les premières années, inflation plus basse de 0,3 point."
+    },
+    {
+      "id": "krach_actions",
+      "label": "Krach boursier",
+      "factor": "equity",
+      "magnitude_sd": -2.0,
+      "start_year": 0,
+      "years": 1,
+      "effect": "Mesuré : actions plus faibles de 36 points la première année ; par la corrélation, taux court plus haut de 0,7 point durablement et inflation plus haute de 0,7 point la première année."
+    },
+    {
+      "id": "immobilier_en_baisse",
+      "label": "Immobilier en baisse",
+      "factor": "real_estate",
+      "magnitude_sd": -1.0,
+      "start_year": 0,
+      "years": 5,
+      "effect": "Mesuré : rendement immobilier plus faible d'environ 1 point par an pendant cinq ans ; actions plus faibles de 2,4 points par an sur la même période."
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from investment_calculator.macro_scenarios import MacroScenario
 from investment_calculator.market_assumptions import load_market_assumptions
 from investment_calculator.modules import scenario_generator, user_profile
 from investment_calculator.modules.capital_tranches import Tranche, split_into_tranches
@@ -842,6 +843,7 @@ def run_projection(
     projects: Sequence[Project] = (),
     available_savings: float | None = None,
     budget: Mapping[str, Any] | None = None,
+    macro_scenario: MacroScenario | None = None,
 ) -> dict[str, Any]:
     """
     Projeter le profil sur les placements du catalogue choisi, par le plan par
@@ -907,6 +909,9 @@ def run_projection(
         'timestep': 1.0,
         'use_stochastic': USE_STOCHASTIC_GSE,
         'currency': 'EUR',
+        # Scénario macro « Et si… » (chantier GSE, phase C) : mêmes tirages que
+        # le central, chocs décalés par conditionnement gaussien.
+        'macro_scenario': macro_scenario,
     })
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
