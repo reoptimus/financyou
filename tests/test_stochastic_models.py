@@ -798,3 +798,50 @@ def test_fonds_obligataire_porte_un_risque_de_taux():
     # Une variation de taux de 1 point déplace le prix d'environ 6 % (duration).
     assert (total[:, 1:] - short).std(axis=0).min() > 0.02
     assert np.all(coupons[:, 1:] > -0.05)
+
+
+def test_lambda_taux_redonne_la_prime_de_terme():
+    """
+    λ taux est l'inverse de la prime de terme : σλ fois la moyenne de B(s) sur
+    10 ans, intégrée numériquement, doit redonner la prime demandée.
+    """
+    model = _eiopa_hull_white(n_scenarios=10, n_steps=11, extra_steps=1)
+    lam = model.rate_market_price_of_risk(0.0033, horizon=10.0)
+    s = np.linspace(0.0, 10.0, 100_001)
+    mean_B = np.trapezoid((1 - np.exp(-model.a * s)) / model.a, s) / 10.0
+    assert model.sigma * lam * mean_B == pytest.approx(0.0033, rel=1e-8)
+    assert model.rate_market_price_of_risk(0.0) == 0.0
+    with pytest.raises(ValueError, match="maturité"):
+        model.rate_market_price_of_risk(0.0033, horizon=0.0)
+
+
+def test_prime_de_terme_du_fonds_obligataire():
+    """
+    Avec λ taux, chaque période du fonds rapporte, en plus du rendement
+    risque-neutre, exp(σλ·dt·Σ w_k B(τ_k)) - 1 : exactement σλB(dt) pour une
+    obligation d'un pas, entre σλB(1 pas) et σλB(7 pas) pour sept pas. λ = 0
+    redonne le rendement risque-neutre.
+    """
+    np.random.seed(42)
+    model = _eiopa_hull_white(n_scenarios=500, n_steps=11, extra_steps=7)
+    results = model.generate_scenarios(filter_explosive=False)
+    lam = 0.3
+    B = (1 - np.exp(-model.a * np.arange(1, 8))) / model.a
+
+    rn_1, _ = model.bond_fund_returns(results['rt'], maturity_steps=1)
+    rw_1, _ = model.bond_fund_returns(results['rt'], 1, rate_market_price_of_risk=lam)
+    np.testing.assert_allclose(
+        np.log1p(rw_1[:, 1:]) - np.log1p(rn_1[:, 1:]), model.sigma * lam * B[0], atol=1e-12
+    )
+
+    rn_7, coupons_rn = model.bond_fund_returns(results['rt'], maturity_steps=7)
+    zero, _ = model.bond_fund_returns(results['rt'], 7, rate_market_price_of_risk=0.0)
+    np.testing.assert_array_equal(zero, rn_7)
+    rw_7, coupons_rw = model.bond_fund_returns(results['rt'], 7, rate_market_price_of_risk=lam)
+    excess = np.log1p(rw_7[:, 1:]) - np.log1p(rn_7[:, 1:])
+    # Courbe 2018 : coupons parfois négatifs, le poids du remboursement peut
+    # dépasser 1 sur un chemin ; la moyenne, elle, reste dans l'intervalle.
+    assert excess.min() > model.sigma * lam * B[0]
+    assert model.sigma * lam * B[0] < excess.mean() < model.sigma * lam * B[-1]
+    # Le coupon est fixé à l'émission : la prime passe par la variation de prix.
+    np.testing.assert_array_equal(coupons_rw, coupons_rn)

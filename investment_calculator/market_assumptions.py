@@ -158,6 +158,20 @@ class MarketAssumptions:
         return float(self.document["risk_premia"]["real_estate"]["value"])
 
     @property
+    def term_premium_10y(self) -> float:
+        """
+        Prime de terme du zéro-coupon 10 ans (monde réel), 0 si absente.
+
+        C'est une prime de RENDEMENT (rendement 10 ans moins moyenne des taux
+        courts attendus), pas un rendement excédentaire : le générateur en
+        déduit le prix de marché du risque de taux (HullWhiteModel.
+        rate_market_price_of_risk). Jamais pour un pricing ni un test de
+        martingalité.
+        """
+        term = self.document["risk_premia"].get("term")
+        return 0.0 if term is None else float(term["value"])
+
+    @property
     def equity_volatility(self) -> float:
         """Volatilité annualisée du rendement total actions (σ de Black-Scholes)."""
         return float(self.document["equity"]["volatility"])

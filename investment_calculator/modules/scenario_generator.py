@@ -579,7 +579,12 @@ class ScenarioGenerator:
         # bond_return était le taux court, sans duration ni risque de taux.
         # Le coupon n'est pas encore publié : le CTO impose toujours la part
         # positive du rendement total comme revenu (net_returns._distributed_yield).
-        bond_returns, _ = hw_model.bond_fund_returns(hw_results['rt'], bond_maturity_steps)
+        # Monde réel : prime de terme (chantier GSE, PR B1) par un λ sur le
+        # choc de taux, appliqué au seul fonds obligataire.
+        rate_lambda = hw_model.rate_market_price_of_risk(assumptions.term_premium_10y)
+        bond_returns, _ = hw_model.bond_fund_returns(
+            hw_results['rt'], bond_maturity_steps, rate_market_price_of_risk=rate_lambda
+        )
 
         # Step 7: Generate inflation (from correlated shocks)
         inflation_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'inflation')
@@ -775,6 +780,8 @@ class ScenarioGenerator:
                 ),
                 'equity_risk_premium': assumptions.equity_risk_premium,
                 'real_estate_risk_premium': assumptions.real_estate_risk_premium,
+                'term_premium_10y': assumptions.term_premium_10y,
+                'rate_market_price_of_risk': rate_lambda,
             },
             'model_versions': {
                 'gse': '2.0.0',

@@ -12,6 +12,10 @@
 
   "sources": [
     {
+      "label": "Hördahl, Sobrun et Turner (2016), « Low long-term interest rates as a global phenomenon », BIS Working Paper 574, tableau 1 : prime de terme nominale 10 ans de la zone euro par période (modèle macro-financier Hördahl et Tristani, rendements français à partir de 1999). Moyenne 2000-2015 pondérée par la durée des périodes : 0,33 %. https://www.bis.org/publications/working-paper-574-low-long-term-interest-rates-global-phenomenon.pdf",
+      "covers": ["risk_premia.term"]
+    },
+    {
       "label": "AUCUNE — extraction fidèle des littéraux qui figuraient en dur dans investment_calculator/modules/tax_engine.py avant l'étape 1.A.6. Aucune de ces valeurs n'a été vérifiée contre une source de marché réelle.",
       "covers": ["real_estate.rental_income_share", "real_estate.appreciation_share", "capital_gains_behavior.annual_realized_fraction"]
     },
@@ -227,6 +231,12 @@
       "range_low": 0.010,
       "range_high": 0.020,
       "method": "Spread direct vs OAT 10 ans (arithmétique). Résidentiel/mixte France, ≈150 points de base au-dessus du taux sans risque, source professionnelle (Newmark France, via MeilleureSCPI.com). Le marché immobilier professionnel dans son ensemble affiche des primes plus dispersées selon le segment (60 à plus de 300 pb) ; 150 pb correspond au résidentiel, pas aux bureaux prime ni aux segments les plus risqués."
+    },
+    "term": {
+      "value": 0.0033,
+      "range_low": -0.003,
+      "range_high": 0.024,
+      "method": "Prime de terme du zéro-coupon 10 ans (pas un rendement excédentaire). Hördahl, Sobrun et Turner (2016), « Low long-term interest rates as a global phenomenon », BIS Working Paper 574, tableau 1 : prime de terme nominale 10 ans de la zone euro (rendements français à partir de 1999), modèle macro-financier de Hördahl et Tristani (2014). Valeur retenue : moyenne pondérée par la durée des trois périodes en euros, 0,8 % (2000-2005), 0,4 % (2006-2010) et -0,3 % (2011-2015), soit 0,33 %. Fourchette : extrêmes du tableau, -0,3 % (2011-2015) et 2,4 % (1981-1989, Allemagne). Le générateur en déduit λ taux = prime / (σ × moyenne de B(s) sur 10 ans) avec les paramètres Hull-White calibrés."
     }
   }
 }
