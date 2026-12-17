@@ -92,6 +92,36 @@
       "covers": ["wrappers[per].withdrawal_rules", "wrappers[pea].withdrawal_rules"]
     },
     {
+      "label": "Service-public.fr F36526 — Plan d'épargne retraite (PER) individuel, fiscalité de la sortie (vérifié le 12 octobre 2026) : versements déduits au barème sans prélèvements sociaux, gains au PFU de 31,4 % (12,8 % + 18,6 %) ; rente : fraction soumise aux prélèvements sociaux selon l'âge",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36526/0",
+      "consulted_on": "2026-12-17",
+      "covers": ["wrappers[per].withdrawal_rules"]
+    },
+    {
+      "label": "impots.gouv.fr — Je fais garder mon jeune enfant à l'extérieur du domicile (mis à jour le 20/07/2026) : crédit de 50 % des sommes versées, dans la limite de 3 500 € par enfant de moins de 6 ans au 1er janvier, revenus 2025",
+      "url": "https://www.impots.gouv.fr/particulier/questions/je-fais-garder-mon-jeune-enfant-lexterieur-du-domicile-que-puis-je-deduire",
+      "consulted_on": "2026-12-17",
+      "covers": ["income_tax.child_tax_advantages.childcare_credit"]
+    },
+    {
+      "label": "Service-public.fr F9 — Frais de scolarité des enfants (vérifié le 15 avril 2026) : 61 € au collège, 153 € au lycée, 183 € dans le supérieur, enfant scolarisé au 31 décembre, revenus 2025",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F9",
+      "consulted_on": "2026-12-17",
+      "covers": ["income_tax.child_tax_advantages.schooling_reduction"]
+    },
+    {
+      "label": "Légifrance — CGI art. 31, I, 1°, i et j, version en vigueur depuis le 21 février 2026 (loi n° 2026-103, art. 47) : taux, terrain 20 %, base de l'ancien travaux compris, travaux d'au moins 30 %, plafond 8 000 € majoré de 2 000 € ou 4 000 €, engagement de 9 ans, achats jusqu'au 31 décembre 2028",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544761",
+      "consulted_on": "2026-12-17",
+      "covers": ["rental_income_regimes.private_landlord_amortization"]
+    },
+    {
+      "label": "Légifrance — CGI art. 156, I, 3°, version en vigueur depuis le 1er juillet 2026 : seuls les déficits fonciers résultant de « dépenses autres que les intérêts d'emprunt » s'imputent sur le revenu global (10 700 €) ; l'article ne vise pas l'amortissement des i et j de l'article 31",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373682",
+      "consulted_on": "2026-12-17",
+      "covers": ["rental_income_regimes.private_landlord_amortization.deficit_on_global_income"]
+    },
+    {
       "label": "economie.gouv.fr — Impôt : quelles sont les aides fiscales liées à la famille ? (crédit d'impôt frais de garde, réduction frais de scolarisation)",
       "url": "https://www.economie.gouv.fr/particuliers/aides-fiscales-impot-famille",
       "consulted_on": "2026-11-18",
@@ -151,7 +181,9 @@
     "STATUT BROUILLON : les valeurs de ce fichier ont été rédigées par un agent et n'ont pas encore été confrontées à des cas d'or par un humain. Ne pas utiliser en production (le chargeur le refuse par défaut).",
     "Correction hors règle du millésime (à approuver par SebG, PR du 2026-12-13) : la LFSS pour 2026 (loi n° 2025-1403 du 30 décembre 2025, art. 12 ; CSS art. L136-8) porte la CSG sur les revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % : social_contributions.investment_income.rate et flat_tax.social_rate valent désormais 0,186 (PFU 31,4 %). Restent à 17,2 % (social_contributions.investment_income_reduced, règles social_rate « reduced ») : l'assurance-vie, les revenus fonciers et les plus-values immobilières. Le PEA et le PER (bancaire comme assurantiel, selon le BOSS de mai 2026 lu par une source secondaire) suivent le taux général. La part déductible de la CSG reste de 6,8 %. Valeur précédente : 0,172 partout. Les simulations archivées calculées avec l'ancienne valeur ne sont pas rejouables à l'identique.",
     "PEA : la hausse de CSG ne frappe que les gains acquis depuis le 1er janvier 2026 ; ceux acquis avant restent à 17,2 %. Le moteur applique 18,6 % à tout le gain, ce qui surestime légèrement les prélèvements sur un PEA ouvert avant 2026 qui a déjà des plus-values.",
-    "PER : à la sortie en capital, les prélèvements sociaux ne frappent que la part de gain ; le moteur les applique à tout le retrait (taxable_base full_withdrawal), ce qui les surestime. Non corrigé ici.",
+    "Correction hors règle du millésime (demandée par SebG le 2026-12-17, PR « petits restes fiscaux ») : la sortie en capital du PER (versements déduits) était décrite par une seule assiette, la totalité du retrait, au barème et aux prélèvements sociaux. Elle est désormais scindée (taxable_base contributions_and_gain) : la part de versements au barème sans prélèvements sociaux, la part de gain au prélèvement forfaitaire (12,8 %) et aux prélèvements sociaux (18,6 %), selon service-public F36526. Valeur précédente : social_rate standard et taxable_base full_withdrawal. Aucun calcul du moteur ne lisait cette règle (le PER lève NotImplementedError dans wrapper_tax) : aucune simulation archivée n'en dépend.",
+    "PER, sortie en rente (versements déduits) : l'impôt sur le revenu suit les pensions, avec un abattement de 10 % plafonné, et les prélèvements sociaux ne portent que sur une fraction de la rente fixée selon l'âge au premier versement (70 % avant 50 ans, 50 % de 50 à 59 ans, 40 % de 60 à 69 ans, 30 % au-delà ; service-public F36526). La règle « Sortie en rente » applique encore le barème et les prélèvements sociaux à toute la rente, ce qui surestime l'impôt. Non corrigé : le schéma ne sait pas décrire une fraction selon l'âge, et le moteur ne modélise pas la rente.",
+    "PER, sortie en capital : le prélèvement forfaitaire sur les gains peut être remplacé par le barème sur option globale (CGI art. 200 A, 2), non modélisée ; le PER alimenté par des versements non déduits (versements exonérés à la sortie) ne l'est pas non plus.",
     "Plafonnement du quotient familial : seul le cas général (CGI art. 197 I-2°) est modélisé (household_quotient.cap_per_half_share, TaxRegime.income_tax_due). Les plafonds et réductions complémentaires des cas particuliers (parent isolé, veuf avec enfant à charge, garde alternée au quart de part, invalides ou anciens combattants) ne le sont pas.",
     "Contribution différentielle sur les hauts revenus (CDHR, art. 224 CGI) : son existence et ses paramètres pour les revenus 2025 n'ont pas pu être confirmés auprès d'une source primaire consultée directement — voir docs/validation/1a-cas-d-or.md. Elle n'est donc pas modélisée, à la différence de la CEHR (art. 223 sexies, income_tax.surtaxes) qui l'est.",
     "PER : le plafond de déduction dépend des revenus professionnels de l'année précédente et n'est pas modélisable par une constante ; une formule est proposée (wrappers[per].contribution_deduction_formula), mais les paramètres propres aux travailleurs non salariés (tns_base_rate, tns_upper_band_rate, année de référence du PASS retenue) n'ont pas pu être confirmés sur le texte BOFiP intégral — confiance faible sur ce point précis, voir le rapport de validation.",
@@ -160,8 +192,8 @@
     "Revenus fonciers : rental_income_regimes porte les paramètres du micro-foncier et du régime réel, mais aucune méthode du moteur ne les consomme encore — la catégorie « revenu locatif récurrent » n'est pas intégrée au calcul. Le déficit foncier et les dispositifs de défiscalisation immobilière ne sont pas modélisés au-delà des plafonds portés ici.",
     "Prélèvement forfaitaire non libératoire acompte et sa régularisation non modélisés (sans effet sur un résultat annuel, mais sur la trésorerie oui).",
     "Correction hors règle du millésime (exception validée par SebG le 2026-10-25) : la surtaxe sur les plus-values immobilières élevées était décrite par tranches marginales (capital_gains.real_estate.surtax_brackets), ce que contredit le BOFiP (BOI-RFPI-TPVIE-20, § 70) : le taux s'applique au montant total de la plus-value, avec un lissage près de chaque seuil. Elle est désormais décrite par capital_gains.real_estate.surtax_schedule. Aucun calcul ne lisait l'ancien champ : aucune simulation archivée n'en dépend.",
-    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : income_tax.child_tax_advantages porte le crédit d'impôt pour frais de garde (CGI art. 200 quater B) et la réduction pour frais de scolarisation (CGI art. 199 quater F). Aucun calcul ne lisait ces champs avant cet ajout : aucune simulation archivée n'en dépend. Les âges d'entrée au collège, au lycée et dans le supérieur sont des âges usuels : la loi retient la scolarisation au 31 décembre. Le rattachement d'un enfant majeur (moins de 21 ans, ou moins de 25 ans s'il étudie) et la déduction d'une pension alimentaire versée à un enfant majeur ne sont pas modélisés.",
-    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout.",
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : income_tax.child_tax_advantages porte le crédit d'impôt pour frais de garde (CGI art. 200 quater B) et la réduction pour frais de scolarisation (CGI art. 199 quater F). Aucun calcul ne lisait ces champs avant cet ajout : aucune simulation archivée n'en dépend. Les âges d'entrée au collège, au lycée et dans le supérieur sont des âges usuels : la loi retient la scolarisation au 31 décembre. Le rattachement d'un enfant majeur (moins de 21 ans, ou moins de 25 ans s'il étudie) et la déduction d'une pension alimentaire versée à un enfant majeur ne sont pas modélisés. Vérification du 2026-12-17 sur des sources officielles (impots.gouv.fr, mis à jour le 20/07/2026 ; service-public F9, vérifié le 15/04/2026, revenus 2025) : les cinq valeurs concordent (50 %, 3 500 €, moins de 6 ans au 1er janvier ; 61, 153 et 183 €). La résidence alternée (plafond et montants divisés par deux) n'est pas modélisée.",
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs à valider par SebG) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout. Vérification du 2026-12-17 sur le texte en vigueur (Légifrance, CGI art. 31, I, 1°, i et j, et art. 156, I, 3°) : toutes les valeurs concordent (taux, terrain 20 %, travaux 30 %, plafond 8 000 € majoré de 2 000 € ou 4 000 €, 9 ans, 2028). La base de l'ancien comprend les travaux : le moteur amortit la valeur du bien saisie, qui doit donc les inclure. L'article 156 n'ouvre l'imputation sur le revenu global qu'aux déficits résultant de « dépenses autres que les intérêts d'emprunt » et ne vise pas l'amortissement : cette lecture conforte deficit_on_global_income false, sans la trancher (aucun commentaire BOFiP trouvé). La rupture de l'engagement de 9 ans entraîne la reprise des amortissements (non modélisée).",
     "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération).",
     "Ajout hors règle du millésime (demandé par SebG le 2026-12-12 ; valeurs validées par SebG le 2026-12-13, income_tax.care_home_reduction.validation) : income_tax.care_home_reduction porte la réduction d'impôt pour frais de dépendance et d'hébergement en établissement (CGI art. 199 quindecies). Aucun calcul ne la comptait avant sa validation : aucune simulation archivée n'en dépend. Le moteur suppose que le reste à charge saisi est déjà net des aides (APA, aide au logement) et que l'établissement ouvre droit à la réduction (Ehpad, unité de soins de longue durée).",
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998. Ajout du 2026-12-11 (PR 5 du même plan ; règle validée par SebG le 2026-12-11, inheritance.social_contributions_at_death.validation) : prélèvements sociaux dus au décès sur les gains de l'assurance-vie et du PEA, au taux de social_contributions.investment_income. Depuis le 2026-12-13, le taux suit l'enveloppe : 17,2 % sur l'assurance-vie, 18,6 % sur le PEA (relèvement de la CSG par la LFSS 2026)."
@@ -359,11 +391,12 @@
       "growth_taxed_annually": false,
       "withdrawal_rules": [
         {
-          "label": "Sortie en capital à la retraite, versements déduits à l'entrée",
+          "label": "Sortie en capital à la retraite, versements déduits à l'entrée : versements au barème sans prélèvements sociaux, gains au prélèvement forfaitaire et aux prélèvements sociaux",
           "when": { "exit_form": "lump_sum" },
           "income_tax_rate": "progressive",
-          "social_rate": "standard",
-          "taxable_base": "full_withdrawal"
+          "social_rate": "none",
+          "taxable_base": "contributions_and_gain",
+          "gain_part": { "income_tax_rate": "flat_tax", "social_rate": "standard" }
         },
         {
           "label": "Sortie en rente",
