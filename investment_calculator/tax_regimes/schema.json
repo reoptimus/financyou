@@ -171,6 +171,7 @@
           "additionalProperties": false,
           "description": "Avantages fiscaux qui dépendent de l'âge des enfants à charge, en plus des parts du quotient familial.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "childcare_credit": {
               "type": "object",
               "additionalProperties": false,
@@ -425,6 +426,7 @@
           "required": ["land_share", "rates", "annual_cap", "cap_increase", "cap_increase_min_rent_share", "eligible_purchase_until", "deficit_on_global_income"],
           "description": "Déduction au titre de l'amortissement d'un logement loué nu à loyer encadré (statut du bailleur privé), au régime réel.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "reference": { "type": "string" },
             "land_share": { "$ref": "#/$defs/rate", "description": "Part forfaitaire du terrain, non amortissable, dans le prix net de frais." },
             "rates": {
