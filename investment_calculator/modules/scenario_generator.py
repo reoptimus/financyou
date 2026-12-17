@@ -792,11 +792,24 @@ class ScenarioGenerator:
             'random_seed': self.random_seed
         }
 
+        # Entrées de valorisation (chantier GSE, PR B2) : un bien loué se
+        # valorise scénario par scénario avec les taux Hull-White et l'indice
+        # immobilier de rendement total (stochastic_models.leased_property).
+        # Grille complète des modèles : colonne 0 = t = 0.
+        valuation = {
+            'hull_white': hw_model,
+            'short_rates': hw_results['rt'],
+            'deflators': hw_results['deflators'],
+            'real_estate_log_returns': re_results['total_returns'],
+            'real_estate_log_returns_rn': re_results_rn['total_returns'],
+        }
+
         return {
             'scenarios': scenarios_df,
             'deflators': deflators_df,
             'metadata': metadata,
-            'diagnostics': diagnostics
+            'diagnostics': diagnostics,
+            'valuation': valuation,
         }
 
     #: Courbe réelle par défaut, utilisée quand l'appelant n'en spécifie pas.
