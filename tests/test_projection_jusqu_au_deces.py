@@ -281,13 +281,22 @@ def test_l_ecran_dit_ce_que_les_enfants_recevraient() -> None:
                     "Reçu après droits"]
 
 
-def test_les_sommes_transmises_sont_placees_pour_les_enfants() -> None:
+def test_les_sommes_transmises_sont_placees_pour_les_enfants(monkeypatch) -> None:
     """
     Avec des enfants, les tranches gardées jusqu'au décès ont leur propre
     répartition (clé None) ; les enfants reçoivent davantage en médiane, et
     l'assurance-vie versée reste sous l'abattement de chaque parent.
+
+    Scénarios du GSE simple (PR B3) : sur la courbe 2018 du GSE stochastique,
+    le fonds euros au-delà de l'abattement (20 %) rapporte encore plus que les
+    autres placements, et l'optimiseur dépasse l'abattement. Ce test porte sur
+    le mécanisme de la borne, pas sur un niveau de taux.
     """
     import numpy as np
+
+    import web_ui.pipeline as pipeline
+
+    monkeypatch.setattr(pipeline, 'USE_STOCHASTIC_GSE', False)
 
     budget = {**BUDGET, 'children_ages': [10, 12], 'children_end_age': 20}
     results = run_projection(build_profile_config({**FORM, 'death_age': 85}),

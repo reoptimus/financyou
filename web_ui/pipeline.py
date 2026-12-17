@@ -824,6 +824,13 @@ def resampling_batches(num_scenarios: int) -> int | None:
     return batches if batches >= 2 else None
 
 
+#: GSE de l'application (chantier GSE, PR B3, ADR 0008) : le GSE stochastique,
+#: risque-neutre (Hull-White, Black-Scholes, immobilier RN-IMO) passé en monde
+#: réel par les primes de risque. Le mode simple, aux pondérations écrites en
+#: dur, ne sert plus qu'aux tests rapides de la bibliothèque.
+USE_STOCHASTIC_GSE = True
+
+
 def run_projection(
     profile_config: dict[str, Any],
     *,
@@ -898,7 +905,8 @@ def run_projection(
         'num_scenarios': num_scenarios,
         'time_horizon': horizon,
         'timestep': 1.0,
-        'use_stochastic': False,
+        'use_stochastic': USE_STOCHASTIC_GSE,
+        'currency': 'EUR',
     })
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
