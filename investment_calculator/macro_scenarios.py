@@ -34,8 +34,22 @@ MACRO_SCENARIOS_DIR = Path(__file__).parent / "macro_scenarios"
 
 @dataclass(frozen=True)
 class MacroScenario:
-    """Décalage de ``magnitude_sd`` écarts-types du choc de ``factor``, années
-    ``start_year`` à ``start_year + years - 1`` (année 0 = la première)."""
+    """
+    Décalage de ``magnitude_sd`` écarts-types du choc de ``factor``, années
+    ``start_year`` à ``start_year + years - 1`` (année 0 = la première).
+
+    Avec ``recovery_years`` > 0, le choc est suivi d'un retour : pendant les
+    ``recovery_years`` années suivantes, le choc est décalé en sens inverse de
+    ``magnitude_sd × years / recovery_years`` par an. Le décalage cumulé revient
+    à zéro : en moyenne, le niveau (indice actions, prix de l'immobilier)
+    rejoint le scénario central au bout du retour.
+
+    ``magnitude_basis`` dit comment lire l'ampleur : ``"per_year"`` (défaut),
+    ``magnitude_sd`` écarts-types chaque année ; ``"window"``, ``magnitude_sd``
+    écarts-types du choc cumulé sur toute la fenêtre, soit
+    ``magnitude_sd / √years`` par an (un événement à 2 écarts-types sur
+    15 ans, et non 2 écarts-types chaque année pendant 15 ans).
+    """
 
     id: str
     label: str
@@ -44,6 +58,8 @@ class MacroScenario:
     start_year: int
     years: int
     effect: str = ""
+    recovery_years: int = 0
+    magnitude_basis: str = "per_year"
 
     def __post_init__(self) -> None:
         if self.years < 1 or self.start_year < 0:
@@ -51,17 +67,52 @@ class MacroScenario:
                 f"Scénario « {self.id} » : fenêtre de {self.years} an(s) à partir de "
                 f"l'année {self.start_year}. Donnez au moins un an, à partir de l'année 0."
             )
+        if self.recovery_years < 0:
+            raise ValueError(
+                f"Scénario « {self.id} » : retour sur {self.recovery_years} an(s). "
+                "Donnez 0 (pas de retour) ou un nombre d'années positif."
+            )
+        if self.magnitude_basis not in ("per_year", "window"):
+            raise ValueError(
+                f"Scénario « {self.id} » : magnitude_basis « {self.magnitude_basis} » "
+                "inconnu. Valeurs possibles : per_year, window."
+            )
         if not np.isfinite(self.magnitude_sd):
             raise ValueError(f"Scénario « {self.id} » : ampleur non finie.")
 
-    def window(self, n_dates: int, dt: float) -> np.ndarray:
-        """Masque des dates (n_dates,) dont le choc est décalé ; date 0 exclue."""
+    def _between(self, n_dates: int, dt: float, first: float, last: float) -> np.ndarray:
         times = dt * np.arange(n_dates)
         # Le choc de la date t_i couvre ]t_{i-1}, t_i] : année k = ]k, k + 1].
         start = times - dt
-        return (times > 0) & (start >= self.start_year - 1e-9) & (
-            start < self.start_year + self.years - 1e-9
-        )
+        return (times > 0) & (start >= first - 1e-9) & (start < last - 1e-9)
+
+    def window(self, n_dates: int, dt: float) -> np.ndarray:
+        """Masque des dates (n_dates,) du choc ; date 0 exclue."""
+        return self._between(n_dates, dt, self.start_year, self.start_year + self.years)
+
+    def recovery_window(self, n_dates: int, dt: float) -> np.ndarray:
+        """Masque des dates (n_dates,) du retour (vide sans retour)."""
+        end = self.start_year + self.years
+        return self._between(n_dates, dt, end, end + self.recovery_years)
+
+    @property
+    def annual_magnitude_sd(self) -> float:
+        """Décalage du choc normé par an pendant le choc, en écarts-types."""
+        if self.magnitude_basis == "window":
+            return self.magnitude_sd / float(np.sqrt(self.years))
+        return self.magnitude_sd
+
+    @property
+    def recovery_magnitude_sd(self) -> float:
+        """Décalage annuel pendant le retour, de signe opposé au choc."""
+        if self.recovery_years == 0:
+            return 0.0
+        return -self.annual_magnitude_sd * self.years / self.recovery_years
+
+    def profile(self, n_dates: int, dt: float) -> np.ndarray:
+        """Décalage du choc normé du facteur, en écarts-types par an, date par date."""
+        return (self.annual_magnitude_sd * self.window(n_dates, dt)
+                + self.recovery_magnitude_sd * self.recovery_window(n_dates, dt))
 
     def independent_shock_shift(
         self, cholesky: np.ndarray, factors: list[str], n_dates: int, dt: float
@@ -83,15 +134,19 @@ class MacroScenario:
         row = np.asarray(cholesky, dtype=float)[factors.index(self.factor), :]
         # Un décalage de m écarts-types par an, réparti sur des pas de dt :
         # m·√dt par pas, pour que la somme sur un an décale de m écarts-types.
-        per_step = self.magnitude_sd * np.sqrt(dt)
-        return np.outer(row * per_step, self.window(n_dates, dt).astype(float))
+        return np.outer(row, self.profile(n_dates, dt) * np.sqrt(dt))
 
 
 def conditional_shock_means(scenario: MacroScenario, correlation: np.ndarray,
                             factors: list[str]) -> dict[str, float]:
-    """Moyenne attendue de chaque choc corrélé dans la fenêtre : Σ[:, f]·m (pas annuel)."""
+    """
+    Moyenne attendue de chaque choc corrélé pendant le choc : Σ[:, f]·m (pas
+    annuel). Pendant le retour, la moyenne est la même multipliée par
+    ``recovery_magnitude_sd / magnitude_sd``.
+    """
     column = np.asarray(correlation, dtype=float)[:, factors.index(scenario.factor)]
-    return {name: float(column[k] * scenario.magnitude_sd) for k, name in enumerate(factors)}
+    return {name: float(column[k] * scenario.annual_magnitude_sd)
+            for k, name in enumerate(factors)}
 
 
 @cache

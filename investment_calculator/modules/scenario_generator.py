@@ -95,7 +95,7 @@ logger = logging.getLogger(__name__)
 MARTINGALE_MAX_STANDARD_ERRORS = 4.0
 # Facteurs du chemin stochastique, dans l'ordre de la matrice des chocs : les
 # résidus Hull-White occupent la première place.
-SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity']
+SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity', 'real_estate_rate']
 # Écart relatif en deçà duquel un écart, même significatif, est jugé sans
 # portée : 0,5 % d'un prix. Au pas annuel, la discrétisation des taux laisse
 # un biais de cet ordre à 30 ans, que l'erreur type devient assez fine pour
@@ -247,7 +247,7 @@ class ScenarioGenerator:
 
     def _add_house_price_returns(
         self, scenarios_df: pd.DataFrame, n_scenarios: int, n_steps: int,
-        timestep: float, params: dict,
+        timestep: float, params: dict, shocks: np.ndarray | None = None,
     ) -> None:
         """
         Ajoute la colonne ``house_price_return`` : rendement nominal du prix d'un
@@ -255,6 +255,10 @@ class ScenarioGenerator:
 
         Les chocs viennent d'un générateur à part, de graine dérivée de
         ``random_seed`` : les autres séries gardent exactement leurs tirages.
+        Chemin stochastique : ``shocks`` est le choc immobilier du GSE (le
+        facteur real_estate est estimé sur l'indice Insee des logements
+        anciens) ; l'écart réel du prix suit alors les corrélations des chocs
+        et les scénarios macro.
         """
         seed = None if self.random_seed is None else self.random_seed + HOUSE_PRICE_SEED_OFFSET
         inflation = scenarios_df['inflation'].to_numpy().reshape(n_scenarios, n_steps)
@@ -264,7 +268,8 @@ class ScenarioGenerator:
             deviation_volatility=params['house_price_deviation_volatility'],
             mean_reversion=params['house_price_mean_reversion'],
             timestep=timestep,
-            rng=np.random.default_rng(seed),
+            rng=None if shocks is not None else np.random.default_rng(seed),
+            shocks=shocks,
         )
         scenarios_df['house_price_return'] = returns.reshape(-1)
 
@@ -574,7 +579,8 @@ class ScenarioGenerator:
         )
 
         re_price_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'real_estate')
-        re_rental_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'inflation')
+        # Choc propre du processus auxiliaire r2, comme alea_r2 d'ImmoHW_V2.R.
+        re_rental_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'real_estate_rate')
 
         # Le drift d'ImmoHW_V2.R ne corrige ni la convexité ni la covariance
         # avec les taux ; celui-ci rend l'indice déflaté martingale, calculé
@@ -584,7 +590,7 @@ class ScenarioGenerator:
             P0t,
             n_dates,
             hw_model.log_deflator_loadings(),
-            corr_gen.shock_covariances(['short_rate', 'real_estate', 'inflation']),
+            corr_gen.shock_covariances(['short_rate', 'real_estate', 'real_estate_rate']),
         )
 
         re_results = re_model.generate_returns(
@@ -749,7 +755,9 @@ class ScenarioGenerator:
             'real_estate_return': real_estate_returns_list,
             'inflation': inflation_rates_list,
         })
-        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params)
+        # Période k : colonne k du choc immobilier, comme l'inflation.
+        self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params,
+                                      shocks=re_price_shocks[:, 1:])
 
         # Create deflators DataFrame
         # Colonne t_k = D(k*dt), fin de la période k ; D(0) = 1 n'est pas repris.

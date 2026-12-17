@@ -339,7 +339,11 @@ class MarketAssumptions:
             )
         rho_re = (self.real_estate_rate_correlation if rate_real_estate_correlation is None
                   else float(rate_real_estate_correlation))
-        values: dict[frozenset[str], float] = {frozenset(("short_rate", "real_estate")): rho_re}
+        # ImmoHW_V2.R applique le même rho au choc de prix et au choc de r2.
+        values: dict[frozenset[str], float] = {
+            frozenset(("short_rate", "real_estate")): rho_re,
+            frozenset(("short_rate", "real_estate_rate")): rho_re,
+        }
         for entry in self.document["shock_correlations"]["pairs"]:
             key = frozenset(entry["pair"])
             if len(key) != 2 or key in values:
