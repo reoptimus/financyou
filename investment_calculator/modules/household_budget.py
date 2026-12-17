@@ -42,6 +42,15 @@ prototypes R) réduit le salaire d'un adulte pendant une période, à la part
 travaillée saisie par l'utilisateur. Les dépenses courantes restent déduites
 de la situation déclarée, sans ces changements.
 
+Dépenses qui suivent revenus et patrimoine (:class:`WealthDrivenExpenses`) :
+au choix de l'utilisateur, les dépenses courantes suivent la règle du papier
+FinancYou, ``C = a·Y + b·W`` (:mod:`benchmark_consumption`) : Y est le revenu
+disponible de l'année (salaires et pensions moins impôt), W le capital
+financier en début d'année, b la propension à consommer le patrimoine
+(Arrondel, Lamarche et Savignac 2015) et a est calé pour redonner les
+dépenses de l'année 0. W suit l'épargne libre du budget lui-même, d'où un
+calcul année après année.
+
 Limites déclarées (``KNOWN_GAPS``) : les prestations familiales ne sont pas
 comptées. Les pensions alimentaires ne sont pas portées. Un temps partiel ou
 un congé ne change ni la pension de retraite ni les allocations.
@@ -57,6 +66,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from investment_calculator.modules.benchmark_consumption import calibrate_income_propensity
 from investment_calculator.modules.household_loans import Loan, loans_total
 from investment_calculator.modules.household_tax import (
     care_home_tax_advantages,
@@ -78,8 +88,8 @@ from investment_calculator.tax_regime import TaxRegime
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "Earner", "FutureChild", "WorkChange", "earner_income",
-           "household_budget"]
+__all__ = ["KNOWN_GAPS", "WEALTH_DRIVEN_GAPS", "Earner", "FutureChild",
+           "WealthDrivenExpenses", "WorkChange", "earner_income", "household_budget"]
 
 KNOWN_GAPS = [
     "Les prestations familiales (allocations, aides à la garde) ne sont pas comptées.",
@@ -88,6 +98,51 @@ KNOWN_GAPS = [
     "reste calculée sur un salaire à temps plein, et les allocations (congé parental, "
     "chômage) ne sont pas comptées.",
 ]
+
+WEALTH_DRIVEN_GAPS = [
+    "Dépenses qui suivent revenus et patrimoine : le patrimoine W de la règle est le "
+    "capital financier de la courbe du plan (épargne disponible, épargne libre cumulée, "
+    "projets payés), revalorisé à l'inflation sans rendement réel. Le rendement réel des "
+    "placements n'y entre pas : W, donc les dépenses, sont sous-estimés quand les "
+    "placements battent l'inflation.",
+    "Dépenses qui suivent revenus et patrimoine : la résidence principale et les biens "
+    "loués ne comptent que pour le rang de patrimoine qui fixe b ; b ne s'applique ensuite "
+    "qu'au capital financier, alors qu'Arrondel et al. (2015) l'estiment sur le patrimoine "
+    "net total.",
+    "Dépenses qui suivent revenus et patrimoine : b est lu une fois, au rang du patrimoine "
+    "net d'aujourd'hui parmi les ménages (enquête Patrimoine 2021, euros de 2021), puis "
+    "gardé constant ; l'estimation porte sur l'enquête 2010 et la consommation non durable.",
+]
+
+
+@dataclass(frozen=True)
+class WealthDrivenExpenses:
+    """
+    Dépenses courantes qui suivent revenus et patrimoine : ``C = a·Y + b·W``.
+
+    Attributes:
+        wealth_propensity: b, propension à consommer le patrimoine
+            (:func:`benchmark_consumption.wealth_propensity_by_rank`).
+        initial_wealth: W de l'année 0, capital financier déjà disponible, en
+            euros.
+        wealth_outflows: sorties du capital de chaque année 0 à ``horizon``
+            (projets payés), en euros de chaque année ; aucune si vide.
+    """
+
+    wealth_propensity: float
+    initial_wealth: float
+    wealth_outflows: tuple[float, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.wealth_propensity) or not 0 <= self.wealth_propensity <= 1:
+            raise ValueError(
+                f"Propension à consommer le patrimoine de {self.wealth_propensity} : donnez "
+                "une valeur entre 0 et 1 (0,01 pour 1 % du patrimoine par an)."
+            )
+        if not math.isfinite(self.initial_wealth):
+            raise ValueError(
+                f"Patrimoine de départ invalide ({self.initial_wealth}) : saisissez un montant."
+            )
 
 
 @dataclass(frozen=True)
@@ -236,6 +291,7 @@ def household_budget(
     rental_regime: str = "micro_foncier",
     inflation: float = 0.0,
     care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
+    wealth_driven: WealthDrivenExpenses | None = None,
 ) -> pd.DataFrame:
     """
     Budget du foyer, une ligne par année de 0 à ``horizon``.
@@ -287,6 +343,14 @@ def household_budget(
             chaque revenu s'y ajoute ; les crédits restent fixes en euros ;
             barème, seuils et plafonds du régime sont revalorisés comme les prix.
             0 : aucun montant ne suit l'inflation.
+        wealth_driven: les dépenses courantes suivent revenus et patrimoine
+            (:class:`WealthDrivenExpenses`), à la place de dépenses constantes.
+            Incompatible avec ``expenses_follow_income`` et
+            ``retirement_expenses_ratio``. Les dépenses de l'année 0 restent
+            celles de la situation déclarée ; ensuite
+            ``dépenses_t = (a·Y_t + b·max(W_t, 0)) × unités_t / unités_0``, où
+            Y_t = salaires + pensions − impôt et
+            ``W_{t+1} = W_t·(1 + inflation) + épargne libre_t − sorties_t``.
 
     Returns:
         Colonnes ``salaries``, ``pensions``, ``income_tax`` (loyers compris),
@@ -295,7 +359,8 @@ def household_budget(
         ``rental_social_tax``, ``down_payments``, ``free_savings`` et
         ``care_home_reduction`` (part de l'impôt effacée par la réduction
         pour frais d'Ehpad, dans la limite de l'impôt dû ; déjà déduite de
-        ``income_tax``).
+        ``income_tax``). Avec ``wealth_driven``, aussi ``expense_wealth`` (W
+        de chaque année, en début d'année).
 
     Raises:
         ValueError: nombre d'adultes autre que 1 ou 2, ni ou à la fois dépenses
@@ -329,6 +394,17 @@ def household_budget(
                 "indiquez quand chacun part à la retraite."
             )
         retired_from = max(int(e.retirement_year or 0) for e in earners)
+    if wealth_driven is not None:
+        if expenses_follow_income or retirement_expenses_ratio is not None:
+            raise ValueError(
+                "Dépenses qui suivent revenus et patrimoine, avec des dépenses qui suivent "
+                "les revenus ou des dépenses à la retraite saisies : gardez un seul choix."
+            )
+        if wealth_driven.wealth_outflows and len(wealth_driven.wealth_outflows) != horizon + 1:
+            raise ValueError(
+                f"{len(wealth_driven.wealth_outflows)} sorties du capital pour {horizon + 1} "
+                "années : donnez une valeur par année, de 0 à l'horizon."
+            )
     if current_expenses is not None and current_expenses < 0:
         raise ValueError(
             f"Dépenses courantes de {current_expenses:,.0f} € par an : saisissez un "
@@ -395,6 +471,7 @@ def household_budget(
         expenses = expenses_0 * taxable / declared_taxable[0]
     else:
         expenses = expenses_0 * level
+    unit_ratio = np.ones(horizon + 1)
     if consumption_units is not None:
         units = np.asarray(consumption_units, dtype=float)
         if units.shape != (horizon + 1,) or not (units > 0).all():
@@ -402,7 +479,8 @@ def household_budget(
                 f"{units.size} unités de consommation pour {horizon + 1} années : donnez "
                 "une valeur positive par année, de 0 à l'horizon."
             )
-        expenses = expenses * units / units[0]
+        unit_ratio = units / units[0]
+        expenses = expenses * unit_ratio
     if retired_from is not None and retired_from <= horizon:
         expenses = np.asarray(expenses, dtype=float).copy()
         expenses[retired_from:] *= retirement_expenses_ratio
@@ -460,19 +538,65 @@ def household_budget(
     # Les avantages liés aux enfants passent avant la réduction pour l'Ehpad.
     care_used = np.minimum(care_reduction, np.maximum(tax - reduction, 0.0)) + care_credit
     tax = np.maximum(tax - reduction - care_reduction, 0.0) - credit - care_credit
-    free = taxable - tax - rent_paid - payments - expenses + rental - charges - social - down
+    before_expenses = taxable - tax - rent_paid - payments + rental - charges - social - down
+    wealth = None
+    if wealth_driven is not None:
+        expenses, wealth = _wealth_driven_expenses(
+            wealth_driven, expenses_0=expenses_0,
+            declared_income_0=float(declared_taxable[0] - declared_tax_0),
+            disposable=taxable - tax, before_expenses=before_expenses,
+            unit_ratio=unit_ratio, inflation=inflation,
+        )
+    free = before_expenses - expenses
     if (free < 0).any():
         logger.warning(
             "Épargne libre négative aux années %s : le foyer puise dans son capital.",
             np.flatnonzero(free < 0).tolist(),
         )
-    return pd.DataFrame(
-        {
-            "salaries": salaries, "pensions": pensions, "income_tax": tax,
-            "rent": rent_paid, "loan_payments": payments, "expenses": expenses,
-            "rental_income": rental, "property_charges": charges,
-            "rental_social_tax": social, "down_payments": down, "free_savings": free,
-            "care_home_reduction": care_used,
-        },
-        index=pd.RangeIndex(horizon + 1, name="year"),
-    )
+    columns = {
+        "salaries": salaries, "pensions": pensions, "income_tax": tax,
+        "rent": rent_paid, "loan_payments": payments, "expenses": expenses,
+        "rental_income": rental, "property_charges": charges,
+        "rental_social_tax": social, "down_payments": down, "free_savings": free,
+        "care_home_reduction": care_used,
+    }
+    if wealth is not None:
+        columns["expense_wealth"] = wealth
+    return pd.DataFrame(columns, index=pd.RangeIndex(horizon + 1, name="year"))
+
+
+def _wealth_driven_expenses(
+    rule: WealthDrivenExpenses, *, expenses_0: float, declared_income_0: float,
+    disposable: np.ndarray, before_expenses: np.ndarray, unit_ratio: np.ndarray,
+    inflation: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Dépenses ``(a·Y_t + b·max(W_t, 0)) × unités_t / unités_0`` et patrimoine W.
+
+    a est calé sur la situation déclarée de l'année 0 : a·Y_0 + b·W_0 redonne
+    ses dépenses courantes. W avance avec l'épargne libre qu'il produit lui-même.
+
+    Raises:
+        ValueError: revenu de l'année 0 nul, ou a hors de [0, 1] (le patrimoine
+            seul justifierait plus que les dépenses déclarées).
+    """
+    b = rule.wealth_propensity
+    try:
+        a = calibrate_income_propensity(declared_income_0, declared_income_0 - expenses_0,
+                                        rule.initial_wealth, b)
+    except ValueError as error:
+        raise ValueError(
+            f"Dépenses qui suivent revenus et patrimoine impossibles à caler : {error} "
+            "Choisissez plutôt des dépenses constantes ou qui suivent les revenus."
+        ) from error
+    n = len(disposable)
+    outflows = (np.asarray(rule.wealth_outflows, dtype=float) if rule.wealth_outflows
+                else np.zeros(n))
+    expenses = np.empty(n)
+    wealth = np.empty(n)
+    w = float(rule.initial_wealth)
+    for t in range(n):
+        wealth[t] = w
+        expenses[t] = (a * disposable[t] + b * max(w, 0.0)) * unit_ratio[t]
+        w = w * (1 + inflation) + before_expenses[t] - expenses[t] - outflows[t]
+    return expenses, wealth

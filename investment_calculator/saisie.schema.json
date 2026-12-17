@@ -156,6 +156,7 @@
         },
         "childcare_cost": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/amount"}], "description": "Frais de garde annuels d'un enfant de moins de 6 ans (€)."},
         "expenses_follow_income": {"type": "boolean", "description": "Les dépenses suivent l'évolution des revenus."},
+        "expenses_follow_wealth": {"type": "boolean", "description": "Les dépenses suivent revenus et patrimoine : règle C = a·Y + b·W du papier FinancYou (b d'Arrondel et al. 2015 selon le rang de patrimoine). Exclut expenses_follow_income et retirement_expenses_ratio. Absent : faux."},
         "current_expenses": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/amount"}], "description": "Dépenses courantes annuelles du foyer (€)."},
         "retirement_expenses_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 2, "description": "Dépenses à la retraite, en fraction des dépenses actuelles."}
       }
