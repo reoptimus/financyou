@@ -60,7 +60,13 @@ def test_projection_par_placement() -> None:
     assert plan['statistics']['withdrawals'] == []
 
 
-def test_le_profil_retraite_releve_l_aversion_des_courtes_durees() -> None:
+def test_le_profil_retraite_releve_l_aversion_des_courtes_durees(monkeypatch) -> None:
+    # Scénarios du GSE simple (PR B3) : sur la courbe 2018 du GSE stochastique,
+    # rien n'est risqué à un an même avec une aversion de 0,5 (taux courts
+    # négatifs), et le plancher n'a rien à relever. Ce test porte sur le relèvement.
+    import web_ui.pipeline as pipeline
+
+    monkeypatch.setattr(pipeline, 'USE_STOCHASTIC_GSE', False)
     plan = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
                           risk_aversion=0.5, retirement_profile='prudent')['plan']
     floors = plan['risk_aversion_by_horizon']
@@ -756,3 +762,14 @@ def test_le_financement_affiche_l_exigence() -> None:
     [row] = funding.itertuples()
     assert row.required == 0.95
     assert row.reached is True and row.funded_share >= 0.95
+
+
+def test_l_application_projette_sur_le_gse_stochastique() -> None:
+    """PR B3 (ADR 0008) : l'application tire ses scénarios du GSE stochastique en euros."""
+    results = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
+                             risk_aversion=5.0)
+    info = results['scenarios']['metadata']['calibration_info']
+    assert info['method'] == 'stochastic'
+    assert info['currency'] == 'EUR'
+    assert info['yield_curve_id'] == 'eiopa-fr-2018-04'
+    assert 'valuation' in results['scenarios']
