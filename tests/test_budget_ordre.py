@@ -55,4 +55,30 @@ def test_le_choix_des_depenses_qui_suivent_les_revenus_est_relu() -> None:
     app.session_state['page'] = 'Budget'
     app.run()
     assert not app.exception
-    assert app.checkbox(key='expenses_follow').value is True
+    assert app.radio(key='expenses_mode').value == 'income'
+
+
+def test_le_choix_des_depenses_qui_suivent_le_patrimoine_est_relu_et_enregistre() -> None:
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    app.session_state['form'] = dict(FORM)
+    app.session_state['budget'] = {
+        'earners': [{'taxable_income': 30_000.0, 'annual_growth': 0.01,
+                     'retirement_year': None, 'replacement_rate': None}],
+        'rent': 9_600.0, 'home': {'owner': False, 'value': None, 'loan': None},
+        'dependent_years': [], 'children_ages': [],
+        'children_end_age': None, 'future_children': [], 'childcare_cost': None,
+        'expenses_follow_income': False, 'expenses_follow_wealth': True,
+        'current_expenses': 20_000.0,
+    }
+    app.session_state['page'] = 'Budget'
+    app.run()
+    assert not app.exception
+    assert app.radio(key='expenses_mode').value == 'wealth'
+    app.radio(key='expenses_mode').set_value('constant').run()
+    app.radio(key='home_status').set_value('tenant')
+    app.number_input(key='home_rent').set_value(800.0)
+    app.button(key='save_budget').click().run()
+    assert not app.exception
+    budget = app.session_state['budget']
+    assert budget['expenses_follow_wealth'] is False
+    assert budget['expenses_follow_income'] is False

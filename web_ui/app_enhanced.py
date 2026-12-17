@@ -949,18 +949,30 @@ def page_budget():
              "et remboursements de crédits. Votre épargne en découle : revenus, moins "
              "impôt, loyer, crédits et dépenses.", format=EURO_FORMAT,
     )
-    follow = st.checkbox(
-        "Les dépenses suivent les revenus (sinon constantes)",
-        value=bool(saved.get('expenses_follow_income', False)), key="expenses_follow",
-        help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
-             "de vos revenus ?",
+    modes = {
+        'constant': "Restent constantes (au rythme des prix)",
+        'income': "Suivent vos revenus",
+        'wealth': "Suivent vos revenus et votre patrimoine",
+    }
+    saved_mode = ('wealth' if saved.get('expenses_follow_wealth')
+                  else 'income' if saved.get('expenses_follow_income') else 'constant')
+    mode = st.radio(
+        "Vos dépenses, dans les années à venir", list(modes), index=list(modes).index(saved_mode),
+        format_func=modes.get, key="expenses_mode",
+        help="Constantes : votre train de vie d'aujourd'hui, revalorisé comme les prix. "
+             "Revenus : il suit vos salaires puis votre pension. Revenus et patrimoine : "
+             "règle des modèles de ménages (dépenses = une part du revenu disponible + "
+             "une part du patrimoine financier, de 0,6 % à 3,7 % par an selon votre "
+             "patrimoine, d'après la Banque de France) ; plus votre épargne s'accumule, "
+             "plus vous dépensez. Cette année, vos dépenses restent celles saisies.",
     )
+    follow = mode == 'income'
     retirement_share = st.number_input(
         "Dépenses à la retraite, en % des dépenses actuelles (facultatif)", 0.0, 200.0,
         _as_percent(saved.get('retirement_expenses_ratio')), 5.0, key="retirement_expenses",
         help="Vide : les dépenses restent celles d'aujourd'hui. Rempli : elles changent "
              "quand le dernier adulte part à la retraite (moins de transport, plus de "
-             "santé...). Ne se combine pas avec « les dépenses suivent les revenus ».",
+             "santé...). Seulement avec des dépenses constantes.",
     )
     submitted = st.button("Enregistrer le budget", type="primary", key="save_budget")
     if submitted:
@@ -971,9 +983,9 @@ def page_budget():
             st.error("Renseignez les dépenses courantes annuelles du foyer : votre épargne "
                      "en découle.")
             return
-        if retirement_share is not None and follow:
+        if retirement_share is not None and mode != 'constant':
             st.error("Dépenses à la retraite saisies alors que les dépenses suivent déjà "
-                     "les revenus : décochez l'un ou videz l'autre.")
+                     "vos revenus : choisissez des dépenses constantes ou videz ce champ.")
             return
         if retirement_share is not None and any(e['retirement_year'] is None
                                                 for e in earners):
@@ -1000,7 +1012,8 @@ def page_budget():
             'earners': earners, 'rent': rent, 'home': home, 'dependent_years': years,
             'children_ages': ages, 'children_end_age': end_age,
             'future_children': coming, 'childcare_cost': childcare,
-            'expenses_follow_income': follow, 'current_expenses': expenses,
+            'expenses_follow_income': follow, 'expenses_follow_wealth': mode == 'wealth',
+            'current_expenses': expenses,
             'retirement_expenses_ratio': _percent(retirement_share),
         }
         st.success("Budget enregistré.")

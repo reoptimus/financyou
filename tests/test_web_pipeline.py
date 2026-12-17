@@ -374,6 +374,44 @@ def test_avec_les_depenses_saisies_l_epargne_en_decoule() -> None:
     assert first['free_savings'] != pytest.approx(3_600.0)
 
 
+def test_depenses_qui_suivent_revenus_et_patrimoine() -> None:
+    # Même foyer, mêmes dépenses de l'année 0 ; avec la règle C = a·Y + b·W, le
+    # patrimoine W est le capital de la courbe revalorisé à l'inflation.
+    from investment_calculator.modules.household_budget import WEALTH_DRIVEN_GAPS
+    from investment_calculator.modules.household_cash_flow import Project
+    config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
+    project = Project("Voiture", start_year=6, initial_payment=20_000.0, annual_payment=0.0,
+                      duration_years=0)
+    budget = {**BUDGET, 'current_expenses': 35_000.0}
+    constant = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                              risk_aversion=5.0, couple=True, budget=budget,
+                              projects=[project], available_savings=30_000.0)
+    driven = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                            risk_aversion=5.0, couple=True, projects=[project],
+                            budget={**budget, 'expenses_follow_wealth': True},
+                            available_savings=30_000.0)
+    table = driven['budget']['table']
+    assert table['expenses'].iloc[0] == pytest.approx(35_000.0)
+    assert table['free_savings'].iloc[0] == pytest.approx(
+        constant['budget']['table']['free_savings'].iloc[0])
+    # 30 000 € de capital, aucun logement : premier groupe d'Arrondel et al., b = 3,7 %.
+    assert driven['budget']['wealth_propensity'] == pytest.approx(0.037)
+    assert table['expense_wealth'].iloc[0] == pytest.approx(30_000.0)
+    # W suit l'épargne libre et le projet payé, au rythme de l'inflation.
+    inflation = load_market_assumptions().inflation_mean
+    outflow = np.zeros(len(table))
+    outflow[6] = 20_000.0 * (1 + inflation) ** 6
+    w = table['expense_wealth'].to_numpy()
+    np.testing.assert_allclose(
+        w[1:], w[:-1] * (1 + inflation) + table['free_savings'].to_numpy()[:-1] - outflow[:-1])
+    # La courbe du plan utilise bien l'épargne libre de la règle.
+    np.testing.assert_allclose(driven['capital_timeline']['capital'].diff().iloc[1:],
+                               (table['free_savings'] - outflow).iloc[1:])
+    assert set(WEALTH_DRIVEN_GAPS) <= set(driven['budget']['known_gaps'])
+    assert not set(WEALTH_DRIVEN_GAPS) & set(constant['budget']['known_gaps'])
+    assert constant['budget']['wealth_propensity'] is None
+
+
 def test_la_tranche_marginale_vient_du_budget() -> None:
     catalog = load_placement_catalog('fr-2026')
     expected = marginal_rate(

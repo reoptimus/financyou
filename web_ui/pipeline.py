@@ -23,6 +23,7 @@ import pandas as pd
 from investment_calculator.macro_scenarios import MacroScenario
 from investment_calculator.market_assumptions import load_market_assumptions
 from investment_calculator.modules import scenario_generator, user_profile
+from investment_calculator.modules.benchmark_consumption import wealth_propensity_by_rank
 from investment_calculator.modules.capital_tranches import Tranche, split_into_tranches
 from investment_calculator.modules.consumption_units import (
     household_units,
@@ -36,8 +37,10 @@ from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
+    WEALTH_DRIVEN_GAPS,
     Earner,
     FutureChild,
+    WealthDrivenExpenses,
     WorkChange,
     household_budget,
 )
@@ -162,6 +165,7 @@ def build_budget(
     budget: Mapping[str, Any], *, catalog: PlacementCatalog, horizon: int,
     annual_savings_now: float | None = None, inflation: float = 0.0,
     care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
+    wealth_driven: WealthDrivenExpenses | None = None,
 ) -> pd.DataFrame:
     """
     Budget du foyer à partir de la saisie de la page Budget.
@@ -186,6 +190,9 @@ def build_budget(
 
     ``care_home_costs`` : frais d'Ehpad de chaque personne hébergée, en euros
     d'aujourd'hui (voir :func:`care_home_costs`), pour la réduction d'impôt.
+
+    ``wealth_driven`` : dépenses qui suivent revenus et patrimoine (voir
+    :func:`wealth_driven_rule`), quand ``budget['expenses_follow_wealth']``.
 
     Raises:
         ValueError: saisie refusée par :mod:`household_budget` ; le message dit
@@ -231,8 +238,52 @@ def build_budget(
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
         inflation=inflation,
         care_home_costs=care_home_costs,
+        wealth_driven=wealth_driven,
     )
     return table
+
+
+def net_wealth_today(budget: Mapping[str, Any], financial_wealth: float) -> float:
+    """
+    Patrimoine net d'aujourd'hui, qui situe le foyer parmi les ménages.
+
+    Capital financier, plus la résidence principale (valeur moins capital
+    restant dû) et les biens loués achetés cette année (valeur moins somme
+    empruntée). Les achats à venir n'y sont pas.
+    """
+    total = float(financial_wealth)
+    home = budget.get('home')
+    if home and home.get('owner'):
+        total += float(home['value'])
+        loan = home_loan(home)
+        if loan is not None:
+            total -= float(loan_schedule(loan, 1)['outstanding'].iloc[0])
+    for row in budget.get('properties', []):
+        if int(row['purchase_year']) == 0:
+            total += float(row['market_value']) - (float(row['price'])
+                                                   - float(row['down_payment']))
+    return total
+
+
+def wealth_driven_rule(
+    budget: Mapping[str, Any], *, financial_wealth: float, projects: Sequence[Project],
+    horizon: int,
+) -> WealthDrivenExpenses:
+    """
+    Règle ``C = a·Y + b·W`` du papier pour les dépenses du budget.
+
+    b se lit au rang du patrimoine net d'aujourd'hui (:func:`net_wealth_today`)
+    parmi les ménages (Arrondel, Lamarche et Savignac 2015, tableau 4 A, choix
+    de seb du 2026-12-13). W part du capital financier (épargne disponible et
+    épargne déjà placée) et perd chaque année les sorties des projets.
+    """
+    outflows = np.zeros(horizon + 1)
+    for project in projects:
+        outflows += project_flows(project, horizon)
+    return WealthDrivenExpenses(
+        wealth_propensity=wealth_propensity_by_rank(net_wealth_today(budget, financial_wealth)),
+        initial_wealth=float(financial_wealth), wealth_outflows=tuple(outflows.tolist()),
+    )
 
 
 CARE_HOME_NOT_COUNTED = (
@@ -927,6 +978,7 @@ def run_projection(
         projects = [replace(p, duration_years=horizon - p.start_year)
                     if p.care_home and p.start_year < horizon else p for p in projects]
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
+    holdings = profile_holdings(profile_results['validated_profile'])
     results: dict[str, Any] = {
         'scenarios': scenario_results,
         'profile': profile_results,
@@ -938,16 +990,25 @@ def run_projection(
         # budget exige alors ses dépenses courantes.
         has_schedule = bool(profile_config.get('contribution_schedule'))
         stays = care_home_costs(projects, horizon)
+        rule = None
+        if budget.get('expenses_follow_wealth'):
+            rule = wealth_driven_rule(
+                budget, projects=projects, horizon=horizon,
+                financial_wealth=(available_savings or 0.0) + sum(h.value for h in holdings),
+            )
         table = build_budget(budget, catalog=catalog, horizon=horizon,
                              annual_savings_now=float(flows[0]) if has_schedule else None,
-                             inflation=inflation, care_home_costs=stays)
+                             inflation=inflation, care_home_costs=stays, wealth_driven=rule)
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
-                + (RENTAL_GAPS if budget.get('properties') else []))
+                + (RENTAL_GAPS if budget.get('properties') else [])
+                + (WEALTH_DRIVEN_GAPS if rule is not None else []))
         if stays:
             counted = load_care_home_reduction(catalog.regime) is not None
             gaps = [*gaps, CARE_HOME_COUNTED if counted else CARE_HOME_NOT_COUNTED]
         budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
-                                          'indicators': budget_indicators(table)}
+                                          'indicators': budget_indicators(table),
+                                          'wealth_propensity': (None if rule is None
+                                                                else rule.wealth_propensity)}
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
                 budget, scenario_results['scenarios'], horizon, inflation,
@@ -986,7 +1047,6 @@ def run_projection(
                "d'aujourd'hui, sans autre rendement que l'inflation : un capital négatif "
                "signifie qu'il est épuisé avant l'âge de fin de projection.")
         )
-    holdings = profile_holdings(profile_results['validated_profile'])
     heirs = 0 if budget is None else len(budget_child_ages(budget))
     setup = None
     if personal.get('death_age') is not None and heirs:
