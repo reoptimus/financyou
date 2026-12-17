@@ -41,7 +41,7 @@ OUTPUT STRUCTURE:
                                    # Columns: ['scenario_id', 'time_period',
                                    #          'interest_rate', 'stock_return',
                                    #          'bond_return', 'real_estate_return',
-                                   #          'inflation', 'gdp_growth']
+                                   #          'inflation', 'house_price_return']
 
     'deflators': pd.DataFrame,     # Risk-neutral deflators for pricing
                                    # Shape: (num_scenarios, time_steps)
@@ -159,8 +159,6 @@ class ScenarioGenerator:
             'bond_return_std': assumptions.bond_return_volatility,
             'real_estate_drift': assumptions.real_estate_expected_return,
             'real_estate_volatility': assumptions.real_estate_volatility,
-            'gdp_growth_mean': assumptions.gdp_growth_mean,
-            'gdp_growth_std': assumptions.gdp_growth_volatility,
             # Advanced model parameters
             'mean_reversion_speed': assumptions.hull_white_mean_reversion_speed,
             'hw_volatility': assumptions.hull_white_volatility,
@@ -325,7 +323,6 @@ class ScenarioGenerator:
         bond_returns = []
         real_estate_returns = []
         inflation_rates = []
-        gdp_growth = []
 
         for scenario_idx in range(n_scenarios):
             scenario_id = f"scenario_{scenario_idx + 1:04d}"
@@ -361,11 +358,6 @@ class ScenarioGenerator:
                 params['real_estate_volatility'] * (0.5 * market_shock + 0.5 * base_shock)
             )
 
-            gdp = (
-                params['gdp_growth_mean'] +
-                params['gdp_growth_std'] * (0.6 * market_shock + 0.4 * base_shock)
-            )
-
             # Append to lists
             for step in range(n_steps):
                 scenario_ids.append(scenario_id)
@@ -375,7 +367,6 @@ class ScenarioGenerator:
                 bond_returns.append(bonds[step])
                 real_estate_returns.append(real_estate[step])
                 inflation_rates.append(inflation[step])
-                gdp_growth.append(gdp[step])
 
         # Create scenarios DataFrame
         scenarios_df = pd.DataFrame({
@@ -386,7 +377,6 @@ class ScenarioGenerator:
             'bond_return': bond_returns,
             'real_estate_return': real_estate_returns,
             'inflation': inflation_rates,
-            'gdp_growth': gdp_growth
         })
         self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, timestep, params)
 
@@ -596,10 +586,8 @@ class ScenarioGenerator:
             dt=dt,
         )
 
-        # Step 8: Generate GDP growth (correlated with equity returns)
-        gdp_growth = params['gdp_growth_mean'] + params['gdp_growth_std'] * (
-            0.6 * equity_shocks + 0.4 * (hw_results['residuals'] / params['hw_volatility'])
-        )
+        # La croissance du PIB, fabriquée ici avec des poids 0,6 / 0,4 écrits en
+        # dur et lue par aucun module, a été retirée (chantier GSE).
 
         # Step 8 bis: correction de martingale (chantier GSE, PR A4). Le test
         # de martingale porte sur le modèle BRUT, avant correction : c'est lui
@@ -686,7 +674,6 @@ class ScenarioGenerator:
         bond_returns_list = []
         real_estate_returns_list = []
         inflation_rates_list = []
-        gdp_growth_list = []
 
         for scenario_idx in range(n_scenarios):
             scenario_id = f"scenario_{scenario_idx + 1:04d}"
@@ -701,7 +688,6 @@ class ScenarioGenerator:
                 bond_returns_list.append(bond_simple[scenario_idx, step])
                 real_estate_returns_list.append(real_estate_simple[scenario_idx, step])
                 inflation_rates_list.append(inflation_rates[scenario_idx, step])
-                gdp_growth_list.append(gdp_growth[scenario_idx, step])
 
         scenarios_df = pd.DataFrame({
             'scenario_id': scenario_ids,
@@ -711,7 +697,6 @@ class ScenarioGenerator:
             'bond_return': bond_returns_list,
             'real_estate_return': real_estate_returns_list,
             'inflation': inflation_rates_list,
-            'gdp_growth': gdp_growth_list
         })
         self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params)
 
@@ -919,7 +904,7 @@ class ScenarioGenerator:
         """
         # Calculate mean returns and volatilities for each asset class
         asset_columns = ['interest_rate', 'stock_return', 'bond_return',
-                        'real_estate_return', 'inflation', 'gdp_growth']
+                        'real_estate_return', 'inflation']
 
         mean_returns = {}
         volatilities = {}
