@@ -15,14 +15,21 @@ Hypothèses propres à ce script (déclarées, pas des données) :
   génération 1961-1965 par CSP pour les actifs nés après 1965 (hors enquête) ;
 - patrimoine au décès, pour le taux marginal des droits : patrimoine net tiré
   plus les versements du plan, en euros d'aujourd'hui ;
+- couple : un contrat d'assurance-vie sur chaque tête, enfants bénéficiaires, donc
+  deux abattements du 990 I par enfant (choix de seb du 2026-12-18) ;
 - foyer sans enfant : transmission non valorisée (hors ligne directe, absente du
   régime), compté à part.
 
 Cibles observées (affichées, pas calées) : détention d'assurance-vie par CSP,
 Insee 2021 (IP1899, market_data/insee/agents/detention_actifs_csp_2021.csv) ;
-assurance-vie et épargne retraite = 32,9 % du patrimoine financier des ménages
-fin 2025 (ACPR/Banque de France, « Le marché de l'assurance vie en 2025 »,
-mai 2026).
+part de l'assurance-vie dans les flux de placement des ménages, comparable aux
+versements du modèle (un flux, pas un encours) : collecte nette d'assurance-vie
+hors épargne retraite (ACPR, « L'assurance-vie en 2025 », mai 2026 : 44,0 Md€
+en 2025, 22,8 Md€ en 2024) rapportée au flux net des principaux placements
+financiers (Banque de France, Stat Info « Épargne des ménages 2025T4 », mai
+2026 : 128,4 Md€ en 2025, 129,3 Md€ en 2024). L'encours (32,9 % du patrimoine
+financier, assurance-vie et épargne retraite) n'est pas comparable à des
+versements.
 
 Usage : python examples/run_life_insurance_bequest.py [--n 40] [--scenarios 1000]
 """
@@ -60,7 +67,8 @@ from investment_calculator.placement_catalog import load_placement_catalog
 
 REFERENCE_YEAR = 2026
 BEQUEST_WEIGHT = 1.0  # choix de seb du 2026-12-18
-BDF_SHARE_2025 = 0.329  # AV + épargne retraite / patrimoine financier, ACPR mai 2026
+# Collecte nette AV hors épargne retraite (ACPR) / flux net des placements (BdF), Md€.
+OBSERVED_FLOW_SHARE = {2024: 22.8 / 129.3, 2025: 44.0 / 128.4}
 
 
 def _quotients(csp: str, sex: str) -> np.ndarray:
@@ -133,7 +141,8 @@ def main() -> None:
                 row["estate_rate"] = rates.estate
                 bequest = BequestValuation(share=phi, weight=BEQUEST_WEIGHT, rates=rates,
                                            children=children,
-                                           allowance_per_beneficiary=rules.before_limit_allowance)
+                                           allowance_per_beneficiary=rules.before_limit_allowance,
+                                           insured=h.adults)
                 w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
                                                 at_wrapper_scale=True, bequest=bequest)
                 for pid, x in w.items():
@@ -173,8 +182,9 @@ def report(df: pd.DataFrame) -> None:
     for col in ("av_ref", "av_bequest"):
         print(f"Part de l'AV pondérée par les versements ({col}) : "
               f"{(df[col] * weights).sum() / weights.sum():.1%}")
-    print(f"Cible Banque de France (AV + épargne retraite / patrimoine financier, fin 2025) : "
-          f"{BDF_SHARE_2025:.1%}")
+    for year, share in OBSERVED_FLOW_SHARE.items():
+        print(f"Observé {year} (collecte nette AV hors retraite / flux des placements des "
+              f"ménages) : {share:.1%}")
     bands = pd.cut(df.horizon, [4, 7, 12, 20, 30], labels=["5-7", "8-12", "13-20", "21-30"])
     print("\nPar horizon :")
     print(df.groupby(bands, observed=True)[["phi", "av_ref", "av_bequest"]].mean()
