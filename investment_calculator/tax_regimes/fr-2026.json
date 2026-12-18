@@ -181,9 +181,17 @@
       "consulted_on": "2026-12-11",
       "covers": ["inheritance.social_contributions_at_death"]
     }
+,
+    {
+      "label": "La finance pour tous — Calcul des droits de succession (source secondaire : abattements et taux hors ligne directe)",
+      "url": "https://www.lafinancepourtous.com/pratique/vie-perso/deces-d-un-proche/le-reglement-de-la-succession/calcul-des-droits-de-succession/",
+      "consulted_on": "2026-12-18",
+      "covers": ["inheritance.other_heirs"]
+    }
   ],
 
   "known_gaps": [
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-18 avec le plan « foyers sans enfant » ; valeurs validées par SebG le 2026-12-18, inheritance.other_heirs.validation) : inheritance.other_heirs porte les droits de succession hors ligne directe (frères et sœurs, neveux et nièces, non-parents), d'après une source secondaire non confrontée au texte de loi. Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : l'exonération des frères et sœurs (art. 796-0 ter), la représentation, le partenaire de Pacs (exonéré) ou le concubin (60 %).",
     "STATUT BROUILLON : les valeurs de ce fichier ont été rédigées par un agent et n'ont pas encore été confrontées à des cas d'or par un humain. Ne pas utiliser en production (le chargeur le refuse par défaut).",
     "Correction hors règle du millésime (à approuver par SebG, PR du 2026-12-13) : la LFSS pour 2026 (loi n° 2025-1403 du 30 décembre 2025, art. 12 ; CSS art. L136-8) porte la CSG sur les revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % : social_contributions.investment_income.rate et flat_tax.social_rate valent désormais 0,186 (PFU 31,4 %). Restent à 17,2 % (social_contributions.investment_income_reduced, règles social_rate « reduced ») : l'assurance-vie, les revenus fonciers et les plus-values immobilières. Le PEA et le PER (bancaire comme assurantiel, selon le BOSS de mai 2026 lu par une source secondaire) suivent le taux général. La part déductible de la CSG reste de 6,8 %. Valeur précédente : 0,172 partout. Les simulations archivées calculées avec l'ancienne valeur ne sont pas rejouables à l'identique.",
     "PEA : la hausse de CSG ne frappe que les gains acquis depuis le 1er janvier 2026 ; ceux acquis avant restent à 17,2 %. Le moteur applique 18,6 % à tout le gain, ce qui surestime légèrement les prélèvements sur un PEA ouvert avant 2026 qui a déjà des plus-values.",
@@ -552,6 +560,34 @@
       "wrappers": ["assurance_vie", "pea"],
       "taxable_base": "gain_only",
       "reference": "CSS art. L136-7 : assurance-vie, gains des unités de compte pas encore soumis ; PEA clos au décès, gains soumis aux prélèvements sociaux, sans impôt sur le revenu"
+    },
+    "other_heirs": {
+      "validation": { "validated_by": "SebG", "validated_on": "2026-12-18" },
+      "relations": {
+        "siblings": {
+          "allowance_per_heir": 15932,
+          "brackets": [
+            { "lower": 0, "upper": 24430, "rate": 0.35 },
+            { "lower": 24430, "upper": null, "rate": 0.45 }
+          ],
+          "reference": "CGI art. 777, tableau III (barème) et art. 779 IV (abattement) ; exonération sous conditions (art. 796-0 ter) non modélisée"
+        },
+        "nephews_nieces": {
+          "allowance_per_heir": 7967,
+          "brackets": [
+            { "lower": 0, "upper": null, "rate": 0.55 }
+          ],
+          "reference": "CGI art. 777, tableau III (parents jusqu'au 4e degré) et art. 779 V (abattement des neveux et nièces) ; représentation d'un frère ou d'une sœur prédécédé non modélisée"
+        },
+        "non_relatives": {
+          "allowance_per_heir": 1594,
+          "brackets": [
+            { "lower": 0, "upper": null, "rate": 0.60 }
+          ],
+          "reference": "CGI art. 777, tableau III (au-delà du 4e degré et non-parents) et art. 788 IV (abattement à défaut d'autre)"
+        }
+      },
+      "reference": "Valeurs proposées par un agent le 2026-12-18 d'après une source secondaire (La finance pour tous), validées par SebG le 2026-12-18 ; non confrontées à Légifrance ni à service-public F35794"
     },
     "life_insurance": {
       "age_limit": 70,

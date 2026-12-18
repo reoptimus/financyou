@@ -484,6 +484,30 @@
             "reference": { "type": "string" }
           }
         },
+        "other_heirs": {
+          "type": "object",
+          "description": "Droits de succession hors ligne directe, par lien de parenté avec le défunt (foyers sans enfant). Validés à part : sans validated_by, leur calcul est refusé.",
+          "required": ["validation", "relations"],
+          "additionalProperties": false,
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "relations": {
+              "type": "object",
+              "description": "Un barème par lien (siblings, nephews_nieces, non_relatives...).",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["allowance_per_heir", "brackets"],
+                "additionalProperties": false,
+                "properties": {
+                  "allowance_per_heir": { "type": "number", "minimum": 0, "description": "Abattement sur la part de chaque héritier." },
+                  "brackets": { "type": "array", "items": { "$ref": "#/$defs/bracket" }, "description": "Barème appliqué à la part taxable de chaque héritier." },
+                  "reference": { "type": "string" }
+                }
+              }
+            },
+            "reference": { "type": "string" }
+          }
+        },
         "life_insurance": {
           "type": "object",
           "required": ["age_limit", "premiums_before_limit", "premiums_after_limit"],

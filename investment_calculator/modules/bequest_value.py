@@ -35,9 +35,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from investment_calculator.modules.estate_tax import (
+    DeathSocialContributions,
+    InheritanceRules,
+    OtherHeirRules,
+)
 from investment_calculator.modules.heir_returns import (
     HeirTaxRates,
     beyond_allowance_id,
+    marginal_rate,
 )
 from investment_calculator.modules.net_returns import NetReturns
 from investment_calculator.modules.transmission import LIFE_INSURANCE_WRAPPER
@@ -45,7 +51,8 @@ from investment_calculator.placement_catalog import PlacementCatalog
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KNOWN_GAPS", "BequestValuation", "last_death_distribution", "transmitted_share"]
+__all__ = ["KNOWN_GAPS", "BequestValuation", "last_death_distribution", "other_heir_tax_rates",
+           "transmitted_share"]
 
 KNOWN_GAPS = [
     "Valeur transmise évaluée à l'horizon H : un décès avant H transmet la valeur de H, "
@@ -61,9 +68,9 @@ KNOWN_GAPS = [
     "Droits de succession au taux marginal atteint par la part de chaque enfant d'un "
     "patrimoine fourni par l'appelant, en euros d'aujourd'hui ; ce taux ne dépend pas de "
     "l'allocation.",
-    "Héritiers en ligne directe seulement : un foyer sans enfant (frères, neveux, tiers, "
-    "jusqu'à 60 % de droits) n'est pas couvert par le régime, sa transmission n'est pas "
-    "valorisée.",
+    "Foyer sans enfant : héritiers d'un seul lien choisi par l'appelant "
+    "(:func:`other_heir_tax_rates`, inheritance.other_heirs) ; leur nombre est fixé par "
+    "l'appelant ; ni exonération des frères et sœurs, ni représentation, ni Pacs.",
     "Primes d'assurance-vie versées avant 70 ans (agents actifs) : l'art. 757 B n'est "
     "pas appliqué.",
     "Le poids de legs est le même pour tous les foyers ; aucun motif de précaution ni "
@@ -103,6 +110,26 @@ def last_death_distribution(quotients: Sequence[np.ndarray], age: int) -> np.nda
     return result
 
 
+def other_heir_tax_rates(
+    rules: InheritanceRules,
+    other: OtherHeirRules,
+    social: DeathSocialContributions | None,
+    *,
+    estate_share: float,
+) -> HeirTaxRates:
+    """
+    Taux marginaux au décès pour un héritier hors ligne directe qui reçoit
+    ``estate_share`` de succession : barème de son lien
+    (:func:`estate_tax.load_other_heir_rules`) après son abattement ;
+    l'assurance-vie suit le 990 I, le même quel que soit le lien.
+    """
+    return HeirTaxRates(
+        estate=marginal_rate(estate_share - other.allowance_per_heir, other.brackets),
+        life_insurance_beyond=marginal_rate(0.0, rules.before_limit_brackets),
+        social=social,
+    )
+
+
 def transmitted_share(death_probabilities: np.ndarray, horizon: int,
                       withdrawal_years: int) -> float:
     """
@@ -138,7 +165,9 @@ class BequestValuation:
         weight: poids d'un euro reçu par les enfants (poids de legs) ; sans
             valeur par défaut, c'est une hypothèse de l'appelant.
         rates: taux marginaux au décès (:func:`heir_returns.heir_tax_rates`).
-        children: enfants, bénéficiaires à parts égales de l'assurance-vie.
+        children: héritiers, bénéficiaires à parts égales de l'assurance-vie
+            (les enfants, ou, pour un foyer sans enfant, les héritiers du lien
+            retenu dans ``rates``).
         allowance_per_beneficiary: abattement de l'assurance-vie par
             bénéficiaire (``InheritanceRules.before_limit_allowance``).
         insured: assurés dont les contrats transmettent l'assurance-vie aux
@@ -161,9 +190,9 @@ class BequestValuation:
         if self.insured < 1:
             raise ValueError(f"{self.insured} assuré(s) : il en faut au moins un.")
         if self.children < 1:
-            raise NotImplementedError(
-                f"{self.children} enfant(s) : seule la transmission en ligne directe est "
-                "décrite par le régime. Ne valorisez pas la transmission de ce foyer."
+            raise ValueError(
+                f"{self.children} héritier(s) : il en faut au moins un. Pour un foyer sans "
+                "enfant, passez les héritiers d'un autre lien (other_heir_tax_rates)."
             )
 
     def allowance_fraction(self, life_insurance_amount: float) -> float:
