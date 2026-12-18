@@ -1,0 +1,191 @@
+"""
+Part de l'assurance-vie dans l'optimum des agents, avec et sans la valeur de la
+transmission (bequest_value), comparée aux données observées.
+
+Même tirage que ``run_reform_experiment.py`` et ``diagnose_life_insurance.py``
+(foyers par CSP, horizon jusqu'à la retraite borné à 5-30 ans, λ = γ de Cagetti
+2003). Référence : AV évaluée à sa vraie échelle, rachats étalés sur la durée de
+retraite du foyer (choix de seb du 2026-12-14). Variante : la même, chaque
+placement valant la moyenne pondérée par la mortalité de son rachat et de ce
+qu'il laisse aux enfants (poids de legs 1, choix de seb du 2026-12-18).
+
+Hypothèses propres à ce script (déclarées, pas des données) :
+
+- nombre d'enfants : Insee, enquête Famille et logements 2011 (agent_bequest),
+  génération 1961-1965 par CSP pour les actifs nés après 1965 (hors enquête) ;
+- patrimoine au décès, pour le taux marginal des droits : patrimoine net tiré
+  plus les versements du plan, en euros d'aujourd'hui ;
+- foyer sans enfant : transmission non valorisée (hors ligne directe, absente du
+  régime), compté à part.
+
+Cibles observées (affichées, pas calées) : détention d'assurance-vie par CSP,
+Insee 2021 (IP1899, market_data/insee/agents/detention_actifs_csp_2021.csv) ;
+assurance-vie et épargne retraite = 32,9 % du patrimoine financier des ménages
+fin 2025 (ACPR/Banque de France, « Le marché de l'assurance vie en 2025 »,
+mai 2026).
+
+Usage : python examples/run_life_insurance_bequest.py [--n 40] [--scenarios 1000]
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+
+import numpy as np
+import pandas as pd
+
+from investment_calculator.modules import agent_bequest as ab
+from investment_calculator.modules import agent_household as ah
+from investment_calculator.modules import agent_profiles as ap
+from investment_calculator.modules import benchmark_consumption as bc
+from investment_calculator.modules import policy_experiment as pe
+from investment_calculator.modules.bequest_value import (
+    BequestValuation,
+    last_death_distribution,
+    transmitted_share,
+)
+from investment_calculator.modules.consumption_units import load_consumption_scale
+from investment_calculator.modules.estate_tax import (
+    load_death_social_contributions,
+    load_inheritance_rules,
+)
+from investment_calculator.modules.heir_returns import heir_tax_rates
+from investment_calculator.modules.household_tax import household_shares, marginal_rate
+from investment_calculator.modules.net_returns import TaxProfile
+from investment_calculator.modules.placements import build_gross_placements
+from investment_calculator.modules.retirement import load_retirement_rules
+from investment_calculator.modules.scenario_generator import ScenarioGenerator
+from investment_calculator.placement_catalog import load_placement_catalog
+
+REFERENCE_YEAR = 2026
+BEQUEST_WEIGHT = 1.0  # choix de seb du 2026-12-18
+BDF_SHARE_2025 = 0.329  # AV + épargne retraite / patrimoine financier, ACPR mai 2026
+
+
+def _quotients(csp: str, sex: str) -> np.ndarray:
+    if sex == "?":
+        mean: np.ndarray = 0.5 * (ap.csp_survival(csp, "F") + ap.csp_survival(csp, "M"))
+        return mean
+    return ap.csp_survival(csp, sex)
+
+
+def _sexes(h: ah.AgentHousehold) -> list[str]:
+    sexes = list(h.earner_sexes)
+    return sexes + ["?"] * max(h.adults - len(sexes), 0)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, default=40, help="foyers par CSP")
+    parser.add_argument("--scenarios", type=int, default=1000)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--out", default="outputs/assurance_vie_transmission.csv")
+    args = parser.parse_args()
+    t0 = time.time()
+    gen = ScenarioGenerator(random_seed=args.seed).generate({
+        "num_scenarios": args.scenarios, "time_horizon": 30, "timestep": 1.0,
+        "use_stochastic": True, "currency": "EUR", "filter_explosive_rates": False,
+        "yield_curve_id": "eiopa-fr-2026-09"})
+    catalog = load_placement_catalog("fr-2026")
+    regime = catalog.regime
+    rules = load_inheritance_rules(regime)
+    social = load_death_social_contributions(regime)
+    gross = build_gross_placements(gen["scenarios"], catalog)
+    scale, retirement = load_consumption_scale(), load_retirement_rules()
+    rng = np.random.default_rng(args.seed)
+    rng_children = np.random.default_rng([args.seed, 2])
+    rows = []
+    for csp in ah.SAVINGS_GROUP:
+        gamma = bc.lifecycle_preferences(csp).risk_aversion
+        for i in range(args.n):
+            h = ah.draw_household(csp, rng, regime, scale, income_growth=0.0,
+                                  retirement=retirement, reference_year=REFERENCE_YEAR)
+            # Tirage des enfants fait pour chaque foyer, pour garder les mêmes tirages.
+            birth = min(max(REFERENCE_YEAR - h.age, ab.FIRST_GENERATION), ab.LAST_GENERATION)
+            children = ab.draw_children(csp, birth, rng_children)
+            years = min(e.retirement_year or 30 for e in h.earners)
+            horizon = int(min(max(years, 5), 30))
+            total = h.current_savings * horizon
+            if total <= 0:
+                continue
+            taxable = sum(e.taxable_income for e in h.earners)
+            shares = household_shares(regime, adults=h.adults, dependents=len(h.child_ages))
+            spread = ah.retirement_duration(h)
+            profile = TaxProfile(invested_amount=total, couple=h.adults == 2,
+                                 marginal_income_tax_rate=marginal_rate(regime, taxable, shares),
+                                 withdrawal_years=spread)
+            deaths = last_death_distribution([_quotients(csp, s) for s in _sexes(h)], h.age)
+            phi = transmitted_share(deaths, horizon, spread)
+            row: dict[str, object] = {
+                "csp": csp, "agent": i, "age": h.age, "horizon": horizon,
+                "withdrawal_years": spread, "contributions": total,
+                "net_wealth": h.net_wealth, "children": children, "phi": phi,
+                "holds_av": bool(h.holdings.get("life_insurance", False)),
+            }
+            w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
+                                            at_wrapper_scale=True)
+            row["av_ref"] = float(w.filter(like="av_").sum())
+            if children >= 1:
+                estate = h.net_wealth + total
+                rates = heir_tax_rates(rules, social, estate_share=estate / children,
+                                       life_insurance_share=0.0)
+                row["estate_rate"] = rates.estate
+                bequest = BequestValuation(share=phi, weight=BEQUEST_WEIGHT, rates=rates,
+                                           children=children,
+                                           allowance_per_beneficiary=rules.before_limit_allowance)
+                w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
+                                                at_wrapper_scale=True, bequest=bequest)
+                for pid, x in w.items():
+                    row[f"w|{pid}"] = float(x)
+            row["av_bequest"] = (float(sum(v for k, v in row.items()
+                                           if k.startswith("w|av_")))
+                                 if children >= 1 else row["av_ref"])
+            rows.append(row)
+        print(f"{csp} : fait ({time.time() - t0:.0f} s)", flush=True)
+    df = pd.DataFrame(rows)
+    df.to_csv(args.out, index=False)
+    report(df)
+
+
+def report(df: pd.DataFrame) -> None:
+    pd.set_option("display.width", 200)
+    observed = pd.read_csv(ap.DATA_DIR / "detention_actifs_csp_2021.csv").set_index("csp")
+    ouvriers = observed.loc[["ouvrier_qualifie", "ouvrier_non_qualifie"]]
+    observed.loc["ouvrier"] = (ouvriers["life_insurance"] * ouvriers["share_households"]).sum() \
+        / ouvriers["share_households"].sum()
+    g = df.groupby("csp")
+    table = pd.DataFrame({
+        "foyers": g.size(),
+        "sans_enfant": g.children.apply(lambda s: (s == 0).mean()),
+        "phi_median": g.phi.median(),
+        "taux_droits_median": g.estate_rate.median() if "estate_rate" in df else np.nan,
+        "part_AV_ref": g.av_ref.mean(),
+        "part_AV_transmission": g.av_bequest.mean(),
+        "detient_AV_ref": g.av_ref.apply(lambda s: (s > 0.005).mean()),
+        "detient_AV_transmission": g.av_bequest.apply(lambda s: (s > 0.005).mean()),
+        "detention_Insee_2021": observed["life_insurance"].reindex(list(g.groups)) / 100,
+    })
+    print("\nAssurance-vie par CSP (part moyenne de l'allocation ; détention = part des "
+          "foyers avec plus de 0,5 % en AV) :")
+    print(table.round(3).to_string())
+    weights = df.contributions
+    for col in ("av_ref", "av_bequest"):
+        print(f"Part de l'AV pondérée par les versements ({col}) : "
+              f"{(df[col] * weights).sum() / weights.sum():.1%}")
+    print(f"Cible Banque de France (AV + épargne retraite / patrimoine financier, fin 2025) : "
+          f"{BDF_SHARE_2025:.1%}")
+    bands = pd.cut(df.horizon, [4, 7, 12, 20, 30], labels=["5-7", "8-12", "13-20", "21-30"])
+    print("\nPar horizon :")
+    print(df.groupby(bands, observed=True)[["phi", "av_ref", "av_bequest"]].mean()
+          .round(3).to_string())
+    cols = [c for c in df.columns if c.startswith("w|")]
+    if cols:
+        print("\nOptimum avec transmission, poids moyen par placement et CSP :")
+        w = df[cols]
+        w.columns = [c[2:] for c in cols]
+        print(w.groupby(df.csp).mean().round(3).to_string())
+
+
+if __name__ == "__main__":
+    main()
