@@ -104,6 +104,12 @@
       ]
     },
     {
+      "label": "Gouvernement, « Le taux du livret A augmente à compter du 1er août 2026 » : taux de 1,7 % au 1er août 2026, jusqu'à la révision suivante (1er février 2027). Servi la première année de la projection (audit des rendements négatifs, choix de Sébastien Gallet du 2026-12-17).",
+      "url": "https://www.info.gouv.fr/actualite/augmentation-du-taux-du-livret-a-a-compter-du-1er-aout-2026",
+      "consulted_on": "2026-12-17",
+      "covers": ["livret_a.support.rate_in_force"]
+    },
+    {
       "label": "Service-public.gouv.fr, fiche F2365 : « Les opérations effectuées sur le livret A (ouverture, dépôt, retrait et clôture) sont gratuites. »",
       "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2365",
       "consulted_on": "2026-10-09",
@@ -136,7 +142,7 @@
     "Fonds en euros, obligations : portefeuille renouvelé de 1/10 par an au taux zéro-coupon 10 ans du GSE (long_rate_10y), prime de terme comprise, choix de Sébastien Gallet le 2026-12-18 (avant : taux court interest_rate, sans prime de terme, alors que le fonds obligataire du compte-titres la touchait). En mode simple, ce taux est le taux court plus la prime de terme ; durée déduite de la répartition des échéances publiée par la Banque de France. initial_yield = 0,0391 est calé pour qu'un fonds purement obligataire serve le taux moyen 2024 (2,63 % net) ; ce n'est pas un rendement d'actif publié.",
     "Fonds en euros : insurer_margin = 0, le calage ne l'exige pas (taux servi moyen projeté 2,80 % net, contre 2,63 % observé en 2024).",
     "Fonds en euros : le plancher porte sur le rendement avant frais de gestion (capital garanti hors frais, OPEF p. 27) ; une année blanche coûte donc les frais de gestion. Certains contrats garantissent le capital net de frais : ils ne sont pas représentés.",
-    "Livret A : le GSE n'a ni €STR ni inflation hors tabac. Le taux court (interest_rate) et l'inflation du GSE en tiennent lieu. Les dérogations du gouvernement à la formule ne sont pas modélisables.",
+    "Livret A : le GSE n'a ni €STR ni inflation hors tabac. Le taux court (interest_rate) et l'inflation du GSE en tiennent lieu. Les dérogations du gouvernement à la formule ne sont pas modélisables. La première année sert le taux en vigueur (1,7 %) en entier, alors qu'il sera révisé au 1er février 2027 ; ensuite, la formule prend le taux court du GSE, qui sur la courbe EIOPA de septembre 2026 (3,27 % à un an) dépasse l'€STR.",
     "PEA : le GSE n'a qu'une série actions, sans distinction entre actions européennes (seules éligibles) et mondiales.",
     "Hors périmètre de ce premier catalogue : obligations en PEA, SCPI détenue en direct (fiscalité foncière à compléter dans le régime), PER (formule de sortie non sourcée).",
     "SCPI en assurance-vie (av_scpi), ajoutée le 2026-10-24 : frais = frais moyens du contrat d'assurance-vie (0,57 % à l'entrée, 0,80 % par an, mêmes sources que les unités de compte) plus les coûts du DIC d'Epargne Fonciere (7,50 % à l'entrée, 1,53 % + 0,40 % par an), additionnés comme pour les unités de compte. Depuis le 2026-10-30, les frais annuels du DIC ne sont plus retranchés (voir la décision sur les frais annuels des SCPI) : il reste 0,80 % par an, ceux du contrat. Un assureur peut réduire ou supprimer les coûts d'entrée de la SCPI : la valeur retenue est celle du DIC. Le rendement est la série real_estate_return du GSE, calée sur l'immobilier résidentiel, alors que les SCPI détiennent surtout de l'immobilier d'entreprise : approximation choisie par Sébastien Gallet le 2026-10-24. Repère ASPIM/IEIF pour 2025 : taux de distribution 4,91 %, prix de part −3,45 %, performance globale +1,46 %.",
@@ -243,7 +249,8 @@
         "short_rate_weight": 0.5,
         "inflation_weight": 0.5,
         "rounding_step": 0.001,
-        "floor_rate": 0.005
+        "floor_rate": 0.005,
+        "rate_in_force": { "rate": 0.017, "years": 1 }
       },
       "fees": {
         "entry_rate": 0.0,

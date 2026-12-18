@@ -642,6 +642,11 @@
           "items": { "type": "string" },
           "description": "Classes d'actifs autorisées dans l'enveloppe. Contrainte transmise à l'optimiseur : un PEA ne peut pas détenir d'obligations d'État hors UE."
         },
+        "capital_loss_carryforward_years": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Nombre d'années pendant lesquelles une moins-value de sortie s'impute sur des plus-values de même nature (impôt et prélèvements sociaux). Absent : la moins-value est perdue, sans crédit."
+        },
         "growth_taxed_annually": {
           "type": "boolean",
           "description": "Vrai si les gains sont imposés chaque année, faux s'ils sont capitalisés en franchise jusqu'au retrait."

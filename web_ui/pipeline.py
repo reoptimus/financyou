@@ -882,6 +882,13 @@ def resampling_batches(num_scenarios: int) -> int | None:
 #: dur, ne sert plus qu'aux tests rapides de la bibliothèque.
 USE_STOCHASTIC_GSE = True
 
+#: Courbe des taux de l'application (audit des rendements négatifs, choix de seb
+#: du 2026-12-17) : la courbe EIOPA du 30 septembre 2026. Sur celle d'avril 2018,
+#: défaut de la bibliothèque, le taux court part de −0,36 % et la plupart des
+#: placements avaient un rendement net négatif aux courtes durées. La volatilité
+#: Hull-White reste celle des swaptions de 2018 (lacune déclarée).
+APP_YIELD_CURVE_ID = "eiopa-fr-2026-09"
+
 
 def run_projection(
     profile_config: dict[str, Any],
@@ -960,6 +967,7 @@ def run_projection(
         'timestep': 1.0,
         'use_stochastic': USE_STOCHASTIC_GSE,
         'currency': 'EUR',
+        'yield_curve_id': APP_YIELD_CURVE_ID if USE_STOCHASTIC_GSE else None,
         # Scénario macro « Et si… » (chantier GSE, phase C) : mêmes tirages que
         # le central, chocs décalés par conditionnement gaussien.
         'macro_scenario': macro_scenario,

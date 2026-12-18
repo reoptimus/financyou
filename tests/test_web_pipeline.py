@@ -809,5 +809,5 @@ def test_l_application_projette_sur_le_gse_stochastique() -> None:
     info = results['scenarios']['metadata']['calibration_info']
     assert info['method'] == 'stochastic'
     assert info['currency'] == 'EUR'
-    assert info['yield_curve_id'] == 'eiopa-fr-2018-04'
+    assert info['yield_curve_id'] == 'eiopa-fr-2026-09'
     assert 'valuation' in results['scenarios']

@@ -32,7 +32,29 @@ def test_cto_taxes_gain_at_flat_tax(regime):
     rate = regime.flat_tax_income_rate + regime.social_rate
     assert res.gain.tolist() == [50_000, 0]
     assert res.total_tax[0] == pytest.approx(50_000 * rate)
-    assert res.net_value.tolist() == pytest.approx([150_000 - 50_000 * rate, 80_000])
+    # Moins-value imputable (11 de l'article 150-0 D du CGI) : crédit au même taux.
+    assert res.total_tax[1] == pytest.approx(-20_000 * rate)
+    assert res.net_value.tolist() == pytest.approx([150_000 - 50_000 * rate,
+                                                     80_000 + 20_000 * rate])
+
+
+def test_moins_value_imputable_seulement_ou_le_regime_le_dit(regime):
+    # Audit des rendements négatifs (2026-12-17) : le crédit ne vaut que pour une
+    # enveloppe dont le régime porte capital_loss_carryforward_years.
+    assert regime.wrapper('cto')['capital_loss_carryforward_years'] == 10
+    for wrapper in ('pea', 'assurance_vie', 'livret_a'):
+        assert 'capital_loss_carryforward_years' not in regime.wrapper(wrapper)
+        res = liquidation_tax(regime, wrapper, contributions=100_000, final_value=80_000,
+                              holding_years=3)
+        assert res.total_tax[0] == 0.0
+        assert res.net_value[0] == 80_000
+
+
+def test_le_credit_rend_l_impot_du_cto_symetrique(regime):
+    # Gain et perte de même taille : impôt et crédit s'annulent en moyenne.
+    res = liquidation_tax(regime, 'cto', contributions=100.0, final_value=[90.0, 110.0],
+                          holding_years=1)
+    assert res.total_tax.sum() == pytest.approx(0.0)
 
 
 def test_pea_after_five_years_pays_only_social(regime):
@@ -116,7 +138,11 @@ def test_net_value_never_exceeds_final_value_and_tax_grows_with_gain(regime):
     for wrapper in ('cto', 'pea', 'assurance_vie', 'livret_a'):
         res = liquidation_tax(regime, wrapper, contributions=100_000, final_value=values,
                               holding_years=10)
-        assert (res.net_value <= values + 1e-9).all()
+        if wrapper == 'cto':
+            # Moins-value imputable : la valeur nette dépasse la valeur sous le prix de revient.
+            assert (res.net_value[values >= 100_000] <= values[values >= 100_000] + 1e-9).all()
+        else:
+            assert (res.net_value <= values + 1e-9).all()
         assert (np.diff(res.total_tax) >= -1e-9).all()
         assert (np.diff(res.net_value) >= -1e-9).all()
 

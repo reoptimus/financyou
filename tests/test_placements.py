@@ -190,9 +190,22 @@ def test_fonds_euros_lisse_volatilite_realiste_sur_le_gse() -> None:
 def test_livret_a_formule_reglementaire(
     short_rate: float, inflation: float, expected: float
 ) -> None:
+    # Deux années : la première sert le taux en vigueur, la seconde la formule.
     scenarios = _scenarios(interest_rate=[short_rate] * 2, inflation=[inflation] * 2)
     rate = build_gross_placements(scenarios, FR_2026, ["livret_a"])["livret_a"]
-    np.testing.assert_allclose(rate.to_numpy(), [expected] * 2)
+    in_force = FR_2026.placement("livret_a")["support"]["rate_in_force"]
+    assert in_force["years"] == 1
+    np.testing.assert_allclose(rate.to_numpy(), [in_force["rate"], expected])
+
+
+def test_livret_a_taux_en_vigueur_la_premiere_annee() -> None:
+    # Audit des rendements négatifs (2026-12-17) : le taux court du GSE n'est pas
+    # l'€STR ; l'année 1 sert le taux publié, quelle que soit la formule.
+    scenarios = _scenarios(interest_rate=[0.05, 0.05], inflation=[0.04, 0.04])
+    rate = build_gross_placements(scenarios, FR_2026, ["livret_a"])["livret_a"]
+    in_force = FR_2026.placement("livret_a")["support"]["rate_in_force"]["rate"]
+    assert rate.to_numpy()[0] == pytest.approx(in_force)
+    assert rate.to_numpy()[1] == pytest.approx(0.045)
 
 
 def test_serie_absente_refusee() -> None:

@@ -224,7 +224,17 @@
                   "short_rate_weight": { "type": "number", "minimum": 0, "maximum": 1 },
                   "inflation_weight": { "type": "number", "minimum": 0, "maximum": 1 },
                   "rounding_step": { "type": "number", "exclusiveMinimum": 0 },
-                  "floor_rate": { "type": "number", "minimum": 0 }
+                  "floor_rate": { "type": "number", "minimum": 0 },
+                  "rate_in_force": {
+                    "type": "object",
+                    "required": ["rate", "years"],
+                    "additionalProperties": false,
+                    "description": "Taux réglementaire connu à la date de la projection, servi pendant les premières années à la place de la formule (le taux court du GSE n'est pas l'€STR).",
+                    "properties": {
+                      "rate": { "type": "number", "minimum": 0 },
+                      "years": { "type": "integer", "minimum": 1 }
+                    }
+                  }
                 }
               }
             ]
