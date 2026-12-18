@@ -51,9 +51,13 @@ KNOWN_GAPS = [
     "Valeur transmise évaluée à l'horizon H : un décès avant H transmet la valeur de H, "
     "un décès pendant les rachats transmet la part non rachetée de la valeur de H, sans "
     "revalorisation ni actualisation entre H et le décès.",
-    "Dernier survivant seul : le conjoint survivant garde tout (choix de seb du "
-    "2026-12-13, spouse_takes_all), une seule succession et un seul assuré, donc un seul "
-    "abattement de l'assurance-vie par enfant ; deux contrats croisés en donneraient deux.",
+    "Dernier survivant seul pour la succession : le conjoint survivant garde tout (choix "
+    "de seb du 2026-12-13, spouse_takes_all), une seule succession, un seul abattement de "
+    "100 000 € par enfant.",
+    "Assurance-vie d'un couple (insured = 2) : un contrat sur chaque tête, enfants "
+    "bénéficiaires, encours partagé à parts égales ; chaque assuré ouvre son abattement "
+    "du 990 I par enfant (choix de seb du 2026-12-18). Le décès du premier assuré est "
+    "évalué comme celui du dernier (même φ, valeur à H).",
     "Droits de succession au taux marginal atteint par la part de chaque enfant d'un "
     "patrimoine fourni par l'appelant, en euros d'aujourd'hui ; ce taux ne dépend pas de "
     "l'allocation.",
@@ -137,6 +141,9 @@ class BequestValuation:
         children: enfants, bénéficiaires à parts égales de l'assurance-vie.
         allowance_per_beneficiary: abattement de l'assurance-vie par
             bénéficiaire (``InheritanceRules.before_limit_allowance``).
+        insured: assurés dont les contrats transmettent l'assurance-vie aux
+            enfants ; chacun ouvre l'abattement par bénéficiaire. 1 : un seul
+            contrat ; 2 : un contrat sur chaque tête d'un couple.
     """
 
     share: float
@@ -144,12 +151,15 @@ class BequestValuation:
     rates: HeirTaxRates
     children: int
     allowance_per_beneficiary: float
+    insured: int = 1
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.share <= 1.0:
             raise ValueError(f"Part transmise {self.share} hors de [0, 1].")
         if self.weight < 0:
             raise ValueError(f"Poids de legs {self.weight} négatif : donnez un poids ≥ 0.")
+        if self.insured < 1:
+            raise ValueError(f"{self.insured} assuré(s) : il en faut au moins un.")
         if self.children < 1:
             raise NotImplementedError(
                 f"{self.children} enfant(s) : seule la transmission en ligne directe est "
@@ -159,10 +169,11 @@ class BequestValuation:
     def allowance_fraction(self, life_insurance_amount: float) -> float:
         """
         Part de l'assurance-vie transmise (φ × montant) couverte par
-        l'abattement des enfants ; 1 si rien n'est transmis.
+        l'abattement des enfants, ouvert par chaque assuré ; 1 si rien n'est
+        transmis.
         """
         transmitted = self.share * life_insurance_amount
-        capacity = self.allowance_per_beneficiary * self.children
+        capacity = self.allowance_per_beneficiary * self.children * self.insured
         return 1.0 if transmitted <= capacity else capacity / transmitted
 
     def blend(self, net: NetReturns, heirs: NetReturns, catalog: PlacementCatalog,

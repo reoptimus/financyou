@@ -94,6 +94,19 @@ def test_assurance_vie_sous_abattement_sans_droits(gross) -> None:  # type: igno
     assert v.allowance_fraction(10 * RULES.before_limit_allowance) == pytest.approx(0.2)
 
 
+def test_contrats_croises_doublent_l_abattement() -> None:
+    single = _valuation(1.0)
+    couple = BequestValuation(share=1.0, weight=1.0, rates=single.rates, children=2,
+                              allowance_per_beneficiary=RULES.before_limit_allowance,
+                              insured=2)
+    amount = 8 * RULES.before_limit_allowance
+    assert single.allowance_fraction(amount) == pytest.approx(0.25)
+    assert couple.allowance_fraction(amount) == pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        BequestValuation(share=1.0, weight=1.0, rates=single.rates, children=2,
+                         allowance_per_beneficiary=1.0, insured=0)
+
+
 def test_transmission_fait_monter_l_assurance_vie(gross) -> None:  # type: ignore[no-untyped-def]
     """Gros patrimoine, forte probabilité de transmettre : l'AV gagne du poids."""
     profile = TaxProfile(invested_amount=300_000, marginal_income_tax_rate=0.3,
