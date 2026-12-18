@@ -211,6 +211,40 @@
                   "insurer_margin": {
                     "$ref": "#/$defs/rate_or_unknown",
                     "description": "Marge de l'assureur, prélevée chaque année sur l'encours comme des frais. 0 si le calage ne l'exige pas."
+                  },
+                  "uc_linked_bonus": {
+                    "type": "object",
+                    "description": "Bonification du taux servi réservée aux contrats qui détiennent assez d'unités de compte. Utilisée seulement par la variante qui la demande (placements.load_uc_linked_bonus) : sans elle, le taux servi reste le taux moyen du marché, bonifications comprises.",
+                    "required": ["base_rate_offset", "bonus_rate", "min_uc_share", "bonus_years", "validation"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "base_rate_offset": {
+                        "type": "number", "minimum": -1, "maximum": 0,
+                        "description": "Écart entre le taux servi sans bonification et le taux moyen sur lequel le fonds est calé (négatif)."
+                      },
+                      "bonus_rate": {
+                        "type": "number", "minimum": 0, "maximum": 1,
+                        "description": "Bonification ajoutée au taux servi quand la condition d'UC est remplie."
+                      },
+                      "min_uc_share": {
+                        "type": "number", "minimum": 0, "maximum": 1,
+                        "description": "Part minimale des unités de compte dans les versements du contrat (UC / (UC + fonds en euros))."
+                      },
+                      "bonus_years": {
+                        "type": "integer", "minimum": 1,
+                        "description": "Nombre d'années de projection pendant lesquelles la bonification est servie."
+                      },
+                      "validation": {
+                        "type": "object",
+                        "required": ["validated_by", "validated_on"],
+                        "additionalProperties": false,
+                        "description": "Personne qui a validé ces valeurs. Vide : calcul refusé sauf allow_unvalidated.",
+                        "properties": {
+                          "validated_by": { "type": "string" },
+                          "validated_on": { "type": "string" }
+                        }
+                      }
+                    }
                   }
                 }
               },
