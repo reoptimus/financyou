@@ -223,6 +223,20 @@
             "reference": { "type": "string" }
           }
         },
+        "pension_allowance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["validation", "rate", "minimum_per_pensioner", "maximum_per_household"],
+          "description": "Abattement sur les pensions et retraites, appliqué avant le barème. Il vaut rate × pensions, au moins minimum_per_pensioner (sans dépasser la pension), au plus maximum_per_household pour l'ensemble du foyer. Lu par les règles de retrait qui portent income_tax_allowance « pension » (rente d'un PER). Validé à part : sans validated_by, le moteur refuse de le compter.",
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "rate": { "$ref": "#/$defs/rate" },
+            "minimum_per_pensioner": { "type": "number", "minimum": 0 },
+            "maximum_per_household": { "type": "number", "minimum": 0 },
+            "income_year": { "type": "integer", "description": "Année des revenus auxquels s'appliquent ces montants." },
+            "reference": { "type": "string" }
+          }
+        },
         "surtaxes": {
           "type": "array",
           "description": "Contributions additionnelles assises sur le revenu (par exemple contribution sur les hauts revenus).",
@@ -676,6 +690,24 @@
                 "description": "Taux social de la règle, ou renvoi : standard (social_contributions.investment_income), reduced (social_contributions.investment_income_reduced), none."
               },
               "penalty_rate": { "$ref": "#/$defs/rate" },
+              "income_tax_allowance": {
+                "enum": ["pension"],
+                "description": "Abattement propre à une catégorie de revenu, appliqué à l'assiette de l'impôt sur le revenu : pension renvoie à income_tax.pension_allowance (rente d'un PER imposée comme une pension)."
+              },
+              "social_base_share_by_age": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Fraction du retrait soumise aux prélèvements sociaux, selon l'âge au premier versement (rente viagère). Tranches par below_age strictement croissant ; la dernière, sans below_age, vaut pour tous les âges au-delà. Absent : tout le retrait est soumis.",
+                "items": {
+                  "type": "object",
+                  "required": ["share"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "below_age": { "type": "number", "minimum": 0, "description": "La tranche s'applique si l'âge au premier versement est strictement inférieur." },
+                    "share": { "$ref": "#/$defs/rate" }
+                  }
+                }
+              },
               "allowance": {
                 "type": "object",
                 "description": "Abattement appliqué à l'assiette avant imposition.",

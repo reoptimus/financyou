@@ -6,12 +6,15 @@ abattement, seuil) lus dans le fichier, pas recopiés : un changement de
 millésime ne casse pas le test, une erreur de formule le casse.
 """
 
+import copy
+
 import numpy as np
 import pytest
 
-from investment_calculator.tax_regime import load_regime
+from investment_calculator.tax_regime import TaxRegime, TaxRegimeError, load_regime
 from investment_calculator.wrapper_tax import (
     RealEstateLot,
+    annuity_tax,
     liquidation_tax,
     real_estate_liquidation_tax,
 )
@@ -256,3 +259,80 @@ def test_rachats_etales_nombre_invalide(regime):
     with pytest.raises(ValueError, match="withdrawal_years"):
         liquidation_tax(regime, 'pea', contributions=1.0, final_value=2.0, holding_years=6,
                         withdrawal_years=0)
+
+
+# --------------------------------------------------------------------------- #
+# Sortie en rente du PER
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture(scope='module')
+def regime_rente_validee(regime):
+    """Le régime, avec l'abattement des pensions marqué validé (pour les tests seulement)."""
+    document = copy.deepcopy(regime.document)
+    document['income_tax']['pension_allowance']['validation'] = {
+        'validated_by': 'test', 'validated_on': '2026-12-18'
+    }
+    return TaxRegime(document=document, source=regime.source)
+
+
+def _allowance(regime):
+    return regime.document['income_tax']['pension_allowance']
+
+
+def test_rente_refusee_tant_que_l_abattement_n_est_pas_valide(regime):
+    if _allowance(regime)['validation'].get('validated_by'):
+        pytest.skip('abattement des pensions validé dans le régime')
+    with pytest.raises(TaxRegimeError, match='validated_by'):
+        annuity_tax(regime, 'per', 24_000, age_at_first_payment=64)
+
+
+def test_rente_imposee_comme_une_pension_et_prelevements_sur_une_fraction(regime_rente_validee):
+    """Service-public F36526 : abattement de 10 % ; PS sur 40 % de la rente entre 60 et 69 ans."""
+    r = regime_rente_validee
+    rule = r.select_withdrawal_rule('per', exit_form='annuity')
+    rente = 24_000.0
+    taxable = rente - rente * _allowance(r)['rate']
+    res = annuity_tax(r, 'per', rente, age_at_first_payment=64)
+    assert res.income_tax[0] == pytest.approx(r.income_tax_due(taxable))
+    assert res.social_tax[0] == pytest.approx(rente * 0.40 * r.resolve_social_rate(rule))
+    # Avant la correction : barème et prélèvements sur toute la rente, sans abattement.
+    ancien = r.income_tax_due(rente) + rente * r.resolve_social_rate(rule)
+    assert res.total_tax[0] < ancien
+
+
+@pytest.mark.parametrize('age,share', [(45, 0.70), (49.9, 0.70), (50, 0.50), (59, 0.50),
+                                       (60, 0.40), (69.9, 0.40), (70, 0.30), (85, 0.30)])
+def test_fraction_soumise_aux_prelevements_selon_l_age(regime_rente_validee, age, share):
+    r = regime_rente_validee
+    rule = r.select_withdrawal_rule('per', exit_form='annuity')
+    res = annuity_tax(r, 'per', 10_000, age_at_first_payment=age)
+    assert res.social_tax[0] == pytest.approx(10_000 * share * r.resolve_social_rate(rule))
+
+
+def test_abattement_minimum_et_plafond(regime_rente_validee):
+    r = regime_rente_validee
+    section = _allowance(r)
+    petite = section['minimum_per_pensioner'] / section['rate'] / 2
+    assert r.pension_allowance(petite) == pytest.approx(section['minimum_per_pensioner'])
+    assert r.pension_allowance(100.0) == pytest.approx(100.0)
+    assert r.pension_allowance(1e6) == pytest.approx(section['maximum_per_household'])
+    assert r.pension_allowance(0.0) == 0.0
+
+
+def test_impot_marginal_avec_d_autres_pensions_deja_au_plafond(regime_rente_validee):
+    """L'abattement est déjà épuisé par les autres pensions : la rente est imposée en entier."""
+    r = regime_rente_validee
+    cap = _allowance(r)['maximum_per_household']
+    autres, salaire, rente = 60_000.0, 5_000.0, 12_000.0
+    res = annuity_tax(r, 'per', [rente, 0.0], age_at_first_payment=63, other_pensions=autres,
+                      other_taxable_income=salaire, shares=2.0)
+    avant = salaire + autres - cap
+    attendu = r.income_tax_due(avant + rente, shares=2.0) - r.income_tax_due(avant, shares=2.0)
+    assert res.income_tax[0] == pytest.approx(attendu)
+    assert res.income_tax[1] == pytest.approx(0.0)
+    assert res.net_value[1] == pytest.approx(0.0)
+
+
+def test_rente_negative_refusee(regime_rente_validee):
+    with pytest.raises(ValueError, match='positifs'):
+        annuity_tax(regime_rente_validee, 'per', -1.0, age_at_first_payment=64)
