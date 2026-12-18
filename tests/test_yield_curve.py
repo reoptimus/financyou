@@ -17,7 +17,6 @@ import pytest
 from investment_calculator.yield_curve import (
     SCHEMA_PATH,
     YieldCurveNotFoundError,
-    YieldCurveValidationError,
     list_yield_curves,
     load_yield_curve,
 )
@@ -54,15 +53,14 @@ def test_la_courbe_eiopa_septembre_2026_se_charge():
     """
     Extrait France du classeur EIOPA du 30 septembre 2026 : taux zéro-coupon
     annuels, donc P(0, 1) = 1 / (1 + taux à un an), 3,271 % dans le classeur.
-    Statut draft tant qu'une personne ne l'a pas relue.
+    Validée par SebG le 2026-12-18 : elle se charge aussi sans allow_draft.
     """
     curve = load_yield_curve("eiopa-fr-2026-09", dt=1.0)
 
     assert curve.vintage_date == "2026-09-30"
     assert curve.country_code == "FR"
-    assert curve.status == "draft"
-    with pytest.raises(YieldCurveValidationError, match="draft"):
-        load_yield_curve("eiopa-fr-2026-09", allow_draft=False)
+    assert curve.status == "validated"
+    assert load_yield_curve("eiopa-fr-2026-09", allow_draft=False).status == "validated"
 
     p0t = curve.get_bond_prices(n_steps=151)
     assert p0t[1] == pytest.approx(1 / 1.03271, rel=1e-6)
