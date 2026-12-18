@@ -551,6 +551,35 @@ class HullWhiteModel:
         prices: np.ndarray = np.exp(log_prices)
         return prices
 
+    def zero_coupon_yields(self, rt: np.ndarray, maturity_steps: int) -> np.ndarray:
+        """
+        Taux zéro-coupon continu de maturité ``maturity_steps`` pas, à chaque date.
+
+        ``y(t_i) = -ln P(t_i, t_i + m·dt) / (m·dt)``, avec les prix de
+        :meth:`zero_coupon_prices` : ce sont des prix de marché, les mêmes sous
+        la probabilité risque-neutre et en monde réel.
+
+        Args:
+            rt: taux courts (n_scénarios × n_dates), sortie ``'rt'`` de
+                ``generate_scenarios``.
+            maturity_steps: maturité, en pas de temps (≥ 1).
+
+        Returns:
+            Taux continus annuels (n_scénarios × n_dates), colonne i = date t_i.
+        """
+        if maturity_steps < 1:
+            raise ValueError(
+                f"La maturité du taux long doit valoir au moins un pas, reçu "
+                f"{maturity_steps}. Donnez une maturité d'au moins dt = {self.dt} an."
+            )
+        n_scenarios, n_dates = rt.shape
+        yields = np.empty((n_scenarios, n_dates))
+        horizon = maturity_steps * self.dt
+        for i in range(n_dates):
+            prices = self.zero_coupon_prices(rt[:, i], i, maturity_steps)
+            yields[:, i] = -np.log(prices[:, -1]) / horizon
+        return yields
+
     def rate_market_price_of_risk(self, term_premium: float, horizon: float = 10.0) -> float:
         """
         Prix de marché du risque de taux λ qui donne la prime de terme voulue.
