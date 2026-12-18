@@ -32,7 +32,15 @@ en 2025, 22,8 Md€ en 2024) rapportée au flux net des principaux placements
 financiers (Banque de France, Stat Info « Épargne des ménages 2025T4 », mai
 2026 : 128,4 Md€ en 2025, 129,3 Md€ en 2024). L'encours (32,9 % du patrimoine
 financier, assurance-vie et épargne retraite) n'est pas comparable à des
-versements.
+versements. Part des UC dans les primes d'assurance-vie (versements bruts, pas
+la collecte nette, que les rachats sur le fonds en euros font baisser) : 38,3 %
+en 2025, 37,9 % en 2024 (ACPR, même étude, p. 8).
+
+Variante ``--uc-bonus`` (choix de seb du 2026-12-18) : le fonds en euros sert le
+taux sans bonification, et la bonification si les UC font assez des versements
+au contrat (``support.uc_linked_bonus`` du catalogue,
+:func:`policy_experiment.optimal_allocation_uc_bonus`). ``--bonus-years`` et
+``--min-uc-share`` remplacent les valeurs du catalogue (sensibilité).
 
 Usage : python examples/run_life_insurance_bequest.py [--n 40] [--scenarios 1000]
 """
@@ -41,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -65,7 +74,7 @@ from investment_calculator.modules.estate_tax import (
 from investment_calculator.modules.heir_returns import heir_tax_rates
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
 from investment_calculator.modules.net_returns import TaxProfile
-from investment_calculator.modules.placements import build_gross_placements
+from investment_calculator.modules.placements import build_gross_placements, load_uc_linked_bonus
 from investment_calculator.modules.retirement import load_retirement_rules
 from investment_calculator.modules.scenario_generator import ScenarioGenerator
 from investment_calculator.placement_catalog import load_placement_catalog
@@ -74,6 +83,8 @@ REFERENCE_YEAR = 2026
 BEQUEST_WEIGHT = 1.0  # choix de seb du 2026-12-18
 # Collecte nette AV hors épargne retraite (ACPR) / flux net des placements (BdF), Md€.
 OBSERVED_FLOW_SHARE = {2024: 22.8 / 129.3, 2025: 44.0 / 128.4}
+# Part des UC dans les primes d'assurance-vie (ACPR, « L'assurance-vie en 2025 », p. 8).
+OBSERVED_UC_PREMIUM_SHARE = {2024: 0.379, 2025: 61.0 / 159.1}
 
 
 def _quotients(csp: str, sex: str) -> np.ndarray:
@@ -100,6 +111,14 @@ def main() -> None:
     parser.add_argument("--childless-heir-count", type=int, default=1)
     parser.add_argument("--allow-unvalidated", action="store_true",
                         help="accepter inheritance.other_heirs non validé (essai)")
+    parser.add_argument("--uc-bonus", action="store_true",
+                        help="variante : bonification du fonds en euros liée aux UC")
+    parser.add_argument("--allow-unvalidated-bonus", action="store_true",
+                        help="accepter uc_linked_bonus non validé (essai)")
+    parser.add_argument("--bonus-years", type=int, default=None,
+                        help="années de bonification (remplace le catalogue)")
+    parser.add_argument("--min-uc-share", type=float, default=None,
+                        help="part minimale d'UC (remplace le catalogue)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -114,6 +133,17 @@ def main() -> None:
              load_other_heir_rules(args.childless_heirs, regime,
                                    allow_unvalidated=args.allow_unvalidated))
     gross = build_gross_placements(gen["scenarios"], catalog)
+    rule = None
+    if args.uc_bonus:
+        rule = load_uc_linked_bonus(catalog, allow_unvalidated=args.allow_unvalidated_bonus)
+        if args.bonus_years is not None:
+            rule = replace(rule, bonus_years=args.bonus_years)
+        if args.min_uc_share is not None:
+            rule = replace(rule, min_uc_share=args.min_uc_share)
+        print(f"Variante bonification : {rule}")
+        without_bonus = build_gross_placements(gen["scenarios"], catalog, uc_bonus=rule)
+        with_bonus = build_gross_placements(gen["scenarios"], catalog, uc_bonus=rule,
+                                            bonus_active=True)
     scale, retirement = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
     rng_children = np.random.default_rng([args.seed, 2])
@@ -161,8 +191,13 @@ def main() -> None:
                                            children=heirs,
                                            allowance_per_beneficiary=rules.before_limit_allowance,
                                            insured=h.adults)
-                w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
-                                                at_wrapper_scale=True, bequest=bequest)
+                if rule is None:
+                    w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total,
+                                                    gamma, at_wrapper_scale=True, bequest=bequest)
+                else:
+                    w, _, _, row["bonus"] = pe.optimal_allocation_uc_bonus(
+                        without_bonus, with_bonus, catalog, rule, profile, horizon, total,
+                        gamma, at_wrapper_scale=True, bequest=bequest)
                 for pid, x in w.items():
                     row[f"w|{pid}"] = float(x)
             row["av_bequest"] = (float(sum(v for k, v in row.items()
@@ -203,6 +238,16 @@ def report(df: pd.DataFrame) -> None:
     for year, share in OBSERVED_FLOW_SHARE.items():
         print(f"Observé {year} (collecte nette AV hors retraite / flux des placements des "
               f"ménages) : {share:.1%}")
+    cols_av = [c for c in df.columns if c.startswith("w|av_")]
+    if cols_av:
+        av = (df[cols_av].sum(axis=1) * weights).sum()
+        uc = (df[[c for c in cols_av if c != "w|av_fonds_euros"]].sum(axis=1) * weights).sum()
+        print(f"Part des UC dans les versements d'AV (optimum avec transmission) : "
+              f"{uc / av:.1%}" if av > 0 else "Aucun versement en AV.")
+        for year, share in OBSERVED_UC_PREMIUM_SHARE.items():
+            print(f"Observé {year} (UC / primes d'assurance-vie, ACPR) : {share:.1%}")
+    if "bonus" in df:
+        print(f"Foyers qui prennent la bonification : {df.bonus.fillna(False).mean():.1%}")
     bands = pd.cut(df.horizon, [4, 7, 12, 20, 30], labels=["5-7", "8-12", "13-20", "21-30"])
     print("\nPar horizon :")
     print(df.groupby(bands, observed=True)[["phi", "av_ref", "av_bequest"]].mean()
