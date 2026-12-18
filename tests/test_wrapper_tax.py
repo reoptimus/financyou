@@ -280,10 +280,17 @@ def _allowance(regime):
 
 
 def test_rente_refusee_tant_que_l_abattement_n_est_pas_valide(regime):
-    if _allowance(regime)['validation'].get('validated_by'):
-        pytest.skip('abattement des pensions validé dans le régime')
+    document = copy.deepcopy(regime.document)
+    document['income_tax']['pension_allowance']['validation'] = {'validated_by': None}
+    non_valide = TaxRegime(document=document, source=regime.source)
     with pytest.raises(TaxRegimeError, match='validated_by'):
-        annuity_tax(regime, 'per', 24_000, age_at_first_payment=64)
+        annuity_tax(non_valide, 'per', 24_000, age_at_first_payment=64)
+
+
+def test_abattement_des_pensions_valide_dans_fr_2026(regime):
+    assert _allowance(regime)['validation']['validated_by'] == 'SebG'
+    res = annuity_tax(regime, 'per', 24_000, age_at_first_payment=64)
+    assert res.total_tax[0] == pytest.approx(2_885.60)
 
 
 def test_rente_imposee_comme_une_pension_et_prelevements_sur_une_fraction(regime_rente_validee):
