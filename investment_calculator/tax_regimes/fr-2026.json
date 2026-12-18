@@ -191,7 +191,7 @@
   ],
 
   "known_gaps": [
-    "Ajout hors règle du millésime (exception à approuver par SebG, plan du 2026-12-18 « foyers sans enfant ») : inheritance.other_heirs porte les droits de succession hors ligne directe (frères et sœurs, neveux et nièces, non-parents). Valeurs non validées (validated_by null) : le moteur refuse de les utiliser sans allow_unvalidated. Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : l'exonération des frères et sœurs (art. 796-0 ter), la représentation, le partenaire de Pacs (exonéré) ou le concubin (60 %).",
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-18 avec le plan « foyers sans enfant » ; valeurs validées par SebG le 2026-12-18, inheritance.other_heirs.validation) : inheritance.other_heirs porte les droits de succession hors ligne directe (frères et sœurs, neveux et nièces, non-parents), d'après une source secondaire non confrontée au texte de loi. Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : l'exonération des frères et sœurs (art. 796-0 ter), la représentation, le partenaire de Pacs (exonéré) ou le concubin (60 %).",
     "STATUT BROUILLON : les valeurs de ce fichier ont été rédigées par un agent et n'ont pas encore été confrontées à des cas d'or par un humain. Ne pas utiliser en production (le chargeur le refuse par défaut).",
     "Correction hors règle du millésime (à approuver par SebG, PR du 2026-12-13) : la LFSS pour 2026 (loi n° 2025-1403 du 30 décembre 2025, art. 12 ; CSS art. L136-8) porte la CSG sur les revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % : social_contributions.investment_income.rate et flat_tax.social_rate valent désormais 0,186 (PFU 31,4 %). Restent à 17,2 % (social_contributions.investment_income_reduced, règles social_rate « reduced ») : l'assurance-vie, les revenus fonciers et les plus-values immobilières. Le PEA et le PER (bancaire comme assurantiel, selon le BOSS de mai 2026 lu par une source secondaire) suivent le taux général. La part déductible de la CSG reste de 6,8 %. Valeur précédente : 0,172 partout. Les simulations archivées calculées avec l'ancienne valeur ne sont pas rejouables à l'identique.",
     "PEA : la hausse de CSG ne frappe que les gains acquis depuis le 1er janvier 2026 ; ceux acquis avant restent à 17,2 %. Le moteur applique 18,6 % à tout le gain, ce qui surestime légèrement les prélèvements sur un PEA ouvert avant 2026 qui a déjà des plus-values.",
@@ -562,7 +562,7 @@
       "reference": "CSS art. L136-7 : assurance-vie, gains des unités de compte pas encore soumis ; PEA clos au décès, gains soumis aux prélèvements sociaux, sans impôt sur le revenu"
     },
     "other_heirs": {
-      "validation": { "validated_by": null, "validated_on": null },
+      "validation": { "validated_by": "SebG", "validated_on": "2026-12-18" },
       "relations": {
         "siblings": {
           "allowance_per_heir": 15932,
@@ -587,7 +587,7 @@
           "reference": "CGI art. 777, tableau III (au-delà du 4e degré et non-parents) et art. 788 IV (abattement à défaut d'autre)"
         }
       },
-      "reference": "Valeurs proposées par un agent le 2026-12-18 d'après des sources secondaires, à vérifier sur Légifrance ou service-public F35794 avant validation"
+      "reference": "Valeurs proposées par un agent le 2026-12-18 d'après une source secondaire (La finance pour tous), validées par SebG le 2026-12-18 ; non confrontées à Légifrance ni à service-public F35794"
     },
     "life_insurance": {
       "age_limit": 70,

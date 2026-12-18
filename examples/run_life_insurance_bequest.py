@@ -21,8 +21,7 @@ Hypothèses propres à ce script (déclarées, pas des données) :
   ``--childless-heirs nephews_nieces`` (cas central choisi par seb le 2026-12-18) ou
   ``siblings`` (robustesse), héritiers de ce lien (inheritance.other_heirs), au
   nombre de ``--childless-heir-count`` (1 par défaut : aucune source sur leur
-  nombre). Tant que inheritance.other_heirs n'est pas validé, il faut
-  ``--allow-unvalidated`` : le résultat n'est alors qu'un essai.
+  nombre). Barèmes validés par seb le 2026-12-18.
 
 Cibles observées (affichées, pas calées) : détention d'assurance-vie par CSP,
 Insee 2021 (IP1899, market_data/insee/agents/detention_actifs_csp_2021.csv) ;

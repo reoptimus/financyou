@@ -1,5 +1,7 @@
 """Valeur de la transmission dans l'optimum d'un agent (bequest_value)."""
 
+import copy
+
 import numpy as np
 import pytest
 
@@ -20,6 +22,7 @@ from investment_calculator.modules.net_returns import TaxProfile, build_net_retu
 from investment_calculator.modules.placements import build_gross_placements
 from investment_calculator.modules.scenario_generator import ScenarioGenerator
 from investment_calculator.placement_catalog import load_placement_catalog
+from investment_calculator.tax_regime import TaxRegime
 
 CATALOG = load_placement_catalog("fr-2026")
 RULES = load_inheritance_rules(CATALOG.regime)
@@ -70,8 +73,12 @@ def test_sans_heritier_refuse() -> None:
 
 
 def test_heritiers_hors_ligne_directe_refuses_tant_que_non_valides() -> None:
+    document = copy.deepcopy(CATALOG.regime.document)
+    document["inheritance"]["other_heirs"]["validation"] = {"validated_by": None}
+    draft = TaxRegime(document=document, source=CATALOG.regime.source)
     with pytest.raises(ValueError, match="pas validés"):
-        load_other_heir_rules("nephews_nieces", CATALOG.regime)
+        load_other_heir_rules("nephews_nieces", draft)
+    assert load_other_heir_rules("nephews_nieces", CATALOG.regime).validated_by == "SebG"
     with pytest.raises(ValueError, match="absent"):
         load_other_heir_rules("cousins", CATALOG.regime, allow_unvalidated=True)
 
