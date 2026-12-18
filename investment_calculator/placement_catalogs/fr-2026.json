@@ -133,7 +133,7 @@
     "Fonds en euros, poids de l'actif général (72 % obligations et prêts en valeur comptable, 17 % actions, 7 % immobilier, 4 % monétaire) : aucune répartition hors UC n'est publiée. Les poids sont déduits des placements totaux de France Assureurs, moins les UC reconstituées d'après l'ACPR (n° 175, p. 19), en supposant les fonds à allocation d'actifs à moitié actions, moitié obligations, et en rangeant les 16 % d'UC non ventilés en monétaire et autres. Le périmètre inclut les assureurs non-vie.",
     "Fonds en euros : actions et immobilier comptés en valeur de marché, alors que seules les plus-values réalisées entrent dans le résultat d'un assureur ; la réserve de capitalisation et la provision pour risque d'exigibilité ne sont pas représentées. Le taux servi varie donc davantage qu'en réalité (0,86 point par an en moyenne sur les scénarios).",
     "Fonds en euros : release_divisor = 2,65 est déduit, pas publié. Avec ce lissage, un stock de provision de 4,3 % de l'encours (ACPR) correspond à environ 1,65 fois la part annuelle des assurés (de l'ordre de 2,6 %). La règle légale de restitution de chaque dotation sous 8 ans n'est pas vérifiée dotation par dotation : il en reste environ 2 % après 8 ans. La provision est exprimée en fraction de l'encours, sans tenir compte de sa croissance.",
-    "Fonds en euros, obligations : portefeuille renouvelé de 1/10 par an au taux court du GSE (interest_rate), faute de taux long en mode simple ; durée déduite de la répartition des échéances publiée par la Banque de France. initial_yield = 0,0391 est calé pour qu'un fonds purement obligataire serve le taux moyen 2024 (2,63 % net) ; ce n'est pas un rendement d'actif publié.",
+    "Fonds en euros, obligations : portefeuille renouvelé de 1/10 par an au taux zéro-coupon 10 ans du GSE (long_rate_10y), prime de terme comprise, choix de Sébastien Gallet le 2026-12-18 (avant : taux court interest_rate, sans prime de terme, alors que le fonds obligataire du compte-titres la touchait). En mode simple, ce taux est le taux court plus la prime de terme ; durée déduite de la répartition des échéances publiée par la Banque de France. initial_yield = 0,0391 est calé pour qu'un fonds purement obligataire serve le taux moyen 2024 (2,63 % net) ; ce n'est pas un rendement d'actif publié.",
     "Fonds en euros : insurer_margin = 0, le calage ne l'exige pas (taux servi moyen projeté 2,80 % net, contre 2,63 % observé en 2024).",
     "Fonds en euros : le plancher porte sur le rendement avant frais de gestion (capital garanti hors frais, OPEF p. 27) ; une année blanche coûte donc les frais de gestion. Certains contrats garantissent le capital net de frais : ils ne sont pas représentés.",
     "Livret A : le GSE n'a ni €STR ni inflation hors tabac. Le taux court (interest_rate) et l'inflation du GSE en tiennent lieu. Les dérogations du gouvernement à la formule ne sont pas modélisables.",
@@ -198,7 +198,7 @@
           {
             "kind": "book_bonds",
             "weight": 0.72,
-            "reference_series": "interest_rate",
+            "reference_series": "long_rate_10y",
             "renewal_years": 10,
             "initial_yield": 0.0391
           },

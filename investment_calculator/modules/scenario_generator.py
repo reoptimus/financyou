@@ -41,7 +41,8 @@ OUTPUT STRUCTURE:
                                    # Columns: ['scenario_id', 'time_period',
                                    #          'interest_rate', 'stock_return',
                                    #          'bond_return', 'real_estate_return',
-                                   #          'inflation', 'house_price_return']
+                                   #          'inflation', 'house_price_return',
+                                   #          'long_rate_10y']
 
     'deflators': pd.DataFrame,     # Risk-neutral deflators for pricing
                                    # Shape: (num_scenarios, time_steps)
@@ -101,6 +102,10 @@ SHOCK_FACTORS = ['short_rate', 'inflation', 'real_estate', 'equity', 'real_estat
 # un biais de cet ordre à 30 ans, que l'erreur type devient assez fine pour
 # détecter au-delà de 10 000 scénarios.
 MARTINGALE_IMMATERIAL_DEVIATION = 0.005
+# Maturité du taux long publié (colonne long_rate_10y), en années : celle de la
+# prime de terme des hypothèses de marché (risk_premia.term, zéro-coupon 10 ans)
+# et celle du renouvellement des obligations du fonds en euros (catalogue).
+LONG_RATE_MATURITY_YEARS = 10
 
 
 class ScenarioGenerator:
@@ -172,6 +177,7 @@ class ScenarioGenerator:
             'house_price_real_trend': assumptions.house_price_real_trend,
             'house_price_deviation_volatility': assumptions.house_price_deviation_volatility,
             'house_price_mean_reversion': assumptions.house_price_mean_reversion,
+            'term_premium_10y': assumptions.term_premium_10y,
         }
 
         # Défaut versionné (étape 1.B.4). Note : à l'écriture, aucun des deux
@@ -413,6 +419,12 @@ class ScenarioGenerator:
             'inflation': inflation_rates,
         })
         self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, timestep, params)
+        # Mode simple, sans courbe : le taux long est le taux court de la
+        # période plus la prime de terme 10 ans. Aucun tirage en plus, la suite
+        # aléatoire est inchangée.
+        scenarios_df['long_rate_10y'] = (
+            scenarios_df['interest_rate'] + params.get('term_premium_10y', 0.0)
+        )
 
         # Create deflators (simple discount factors)
         deflators_array = np.zeros((n_scenarios, n_steps))
@@ -490,13 +502,16 @@ class ScenarioGenerator:
         # versionnée (bond.fund_maturity_years), pas un littéral du moteur.
         assumptions = load_market_assumptions()
         bond_maturity_steps = max(1, round(assumptions.bond_fund_maturity_years / dt))
+        long_rate_steps = max(1, round(LONG_RATE_MATURITY_YEARS / dt))
 
         # Step 1: Load the yield curve — une donnée d'entrée versionnée (voir
         # investment_calculator.yield_curve), pas une formule dans le moteur.
         # Elle doit couvrir T plus la maturité du fonds obligataire, pour
-        # valoriser en T l'obligation qu'il détient.
+        # valoriser en T l'obligation qu'il détient, et le taux long au début
+        # de la dernière période.
         yield_curve_id, curve_vintage, f0t, P0t = self._load_yield_curve(
-            config['yield_curve_id'], config['currency'], dt, n_dates + bond_maturity_steps
+            config['yield_curve_id'], config['currency'], dt,
+            n_dates + max(bond_maturity_steps, long_rate_steps),
         )
 
         # Step 2: Generate Hull-White interest rate scenarios
@@ -623,6 +638,18 @@ class ScenarioGenerator:
         bond_returns, _ = hw_model.bond_fund_returns(
             hw_results['rt'], bond_maturity_steps, rate_market_price_of_risk=rate_lambda
         )
+        # Taux long : zéro-coupon 10 ans au début de chaque période, auquel un
+        # portefeuille obligataire en valeur comptable (fonds en euros)
+        # réinvestit. Même convention que le fonds obligataire : les taux
+        # courts ne sont pas décalés en monde réel, la prime de terme s'ajoute
+        # aux titres longs. Pour un zéro-coupon de maturité 10 ans détenu à
+        # l'échéance, l'excédent σλ·Σ B(τ) vaut, par construction de λ, la
+        # prime de terme 10 ans.
+        # Dates t_0 à t_{n-1} : la dernière date n'ouvre aucune période.
+        long_rates = (
+            hw_model.zero_coupon_yields(hw_results['rt'][:, :-1], long_rate_steps)
+            + assumptions.term_premium_10y
+        )
 
         # Step 7: Generate inflation (from correlated shocks)
         inflation_shocks = corr_gen.get_asset_shocks(corr_results['shocks'], 'inflation')
@@ -722,6 +749,7 @@ class ScenarioGenerator:
         period_rates = np.expm1(hw_results['Rt'])
         stock_simple = np.expm1(equity_results['total_returns'])
         bond_simple = bond_returns  # déjà des rendements simples (bond_fund_returns)
+        long_rate_simple = np.expm1(long_rates)
         real_estate_simple = np.expm1(re_results['total_returns'])
 
         scenario_ids = []
@@ -731,6 +759,7 @@ class ScenarioGenerator:
         bond_returns_list = []
         real_estate_returns_list = []
         inflation_rates_list = []
+        long_rates_list = []
 
         for scenario_idx in range(n_scenarios):
             scenario_id = f"scenario_{scenario_idx + 1:04d}"
@@ -745,6 +774,8 @@ class ScenarioGenerator:
                 bond_returns_list.append(bond_simple[scenario_idx, step])
                 real_estate_returns_list.append(real_estate_simple[scenario_idx, step])
                 inflation_rates_list.append(inflation_rates[scenario_idx, step])
+                # Taux connu au début de la période k : date t_{k-1}.
+                long_rates_list.append(long_rate_simple[scenario_idx, step - 1])
 
         scenarios_df = pd.DataFrame({
             'scenario_id': scenario_ids,
@@ -758,6 +789,7 @@ class ScenarioGenerator:
         # Période k : colonne k du choc immobilier, comme l'inflation.
         self._add_house_price_returns(scenarios_df, n_scenarios, n_steps, dt, params,
                                       shocks=re_price_shocks[:, 1:])
+        scenarios_df['long_rate_10y'] = long_rates_list
 
         # Create deflators DataFrame
         # Colonne t_k = D(k*dt), fin de la période k ; D(0) = 1 n'est pas repris.

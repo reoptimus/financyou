@@ -561,6 +561,47 @@ class TestStochasticScenarioGeneration:
         assert first['interest_rate'].std() == pytest.approx(0.0, abs=1e-12)
         assert first['bond_return'].std() > 0.01
 
+    def test_stochastic_taux_long_10_ans_prime_de_terme_comprise(self):
+        """
+        Le taux long publié (long_rate_10y) est, en première période, le taux
+        zéro-coupon 10 ans de la courbe initiale plus la prime de terme 10 ans
+        des hypothèses de marché : il est connu au début de la période, donc le
+        même dans tous les scénarios. Il varie ensuite avec le taux court.
+        Avant, le fonds en euros ne pouvait réinvestir qu'au taux court, sans
+        prime de terme, alors que le fonds obligataire du compte-titres la
+        touchait.
+        """
+        from investment_calculator.market_assumptions import load_market_assumptions
+        from investment_calculator.yield_curve import load_yield_curve
+
+        gen = scenario_generator.ScenarioGenerator(random_seed=42)
+        scenarios_df = gen.generate({
+            'num_scenarios': 200, 'time_horizon': 30, 'timestep': 1.0,
+            'use_stochastic': True, 'currency': 'EUR', 'filter_explosive_rates': False,
+            'yield_curve_id': 'eiopa-fr-2026-09',
+        })['scenarios']
+        p0 = load_yield_curve('eiopa-fr-2026-09', dt=1.0).get_bond_prices(n_steps=11)
+        expected = np.expm1(
+            -np.log(p0[10]) / 10 + load_market_assumptions().term_premium_10y
+        )
+
+        first = scenarios_df[scenarios_df['time_period'] == 1.0]['long_rate_10y']
+        assert first.std() == pytest.approx(0.0, abs=1e-12)
+        assert first.iloc[0] == pytest.approx(expected, abs=1e-10)
+        last = scenarios_df[scenarios_df['time_period'] == 30.0]['long_rate_10y']
+        assert last.std() > 0.005
+        assert scenarios_df['long_rate_10y'].notna().all()
+
+    def test_simple_taux_long_est_le_taux_court_plus_la_prime_de_terme(self):
+        """Sans courbe, le mode simple publie aussi long_rate_10y, sans tirage en plus."""
+        from investment_calculator.market_assumptions import load_market_assumptions
+
+        gen = scenario_generator.ScenarioGenerator(random_seed=42)
+        df = gen.generate({'num_scenarios': 20, 'time_horizon': 5, 'timestep': 1.0,
+                           'use_stochastic': False})['scenarios']
+        premium = load_market_assumptions().term_premium_10y
+        np.testing.assert_allclose(df['long_rate_10y'], df['interest_rate'] + premium)
+
     def test_stochastic_martingale_test_structure(self):
         """La sortie du test de martingalité porte un sous-résultat par composant."""
         gen = scenario_generator.ScenarioGenerator(random_seed=42)

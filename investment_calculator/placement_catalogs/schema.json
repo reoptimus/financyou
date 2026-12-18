@@ -15,7 +15,7 @@
       "description": "Fraction (0,0066 pour 0,66 %). null : valeur pas encore sourcée, refusée dans un catalogue validé."
     },
     "gse_series": {
-      "enum": ["stock_return", "bond_return", "real_estate_return", "interest_rate", "inflation"],
+      "enum": ["stock_return", "bond_return", "real_estate_return", "interest_rate", "inflation", "long_rate_10y"],
       "description": "Colonne des scénarios produits par modules/scenario_generator.py."
     }
   },
