@@ -14,8 +14,9 @@ Enveloppes prises en charge : celles dont la base imposable est la plus-value
 renvoi ``flat_tax`` : CTO, PEA, assurance-vie, Livret A. Les autres lèvent une
 ``NotImplementedError`` explicite plutôt qu'un zéro silencieux :
 
-- ``per`` : déduction à l'entrée et imposition au barème de la totalité de la
-  sortie, qui dépendent du revenu du foyer ;
+- ``per`` : déduction à l'entrée et imposition au barème de la sortie, qui
+  dépendent du revenu du foyer. Sa sortie en rente a sa propre fonction,
+  :func:`annuity_tax`, qui impose une année de rente en plus des autres revenus ;
 - ``immobilier_direct`` : sa cession relève de :func:`real_estate_liquidation_tax`,
   qui calcule la plus-value lot par lot avec les abattements pour durée de
   détention et la surtaxe. Les revenus fonciers annuels ne sont pas dans ce module.
@@ -261,6 +262,111 @@ def liquidation_tax(
 
     net = value - income_tax - social_tax
     return LiquidationResult(gain=gain, income_tax=income_tax, social_tax=social_tax, net_value=net)
+
+
+@dataclass(frozen=True)
+class AnnuityTaxResult:
+    """
+    Impôt d'une année de rente viagère, un élément par montant de rente.
+
+    Attributes:
+        income_tax: impôt sur le revenu supplémentaire dû du fait de la rente.
+        social_tax: prélèvements sociaux sur la fraction soumise de la rente.
+        net_value: rente moins les deux impôts.
+    """
+
+    income_tax: np.ndarray
+    social_tax: np.ndarray
+    net_value: np.ndarray
+
+    @property
+    def total_tax(self) -> np.ndarray:
+        return self.income_tax + self.social_tax
+
+
+def annuity_tax(
+    regime: TaxRegime,
+    wrapper_id: str,
+    annuity: np.ndarray | float,
+    *,
+    age_at_first_payment: float,
+    other_taxable_income: float = 0.0,
+    other_pensions: float = 0.0,
+    shares: float = 1.0,
+    dependent_shares: float = 0.0,
+) -> AnnuityTaxResult:
+    """
+    Impôt d'une année de rente viagère versée par une enveloppe (sortie en rente d'un PER).
+
+    La règle est celle du régime pour ``exit_form = "annuity"``. L'impôt sur le
+    revenu est marginal : celui du foyer avec la rente, moins celui sans. Quand
+    la règle impose la rente comme une pension, l'abattement des pensions porte
+    sur l'ensemble des pensions du foyer (``other_pensions`` plus la rente) ;
+    seul son supplément dû à la rente réduit l'assiette. Les prélèvements
+    sociaux portent sur la fraction de la rente fixée par l'âge au premier
+    versement (``social_base_share_by_age``).
+
+    Choix de modélisation : un seul pensionné (le titulaire), dont dépend le
+    minimum de l'abattement ; ni revalorisation ni réversion de la rente ; la
+    CSG déductible de l'année suivante n'est pas comptée.
+
+    Args:
+        regime: régime fiscal.
+        wrapper_id: identifiant de l'enveloppe (``per``).
+        annuity: rente brute de l'année, en euros, éventuellement par scénario.
+        age_at_first_payment: âge du titulaire au premier versement de la rente.
+        other_taxable_income: revenu net imposable du foyer hors pensions, en euros.
+        other_pensions: autres pensions brutes du foyer, avant abattement.
+        shares: nombre de parts du foyer.
+        dependent_shares: parts dues aux personnes à charge (plafonnement du quotient).
+
+    Raises:
+        ValueError: rente ou revenus négatifs.
+        NotImplementedError: règle hors périmètre (base autre que la totalité du retrait).
+        TaxRegimeError: abattement des pensions non validé, ou absent du régime.
+    """
+    values = np.atleast_1d(np.asarray(annuity, dtype=float))
+    if (values < 0).any() or other_taxable_income < 0 or other_pensions < 0:
+        raise ValueError(
+            "La rente et les autres revenus doivent être positifs ou nuls : "
+            "vérifiez les montants passés à annuity_tax."
+        )
+    rule = regime.select_withdrawal_rule(
+        wrapper_id, age=age_at_first_payment, exit_form="annuity"
+    )
+    if rule.get("taxable_base", "full_withdrawal") != "full_withdrawal":
+        raise NotImplementedError(
+            f"La règle de rente de l'enveloppe {wrapper_id!r} (régime {regime.id}) a pour "
+            f"base {rule.get('taxable_base')!r} : seule l'imposition de toute la rente "
+            "(full_withdrawal) est modélisée."
+        )
+    as_pension = rule.get("income_tax_allowance") == "pension"
+    progressive = rule.get("income_tax_rate") == "progressive"
+
+    def taxable(pensions: float) -> float:
+        allowance = regime.pension_allowance(pensions) if as_pension else 0.0
+        return other_taxable_income + pensions - allowance
+
+    def due(income: float) -> float:
+        return regime.income_tax_due(income, shares=shares, dependent_shares=dependent_shares)
+
+    base_income = taxable(other_pensions)
+    base_tax = due(base_income) if progressive else 0.0
+    income_tax = np.empty_like(values)
+    for i, value in enumerate(values):
+        with_annuity = taxable(other_pensions + value)
+        if progressive:
+            income_tax[i] = due(with_annuity) - base_tax
+        else:
+            income_tax[i] = (with_annuity - base_income) * regime.resolve_income_tax_rate(
+                rule, taxable_amount=1.0
+            )
+    share = regime.social_base_share(rule, age=age_at_first_payment)
+    social_tax = values * share * regime.resolve_social_rate(rule)
+    return AnnuityTaxResult(
+        income_tax=income_tax, social_tax=social_tax,
+        net_value=values - income_tax - social_tax,
+    )
 
 
 @dataclass(frozen=True)

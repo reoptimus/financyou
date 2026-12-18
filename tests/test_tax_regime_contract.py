@@ -31,6 +31,7 @@ from investment_calculator.tax_regime import (
     RegimeNotFoundError,
     RegimeValidationError,
     TaxRegime,
+    TaxRegimeError,
     apply_brackets,
     list_regimes,
     load_regime,
@@ -557,4 +558,43 @@ def test_un_retrait_scinde_sans_gain_part_est_refuse(tmp_path, monkeypatch):
     ]
     _ecrire_jouet(tmp_path, monkeypatch, document)
     with pytest.raises(RegimeValidationError, match="gain_part et taxable_base"):
+        load_regime("ZZ", 2026, allow_draft=True)
+
+
+def test_per_sortie_en_rente_abattement_des_pensions_et_fraction_selon_l_age():
+    """
+    Service-public F36526 : la rente d'un PER (versements déduits) est imposée comme
+    une pension, et les prélèvements sociaux ne portent que sur une fraction fixée
+    par l'âge au premier versement.
+    """
+    fr = load_regime("FR", 2026, allow_draft=True)
+    rule = fr.select_withdrawal_rule("per", exit_form="annuity")
+    assert rule["income_tax_allowance"] == "pension"
+    assert fr.resolve_social_rate(rule) == pytest.approx(0.186)
+    parts = [fr.social_base_share(rule, age=a) for a in (40, 55, 65, 75)]
+    assert parts == pytest.approx([0.70, 0.50, 0.40, 0.30])
+    with pytest.raises(TaxRegimeError, match="âge"):
+        fr.social_base_share(rule, age=None)
+
+
+def test_une_fraction_sociale_sans_tranche_ouverte_est_refusee(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Rente", "income_tax_rate": 0.1, "social_rate": "standard",
+         "social_base_share_by_age": [{"below_age": 60, "share": 0.5},
+                                      {"below_age": 50, "share": 0.3}]}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="dernière tranche"):
+        load_regime("ZZ", 2026, allow_draft=True)
+
+
+def test_un_renvoi_a_l_abattement_des_pensions_absent_est_refuse(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Rente", "income_tax_rate": 0.1, "social_rate": "standard",
+         "income_tax_allowance": "pension"}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="pension_allowance"):
         load_regime("ZZ", 2026, allow_draft=True)

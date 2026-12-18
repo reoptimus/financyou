@@ -207,6 +207,11 @@ def _compute_wrapper_withdrawal(regime: TaxRegime, inputs: dict[str, Any]) -> di
         if against in ("social_contributions", "both"):
             social_base = max(0.0, social_base - amount)
 
+    if rule.get("income_tax_allowance") == "pension":
+        # Rente imposée comme une pension : le cas vérifie l'arithmétique, pas la validation.
+        income_tax_base -= regime.pension_allowance(income_tax_base, require_validation=False)
+    social_base *= regime.social_base_share(rule, age=inputs.get("age"))
+
     income_tax_rate = regime.resolve_income_tax_rate(
         rule, taxable_amount=income_tax_base, shares=shares
     )

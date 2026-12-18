@@ -234,6 +234,39 @@
       "notes": "Versements : (29 579 − 11 600) × 11 % + (40 000 − 29 579) × 30 % = 5 103,99 € ; gain : 10 000 × 12,8 % = 1 280 € d'IR et 10 000 × 18,6 % = 1 860 € de PS. Avant la correction du 2026-12-17, la règle appliquait barème et PS à tout le retrait (8 103,99 € d'IR et 9 300 € de PS). Limite connue : le retrait n'est pas ajouté à un revenu existant (TaxRegime.resolve_income_tax_rate), et l'option globale pour le barème sur le gain n'est pas modélisée."
     },
     {
+      "id": "per_sortie_rente_retraite",
+      "description": "Sortie en rente d'un PER, versements déduits à l'entrée, pour un célibataire (une part) sans autre revenu, âgé de 64 ans au premier versement : rente annuelle de 24 000 €. L'impôt sur le revenu suit les pensions (abattement de 10 %, soit 2 400 €) ; les prélèvements sociaux de 18,6 % ne portent que sur 40 % de la rente (premier versement entre 60 et 69 ans).",
+      "kind": "wrapper_withdrawal",
+      "status": "ready",
+      "inputs": {
+        "wrapper_id": "per",
+        "withdrawal_amount": 24000,
+        "exit_form": "annuity",
+        "age": 64,
+        "shares": 1.0
+      },
+      "expected": { "income_tax": 1100.00, "social_contributions": 1785.60, "total": 2885.60, "net": 21114.40 },
+      "sources": [
+        {
+          "label": "Service-public.fr F36526 — PER individuel, fiscalité de la sortie en rente (vérifié le 12 octobre 2026)",
+          "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36526/0",
+          "consulted_on": "2026-12-18"
+        },
+        {
+          "label": "Service-public.fr F415 — Déclarer les pensions de retraite : abattement de 10 %, 454 € à 4 439 € (vérifié le 15 avril 2026)",
+          "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F415",
+          "consulted_on": "2026-12-18"
+        },
+        {
+          "label": "Service-public.fr — Impôt sur le revenu : tranches et taux d'imposition 2026",
+          "url": "https://www.service-public.gouv.fr/particuliers/actualites/A18045",
+          "consulted_on": "2026-08-25"
+        }
+      ],
+      "confidence": "medium",
+      "notes": "Abattement : 24 000 × 10 % = 2 400 € (entre 454 et 4 439 €) ; IR = (21 600 − 11 600) × 11 % = 1 100 € ; PS = 24 000 × 40 % × 18,6 % = 1 785,60 €. Avant la correction du 2026-12-18, la règle appliquait barème et PS à toute la rente : 1 364 € d'IR et 4 464 € de PS. L'abattement est compté sans exiger sa validation (validated_by) : le cas vérifie l'arithmétique du régime."
+    },
+    {
       "id": "livret_a_retrait_exonere",
       "description": "Retrait sur un Livret A : exonération totale d'impôt sur le revenu et de prélèvements sociaux.",
       "kind": "wrapper_withdrawal",
