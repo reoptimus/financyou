@@ -7,11 +7,13 @@ from investment_calculator.modules import policy_experiment as pe
 from investment_calculator.modules.bequest_value import (
     BequestValuation,
     last_death_distribution,
+    other_heir_tax_rates,
     transmitted_share,
 )
 from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
+    load_other_heir_rules,
 )
 from investment_calculator.modules.heir_returns import build_heir_returns, heir_tax_rates
 from investment_calculator.modules.net_returns import TaxProfile, build_net_returns
@@ -62,9 +64,28 @@ def test_part_transmise_cas_limites() -> None:
     assert transmitted_share(deaths, horizon=2, withdrawal_years=4) == pytest.approx(0.5)
 
 
-def test_foyer_sans_enfant_refuse() -> None:
-    with pytest.raises(NotImplementedError):
+def test_sans_heritier_refuse() -> None:
+    with pytest.raises(ValueError):
         _valuation(0.3, children=0)
+
+
+def test_heritiers_hors_ligne_directe_refuses_tant_que_non_valides() -> None:
+    with pytest.raises(ValueError, match="pas validés"):
+        load_other_heir_rules("nephews_nieces", CATALOG.regime)
+    with pytest.raises(ValueError, match="absent"):
+        load_other_heir_rules("cousins", CATALOG.regime, allow_unvalidated=True)
+
+
+def test_taux_des_neveux_et_des_freres() -> None:
+    nephews = load_other_heir_rules("nephews_nieces", CATALOG.regime, allow_unvalidated=True)
+    siblings = load_other_heir_rules("siblings", CATALOG.regime, allow_unvalidated=True)
+    big = other_heir_tax_rates(RULES, nephews, SOCIAL, estate_share=300_000)
+    assert big.estate == pytest.approx(nephews.brackets[-1]["rate"])
+    low = other_heir_tax_rates(RULES, siblings, SOCIAL, estate_share=20_000)
+    high = other_heir_tax_rates(RULES, siblings, SOCIAL, estate_share=300_000)
+    assert low.estate < high.estate
+    # L'assurance-vie au-delà de l'abattement suit le 990 I, quel que soit le lien.
+    assert big.life_insurance_beyond == RULES.before_limit_brackets[0]["rate"]
 
 
 def test_part_nulle_ne_change_rien(gross) -> None:  # type: ignore[no-untyped-def]

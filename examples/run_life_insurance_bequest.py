@@ -17,8 +17,12 @@ Hypothèses propres à ce script (déclarées, pas des données) :
   plus les versements du plan, en euros d'aujourd'hui ;
 - couple : un contrat d'assurance-vie sur chaque tête, enfants bénéficiaires, donc
   deux abattements du 990 I par enfant (choix de seb du 2026-12-18) ;
-- foyer sans enfant : transmission non valorisée (hors ligne directe, absente du
-  régime), compté à part.
+- foyer sans enfant : transmission non valorisée par défaut ; avec
+  ``--childless-heirs nephews_nieces`` (cas central choisi par seb le 2026-12-18) ou
+  ``siblings`` (robustesse), héritiers de ce lien (inheritance.other_heirs), au
+  nombre de ``--childless-heir-count`` (1 par défaut : aucune source sur leur
+  nombre). Tant que inheritance.other_heirs n'est pas validé, il faut
+  ``--allow-unvalidated`` : le résultat n'est alors qu'un essai.
 
 Cibles observées (affichées, pas calées) : détention d'assurance-vie par CSP,
 Insee 2021 (IP1899, market_data/insee/agents/detention_actifs_csp_2021.csv) ;
@@ -50,12 +54,14 @@ from investment_calculator.modules import policy_experiment as pe
 from investment_calculator.modules.bequest_value import (
     BequestValuation,
     last_death_distribution,
+    other_heir_tax_rates,
     transmitted_share,
 )
 from investment_calculator.modules.consumption_units import load_consumption_scale
 from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
+    load_other_heir_rules,
 )
 from investment_calculator.modules.heir_returns import heir_tax_rates
 from investment_calculator.modules.household_tax import household_shares, marginal_rate
@@ -89,6 +95,12 @@ def main() -> None:
     parser.add_argument("--scenarios", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="outputs/assurance_vie_transmission.csv")
+    parser.add_argument("--childless-heirs", default="none",
+                        choices=("none", "nephews_nieces", "siblings"),
+                        help="héritiers d'un foyer sans enfant (none : non valorisé)")
+    parser.add_argument("--childless-heir-count", type=int, default=1)
+    parser.add_argument("--allow-unvalidated", action="store_true",
+                        help="accepter inheritance.other_heirs non validé (essai)")
     args = parser.parse_args()
     t0 = time.time()
     gen = ScenarioGenerator(random_seed=args.seed).generate({
@@ -99,6 +111,9 @@ def main() -> None:
     regime = catalog.regime
     rules = load_inheritance_rules(regime)
     social = load_death_social_contributions(regime)
+    other = (None if args.childless_heirs == "none" else
+             load_other_heir_rules(args.childless_heirs, regime,
+                                   allow_unvalidated=args.allow_unvalidated))
     gross = build_gross_placements(gen["scenarios"], catalog)
     scale, retirement = load_consumption_scale(), load_retirement_rules()
     rng = np.random.default_rng(args.seed)
@@ -134,13 +149,17 @@ def main() -> None:
             w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
                                             at_wrapper_scale=True)
             row["av_ref"] = float(w.filter(like="av_").sum())
-            if children >= 1:
+            heirs = children if children >= 1 else (
+                args.childless_heir_count if other is not None else 0)
+            if heirs >= 1:
                 estate = h.net_wealth + total
-                rates = heir_tax_rates(rules, social, estate_share=estate / children,
-                                       life_insurance_share=0.0)
+                rates = (heir_tax_rates(rules, social, estate_share=estate / heirs,
+                                        life_insurance_share=0.0) if children >= 1 else
+                         other_heir_tax_rates(rules, other, social,  # type: ignore[arg-type]
+                                              estate_share=estate / heirs))
                 row["estate_rate"] = rates.estate
                 bequest = BequestValuation(share=phi, weight=BEQUEST_WEIGHT, rates=rates,
-                                           children=children,
+                                           children=heirs,
                                            allowance_per_beneficiary=rules.before_limit_allowance,
                                            insured=h.adults)
                 w, _, _ = pe.optimal_allocation(gross, catalog, profile, horizon, total, gamma,
@@ -149,7 +168,7 @@ def main() -> None:
                     row[f"w|{pid}"] = float(x)
             row["av_bequest"] = (float(sum(v for k, v in row.items()
                                            if k.startswith("w|av_")))
-                                 if children >= 1 else row["av_ref"])
+                                 if heirs >= 1 else row["av_ref"])
             rows.append(row)
         print(f"{csp} : fait ({time.time() - t0:.0f} s)", flush=True)
     df = pd.DataFrame(rows)

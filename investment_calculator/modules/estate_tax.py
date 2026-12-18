@@ -30,9 +30,11 @@ __all__ = [
     "DeathSocialContributions",
     "InheritanceRules",
     "Inheritance",
+    "OtherHeirRules",
     "inheritance_by_child",
     "load_death_social_contributions",
     "load_inheritance_rules",
+    "load_other_heir_rules",
 ]
 
 KNOWN_GAPS = [
@@ -169,6 +171,54 @@ def load_inheritance_rules(
         after_limit_gains_exempt=bool(after["gains_exempt"]),
         after_limit_taxed_with_estate=bool(after["taxed_with_estate"]),
     )
+
+
+@dataclass(frozen=True)
+class OtherHeirRules:
+    """Droits d'un héritier hors ligne directe, pour un lien de parenté."""
+
+    relation: str
+    validated_by: str | None
+    allowance_per_heir: float
+    brackets: list[dict[str, Any]]
+
+
+def load_other_heir_rules(
+    relation: str, regime: TaxRegime | None = None, *, allow_unvalidated: bool = False
+) -> OtherHeirRules:
+    """
+    Lire l'abattement et le barème d'un lien de parenté hors ligne directe
+    (``inheritance.other_heirs.relations``), par exemple ``"nephews_nieces"``.
+
+    Raises:
+        ValueError: section absente, lien inconnu, ou valeurs non validées et
+            ``allow_unvalidated`` faux.
+    """
+    regime = regime if regime is not None else load_regime("FR")
+    section = regime.document.get("inheritance", {}).get("other_heirs")
+    if section is None:
+        raise ValueError(
+            f"Le régime {regime.id} ne décrit pas les héritiers hors ligne directe : ajoutez "
+            "inheritance.other_heirs (voir tax_regimes/schema.json)."
+        )
+    relations = section["relations"]
+    if relation not in relations:
+        raise ValueError(
+            f"Lien {relation!r} absent de inheritance.other_heirs du régime {regime.id} : "
+            f"liens décrits {sorted(relations)}."
+        )
+    validated_by = section["validation"].get("validated_by")
+    if not validated_by and not allow_unvalidated:
+        raise ValueError(
+            f"Les droits hors ligne directe du régime {regime.id} ne sont pas validés : une "
+            "valeur non validée ne doit pas atteindre un utilisateur. Faites relire "
+            "inheritance.other_heirs et ses sources, puis renseignez "
+            "inheritance.other_heirs.validation.validated_by."
+        )
+    rule = relations[relation]
+    return OtherHeirRules(relation=relation, validated_by=validated_by,
+                          allowance_per_heir=float(rule["allowance_per_heir"]),
+                          brackets=list(rule["brackets"]))
 
 
 @dataclass(frozen=True)
