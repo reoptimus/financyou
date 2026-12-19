@@ -192,3 +192,9 @@ def test_une_question_en_texte_libre_obtient_sa_reponse() -> None:
     model.script.insert(len(case["messages"]) - 1, _say("Quelle hausse de revenu prévoyez-vous ?"))
     result = run_case(case, model)
     assert result.exact and result.asked == ["budget.earners[0].annual_growth"]
+
+
+def test_un_adulte_jamais_saisi_est_manquant_pas_faux() -> None:
+    expected = {"form": {}, "budget": {"earners": [{"taxable_income": 1.0}]}}
+    _, wrong, missing = compare({"form": {}, "budget": {"earners": []}}, expected)
+    assert (wrong, missing) == ([], ["budget.earners[0].taxable_income"])

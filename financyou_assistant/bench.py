@@ -152,13 +152,19 @@ def compare(got: Mapping[str, Any], expected: Mapping[str, Any]
     for path, value in want.items():
         if path not in have:
             # Attendu nul mais rempli, ou attendu rempli mais nul : faux, pas manquant.
-            (wrong if _shape_differs(path, have) else missing).append(path)
+            (wrong if _shape_differs(path, have) and not _empty_parent(path, have)
+             else missing).append(path)
         elif _same(have[path], value):
             correct.append(path)
         else:
             wrong.append(path)
     wrong += [p for p in have if p not in want and not _shape_differs(p, want)]
     return correct, wrong, missing
+
+
+def _empty_parent(path: str, have: Mapping[str, Any]) -> bool:
+    """Vrai si ``path`` est sous une liste encore vide (aucun adulte saisi) : manquant."""
+    return any(v == [] and path.startswith(h + "[") for h, v in have.items())
 
 
 def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
