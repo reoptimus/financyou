@@ -48,8 +48,12 @@ def missing_quotes(sources: Mapping[str, str], user_messages: Iterable[str]) -> 
 
 
 def incomplete(error: str) -> bool:
-    """Vrai pour un écart de schéma qui dit seulement qu'une valeur manque encore."""
-    return "is a required property" in error or "should be non-empty" in error
+    """
+    Vrai pour un écart de schéma qui dit seulement qu'une valeur manque encore :
+    champ absent, ou aucun adulte saisi pour l'instant.
+    """
+    return "is a required property" in error or (
+        error.startswith("budget/earners :") and "should be non-empty" in error)
 
 
 def form_errors(inputs: Mapping[str, Any]) -> list[str]:
