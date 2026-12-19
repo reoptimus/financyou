@@ -163,3 +163,15 @@ def test_la_ligne_de_commande_exige_une_configuration(monkeypatch: pytest.Monkey
     monkeypatch.delenv("FINANCYOU_LLM_PROVIDER", raising=False)
     with pytest.raises(ValueError, match="FINANCYOU_LLM_PROVIDER"):
         main(["--runs", "1"])
+
+
+def test_le_journal_montre_messages_appels_et_refus() -> None:
+    from financyou_assistant.bench import transcript
+    from financyou_assistant.llm import ToolResult, ToolResults
+
+    lines = transcript([UserText("Bonjour"), AssistantTurn("", (ToolCall("1", "set_profile",
+                                                                         {"age": 3}),)),
+                        ToolResults((ToolResult("1", "Valeurs refusées : age", True),)),
+                        AssistantTurn("Quel âge ?")])
+    assert lines == ["U : Bonjour", '  → set_profile {"age": 3}',
+                     "  ← Valeurs refusées : age", "A : Quel âge ?"]

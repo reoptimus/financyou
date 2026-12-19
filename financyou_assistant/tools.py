@@ -65,9 +65,13 @@ TOOLS = [
                  "annual_growth_pct": {**_PCT, "minimum": -20, "maximum": 20,
                                        "description": "Hausse annuelle au-delà de l'inflation, "
                                                       "en points."},
-                 "years_to_retirement": {"type": "integer", "minimum": 0, "maximum": 60,
+                 "years_to_retirement": {"type": ["integer", "null"], "minimum": 0,
+                                         "maximum": 60,
                                          "description": "Dans combien d'années cet adulte part "
-                                                        "à la retraite."},
+                                                        "à la retraite. Seulement avec "
+                                                        "replacement_rate_pct, quand "
+                                                        "l'utilisateur parle de sa pension ; "
+                                                        "null pour effacer."},
                  "replacement_rate_pct": {**_PCT, "minimum": 0, "maximum": 150,
                                           "description": "Pension en % du dernier revenu."},
              }, required=["index"])),
@@ -229,7 +233,8 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
         return ToolOutcome("Question posée à l'utilisateur.", question=str(args["question"]))
     fields = [k for k in args if k not in ("sources", "index")]
     sources = dict(args["sources"])
-    unsourced = [k for k in fields if k not in sources]
+    # Effacer une valeur (null) ne demande pas de citation.
+    unsourced = [k for k in fields if k not in sources and args[k] is not None]
     problems = [f"{k} : aucune citation. Citez la phrase de l'utilisateur, ou demandez-lui "
                 "la valeur." for k in unsourced]
     problems += missing_quotes({k: v for k, v in sources.items() if k in fields}, user_messages)
@@ -238,7 +243,8 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
     convert, section = _HANDLERS[name]
     trial = Draft(json.loads(json.dumps(draft.payload)), dict(draft.sources))
     try:
-        trial.update(section(args), convert(args, trial), {k: sources[k] for k in fields})
+        trial.update(section(args), convert(args, trial),
+                     {k: sources[k] for k in fields if k in sources})
     except ValueError as error:
         return ToolOutcome(f"Valeurs refusées : {error}", True)
     shape = [e for e in form_errors(trial.inputs()) if "is a required property" not in e]

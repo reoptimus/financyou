@@ -21,7 +21,17 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from financyou_assistant.llm import LLMClient, LLMConfig, LLMResponse, ToolSpec, Turn, make_client
+from financyou_assistant.llm import (
+    AssistantTurn,
+    LLMClient,
+    LLMConfig,
+    LLMResponse,
+    ToolResults,
+    ToolSpec,
+    Turn,
+    UserText,
+    make_client,
+)
 from financyou_assistant.session import Reply, Session
 
 __all__ = ["CASES_DIR", "RunResult", "compare", "load_cases", "main", "run_case", "summarize"]
@@ -75,6 +85,7 @@ class RunResult:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     seconds: float = 0.0
+    transcript: list[str] = field(default_factory=list)
 
     @property
     def exact(self) -> bool:
@@ -209,11 +220,28 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     result.asked = [f for f in case["must_ask"] if f in asked]
     result.not_asked = [f for f in case["must_ask"] if f not in asked]
     result.complete = session.is_complete()
+    result.transcript = transcript(session.history)
     result.calls = counter.calls
     result.input_tokens = counter.input_tokens
     result.output_tokens = counter.output_tokens
     result.cache_read_tokens = counter.cache_read_tokens
     return result
+
+
+def transcript(history: Sequence[Turn]) -> list[str]:
+    """La conversation lisible : messages, appels d'outils et refus, sans le raisonnement."""
+    lines = []
+    for turn in history:
+        if isinstance(turn, UserText):
+            lines.append(f"U : {turn.text}")
+        elif isinstance(turn, AssistantTurn):
+            if turn.text:
+                lines.append(f"A : {turn.text}")
+            lines += [f"  → {c.name} {json.dumps(c.arguments, ensure_ascii=False)}"
+                      for c in turn.tool_calls]
+        elif isinstance(turn, ToolResults):
+            lines += [f"  ← {r.content}" for r in turn.results if r.is_error]
+    return lines
 
 
 def summarize(results: Sequence[RunResult]) -> dict[str, Any]:
@@ -263,6 +291,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cases", type=Path, default=CASES_DIR)
     parser.add_argument("--runs", type=int, default=1, help="Passages par cas.")
     parser.add_argument("--json", type=Path, help="Fichier où écrire le détail.")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Affiche chaque conversation qui n'est pas exacte.")
     args = parser.parse_args(argv)
     config = LLMConfig.from_env()
     client = make_client(config)
@@ -271,6 +301,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = summarize(results)
     sys.stdout.write(f"{config.provider} / {config.model}\n{_table(results)}\n"
                      f"{json.dumps(summary, ensure_ascii=False, indent=2)}\n")
+    if args.verbose:
+        for r in results:
+            if not r.exact:
+                sys.stdout.write(f"\n--- {r.case_id}\n" + "\n".join(r.transcript) + "\n")
+                if r.unmatched_fields:
+                    sys.stdout.write(f"champs non reconnus : {r.unmatched_fields}\n")
     if args.json:
         args.json.write_text(json.dumps(
             {"provider": config.provider, "model": config.model, "summary": summary,
