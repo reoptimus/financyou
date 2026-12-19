@@ -1,7 +1,8 @@
 # Banc des cas d'or en conditions réelles : appels payants à l'API Anthropic.
 #
 # Lancement manuel (onglet Actions, « Banc LLM réel ») ou poussée sur la branche
-# claude/banc-reel ; 3 passages par cas par défaut, environ 1,50 $ en tout.
+# claude/banc-reel ; 3 passages par cas, environ 0,50 $ la série ; le coût de
+# chaque série est affiché.
 # Jamais sur les PR : chaque passage coûte.
 #
 # La clé vient du secret ANTHROPIC_API_KEY ; GitHub la masque dans les journaux
@@ -28,14 +29,23 @@ permissions:
 
 jobs:
   banc:
-    name: Banc (${{ matrix.model }})
+    name: Banc (${{ matrix.model }}, cache ${{ matrix.cache }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       # Chaque modèle donne son résultat, même si l'autre échoue.
       fail-fast: false
       matrix:
-        model: [claude-sonnet-5-5, claude-haiku-5-5]
+        # Le modèle par défaut (choix du 19 décembre) avec le cache complet. La
+        # comparaison Sonnet / Haiku, avec et sans cache d'historique, est dans
+        # l'historique de ce fichier (PR #215) ; elle reviendra au banc de l'étape 5.
+        # Tarifs en $ par million de jetons : entrée, sortie, lecture et écriture
+        # du cache (5 min). Source : https://platform.claude.com/docs/en/about-claude/pricing
+        # (relevé le 14 décembre 2026). Écriture = 1,25 × l'entrée.
+        include:
+          - model: claude-sonnet-5-5
+            cache: historique
+            prix: '2 10 0.10 2.50'
 
     steps:
       - name: Récupération du dépôt
@@ -69,17 +79,19 @@ jobs:
           FINANCYOU_LLM_PROVIDER: anthropic
           FINANCYOU_LLM_MODEL: ${{ matrix.model }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FINANCYOU_LLM_CACHE_HISTORY: ${{ matrix.cache == 'historique' && '1' || '0' }}
           RUNS: ${{ inputs.runs || '3' }}
         run: |
           mkdir -p banc
           python -m financyou_assistant.bench --runs "$RUNS" --verbose \
-            --json "banc/${{ matrix.model }}.json"
+            --prix ${{ matrix.prix }} \
+            --json "banc/${{ matrix.model }}-${{ matrix.cache }}.json"
 
       - name: Publication du détail
         # Publié même si un passage n'est pas exact : c'est le détail qui le dit.
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: banc-${{ matrix.model }}
+          name: banc-${{ matrix.model }}-${{ matrix.cache }}
           path: banc/
           if-no-files-found: warn

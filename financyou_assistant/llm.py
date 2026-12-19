@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 __all__ = [
+    "DEFAULT_MODEL",
+    "DEFAULT_PROVIDER",
     "PROVIDERS", "AssistantTurn", "LLMClient", "LLMConfig", "LLMResponse", "StopReason",
     "ToolCall", "ToolResult", "ToolResults", "ToolSpec", "Turn", "Usage", "UserText",
     "make_client",
@@ -22,6 +24,10 @@ __all__ = [
 
 Provider = Literal["anthropic", "openai_compatible"]
 PROVIDERS: tuple[Provider, ...] = ("anthropic", "openai_compatible")
+# Modèle par défaut : décision de seb du 19 décembre 2026, sur la mesure du banc
+# (Sonnet 5.5 60/60 conversations exactes, 0,034 $ par conversation avec cache).
+DEFAULT_PROVIDER: Provider = "anthropic"
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 # Raison d'arrêt, la même pour tous les fournisseurs. « other » garde la raison
 # brute dans LLMResponse.raw_stop_reason : la boucle ne doit pas l'ignorer.
@@ -89,11 +95,16 @@ Turn = UserText | AssistantTurn | ToolResults
 
 @dataclass(frozen=True)
 class Usage:
-    """Jetons consommés par un appel ; ``cache_read_tokens`` lus depuis le cache."""
+    """
+    Jetons consommés par un appel. ``input_tokens`` ne compte que l'entrée hors
+    cache ; ``cache_read_tokens`` sont lus depuis le cache, ``cache_write_tokens``
+    y sont écrits (facturés un peu plus cher que l'entrée, une seule fois).
+    """
 
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -123,6 +134,8 @@ class LLMConfig:
 
     ``api_key`` vide : chaque SDK lit sa variable habituelle (``ANTHROPIC_API_KEY``,
     ``OPENAI_API_KEY``). ``effort`` ne sert qu'aux modèles Claude qui l'acceptent.
+    ``cache_history`` met aussi en cache l'historique de la conversation (Claude) ;
+    les consignes et les outils le sont toujours.
     """
 
     provider: Provider
@@ -131,6 +144,7 @@ class LLMConfig:
     api_key: str | None = field(default=None, repr=False)
     max_tokens: int = 16000
     effort: str | None = None
+    cache_history: bool = True
 
     def __post_init__(self) -> None:
         if self.provider not in PROVIDERS:
@@ -149,20 +163,25 @@ class LLMConfig:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> LLMConfig:
         """
-        Configuration lue dans ``FINANCYOU_LLM_PROVIDER``, ``FINANCYOU_LLM_MODEL``,
-        ``FINANCYOU_LLM_BASE_URL`` et, facultatives, ``FINANCYOU_LLM_API_KEY``,
-        ``FINANCYOU_LLM_MAX_TOKENS``, ``FINANCYOU_LLM_EFFORT``.
+        Configuration lue dans ``FINANCYOU_LLM_PROVIDER`` et ``FINANCYOU_LLM_MODEL``
+        (par défaut ``anthropic`` et ``claude-sonnet-5-5``, choix de seb du
+        19 décembre 2026 après le banc), ``FINANCYOU_LLM_BASE_URL``
+        et, facultatives, ``FINANCYOU_LLM_API_KEY``,
+        ``FINANCYOU_LLM_MAX_TOKENS``, ``FINANCYOU_LLM_EFFORT``,
+        ``FINANCYOU_LLM_CACHE_HISTORY`` (``0`` pour ne cacher que les consignes).
 
         Raises:
             ValueError: une variable obligatoire manque ou est invalide ; le
                 message la nomme.
         """
         env = os.environ if environ is None else environ
-        missing = [k for k in ("FINANCYOU_LLM_PROVIDER", "FINANCYOU_LLM_MODEL") if not env.get(k)]
-        if missing:
+        provider = env.get("FINANCYOU_LLM_PROVIDER") or DEFAULT_PROVIDER
+        model = env.get("FINANCYOU_LLM_MODEL") or (
+            DEFAULT_MODEL if provider == DEFAULT_PROVIDER else "")
+        if not model:
             raise ValueError(
-                f"Configuration LLM incomplète : définissez {', '.join(missing)} "
-                f"(fournisseurs possibles : {', '.join(PROVIDERS)})."
+                f"Configuration LLM incomplète : définissez FINANCYOU_LLM_MODEL pour le "
+                f"fournisseur {provider!r} (fournisseurs possibles : {', '.join(PROVIDERS)})."
             )
         max_tokens = env.get("FINANCYOU_LLM_MAX_TOKENS") or "16000"
         if not max_tokens.isdigit():
@@ -170,12 +189,13 @@ class LLMConfig:
                 f"FINANCYOU_LLM_MAX_TOKENS vaut {max_tokens!r} : donnez un entier positif."
             )
         return cls(
-            provider=env["FINANCYOU_LLM_PROVIDER"],  # type: ignore[arg-type]
-            model=env["FINANCYOU_LLM_MODEL"],
+            provider=provider,  # type: ignore[arg-type]
+            model=model,
             base_url=env.get("FINANCYOU_LLM_BASE_URL") or None,
             api_key=env.get("FINANCYOU_LLM_API_KEY") or None,
             max_tokens=int(max_tokens),
             effort=env.get("FINANCYOU_LLM_EFFORT") or None,
+            cache_history=env.get("FINANCYOU_LLM_CACHE_HISTORY", "1") != "0",
         )
 
 

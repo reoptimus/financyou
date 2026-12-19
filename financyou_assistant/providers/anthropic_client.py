@@ -62,6 +62,10 @@ class AnthropicClient:
                 {"name": t.name, "description": t.description, "input_schema": dict(t.input_schema)}
                 for t in tools
             ]
+        if self.config.cache_history:
+            # Cache automatique : le point de cache suit la fin de la conversation,
+            # chaque tour relit le précédent depuis le cache au lieu de le refacturer.
+            request["cache_control"] = {"type": "ephemeral"}
         if self.config.effort:
             request["output_config"] = {"effort": self.config.effort}
         response = self.sdk.messages.create(**request)
@@ -106,5 +110,6 @@ def _response(response: Any) -> LLMResponse:
         turn=AssistantTurn("".join(texts), tuple(calls), PROVIDER, native),
         stop_reason=stop, raw_stop_reason=raw,
         usage=Usage(int(usage.input_tokens or 0), int(usage.output_tokens or 0),
-                    int(getattr(usage, "cache_read_input_tokens", 0) or 0)),
+                    int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+                    int(getattr(usage, "cache_creation_input_tokens", 0) or 0)),
     )
