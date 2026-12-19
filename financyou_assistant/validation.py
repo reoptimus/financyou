@@ -47,6 +47,11 @@ def missing_quotes(sources: Mapping[str, str], user_messages: Iterable[str]) -> 
     return problems
 
 
+def incomplete(error: str) -> bool:
+    """Vrai pour un écart de schéma qui dit seulement qu'une valeur manque encore."""
+    return "is a required property" in error or "should be non-empty" in error
+
+
 def form_errors(inputs: Mapping[str, Any]) -> list[str]:
     """Couche 2. Écarts au schéma de saisie, un par champ."""
     return input_errors(dict(inputs))

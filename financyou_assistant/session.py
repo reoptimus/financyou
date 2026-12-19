@@ -19,7 +19,7 @@ from financyou_assistant.llm import (
     UserText,
 )
 from financyou_assistant.tools import TOOLS, missing_fields, run_tool
-from financyou_assistant.validation import coherence_errors, form_errors
+from financyou_assistant.validation import coherence_errors, form_errors, incomplete
 
 __all__ = ["SYSTEM_PROMPT", "Reply", "Session"]
 
@@ -40,9 +40,15 @@ pourcentages en points, tels que l'utilisateur les a dits. Le programme converti
 - Pour chaque valeur, cite dans sources les mots exacts de l'utilisateur.
 - Le revenu est le net imposable. Un « net » sans précision ou un net à payer \
 ne suffit pas : demande le net imposable.
-- Les dépenses courantes s'entendent hors loyer, crédits et impôts. Si \
-l'utilisateur ne précise pas, demande.
-- La retraite de chaque adulte se compte en années à partir d'aujourd'hui.
+- Les dépenses courantes s'entendent hors loyer, remboursements de crédit et \
+impôt sur le revenu. Un montant donné sans parler d'impôt s'entend hors impôt : \
+ne pose pas la question. Demande seulement si l'utilisateur paie un loyer ou un \
+crédit et n'a pas dit s'il l'a compté.
+- Si l'utilisateur dit comment ses dépenses changeront à la retraite (en %), \
+ses dépenses ne suivent pas ses revenus : expenses_follow_income vaut false.
+- La retraite de chaque adulte se compte en années à partir d'aujourd'hui. Ne la \
+renseigne que si l'utilisateur parle aussi de sa pension.
+- Ne redemande pas ce que l'utilisateur a déjà répondu.
 - Quand un outil refuse une valeur, suis la raison donnée : corrige ou demande.
 - Quand tout est rempli, dis-le en une phrase : l'utilisateur vérifiera chaque \
 valeur sur l'écran de validation.
@@ -114,7 +120,7 @@ class Session:
     def problems(self) -> list[str]:
         """Écarts de forme et de cohérence du brouillon, hors champs manquants."""
         inputs = self.draft.inputs()
-        shape = [e for e in form_errors(inputs) if "is a required property" not in e]
+        shape = [e for e in form_errors(inputs) if not incomplete(e)]
         return shape + coherence_errors(inputs)
 
     def is_complete(self) -> bool:

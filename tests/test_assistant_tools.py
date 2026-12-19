@@ -208,3 +208,18 @@ def test_effacer_une_valeur_ne_demande_pas_de_citation() -> None:
                        draft, said)
     assert not cleared.is_error, cleared.content
     assert draft.inputs()["budget"]["earners"][0]["retirement_year"] is None
+
+
+def test_le_budget_peut_venir_avant_les_revenus_et_citer_par_sous_champ() -> None:
+    # Deux refus vus au banc réel : citation « housing.status », budget sans adulte.
+    draft = Draft()
+    said = ["Mon loyer est de 1 200 € par mois charges comprises, et je suis locataire."]
+    outcome = run_tool("set_budget", {"housing": {"status": "tenant", "rent": _m(1200)},
+                                      "sources": {"housing.status": "je suis locataire",
+                                                  "housing.rent": "1 200 € par mois"}},
+                       draft, said)
+    assert not outcome.is_error, outcome.content
+    assert draft.sources["budget.housing"] == "je suis locataire … 1 200 € par mois"
+    bad = run_tool("set_budget", {"housing": {"status": "tenant", "rent": _m(900)},
+                                  "sources": {"housing.rent": "900 € par mois"}}, draft, said)
+    assert bad.is_error and "ne figure pas" in bad.content

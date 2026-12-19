@@ -41,8 +41,10 @@ logger = logging.getLogger(__name__)
 CASES_DIR = Path("tests/golden_cases/profil_budget")
 CASE_FORMAT = "financyou-cas-d-or/1"
 ALREADY_SAID = "Je vous l'ai déjà dit."
-# Noms qu'un modèle peut donner à un champ demandé, ramenés aux clés des cas.
-_ALIASES = {"budget.housing": "budget.rent", "budget.housing.rent": "budget.rent"}
+# Noms d'outil qu'un modèle peut donner à un champ demandé, ramenés à ceux de la saisie.
+_ALIASES = {"housing": "rent", "housing.rent": "rent", "years_to_retirement": "retirement_year",
+            "replacement_rate_pct": "replacement_rate", "retirement_expenses_pct":
+            "retirement_expenses_ratio"}
 
 
 @dataclass
@@ -165,12 +167,16 @@ def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
     return deeper or any(path.startswith(h + ".") or path.startswith(h + "[") for h in other)
 
 
-def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
+def _canonical(name: str) -> str:
+    name = re.sub(r"^(form|budget)\.", "", name.strip())
     name = _ALIASES.get(name, name)
-    for candidate in (name, re.sub(r"_pct$", "", name)):
-        if candidate in answers:
-            return candidate
-    return None
+    return re.sub(r"_pct$", "", name)
+
+
+def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
+    """La clé de ``answers`` visée par ``name``, préfixe et suffixe d'outil ignorés."""
+    wanted = _canonical(name)
+    return next((key for key in answers if _canonical(key) == wanted), None)
 
 
 def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,

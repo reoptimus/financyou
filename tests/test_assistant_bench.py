@@ -175,3 +175,11 @@ def test_le_journal_montre_messages_appels_et_refus() -> None:
                         AssistantTurn("Quel âge ?")])
     assert lines == ["U : Bonjour", '  → set_profile {"age": 3}',
                      "  ← Valeurs refusées : age", "A : Quel âge ?"]
+
+
+def test_un_champ_sans_prefixe_est_reconnu() -> None:
+    case = CASES["pb-05-donnees-ambigues"]
+    ask = ["retirement_age", "earners[0].taxable_income", "earners[0].annual_growth_pct",
+           "housing.rent", "current_expenses"]
+    result = run_case(case, FakeModel(case, IDEAL[case["id"]], ask=ask))
+    assert result.exact and result.unmatched_fields == []
