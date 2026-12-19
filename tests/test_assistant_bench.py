@@ -163,3 +163,38 @@ def test_la_ligne_de_commande_exige_une_configuration(monkeypatch: pytest.Monkey
     monkeypatch.delenv("FINANCYOU_LLM_PROVIDER", raising=False)
     with pytest.raises(ValueError, match="FINANCYOU_LLM_PROVIDER"):
         main(["--runs", "1"])
+
+
+def test_le_journal_montre_messages_appels_et_refus() -> None:
+    from financyou_assistant.bench import transcript
+    from financyou_assistant.llm import ToolResult, ToolResults
+
+    lines = transcript([UserText("Bonjour"), AssistantTurn("", (ToolCall("1", "set_profile",
+                                                                         {"age": 3}),)),
+                        ToolResults((ToolResult("1", "Valeurs refusées : age", True),)),
+                        AssistantTurn("Quel âge ?")])
+    assert lines == ["U : Bonjour", '  → set_profile {"age": 3}',
+                     "  ← Valeurs refusées : age", "A : Quel âge ?"]
+
+
+def test_un_champ_sans_prefixe_est_reconnu() -> None:
+    case = CASES["pb-05-donnees-ambigues"]
+    ask = ["retirement_age", "earners[0].taxable_income", "earners[0].annual_growth_pct",
+           "housing.rent", "current_expenses"]
+    result = run_case(case, FakeModel(case, IDEAL[case["id"]], ask=ask))
+    assert result.exact and result.unmatched_fields == []
+
+
+def test_une_question_en_texte_libre_obtient_sa_reponse() -> None:
+    # Vu au banc réel : le modèle pose sa question sans ask_user.
+    case = CASES["pb-01-celibataire-locataire"]
+    model = FakeModel(case, IDEAL[case["id"]], ask=[])
+    model.script.insert(len(case["messages"]) - 1, _say("Quelle hausse de revenu prévoyez-vous ?"))
+    result = run_case(case, model)
+    assert result.exact and result.asked == ["budget.earners[0].annual_growth"]
+
+
+def test_un_adulte_jamais_saisi_est_manquant_pas_faux() -> None:
+    expected = {"form": {}, "budget": {"earners": [{"taxable_income": 1.0}]}}
+    _, wrong, missing = compare({"form": {}, "budget": {"earners": []}}, expected)
+    assert (wrong, missing) == ([], ["budget.earners[0].taxable_income"])

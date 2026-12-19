@@ -54,8 +54,13 @@ Le nom de distribution est `financyou` ; les paquets importables restent
 
 ## Règles de contribution
 
-**Une PR par sous-étape.** Jamais par phase. Un diff de 500 lignes se relit, un
-diff de 5 000 se merge sans être lu. Au-delà de 500 lignes, découper.
+**Un commit par sous-étape, une PR par lot.** Chaque sous-étape est un commit
+vert qui porte sa preuve. Une PR en brouillon s'ouvre dès le premier commit, pour
+que la CI tourne à chaque poussée ; la demande de relecture vient vers
+3 000 lignes, ou plus tôt à une porte de validation. La description liste les
+commits avec leur preuve et commence par une section « À regarder » : erreurs
+trouvées, doutes, valeurs non garanties. Vide, la PR se merge sans relecture
+ligne à ligne. Avant la demande, l'auteur relit lui-même tout le diff.
 
 **Chaque PR porte sa preuve.** La description contient le test qui échouait avant
 et passe après, ou la mesure avant/après. Une PR sans preuve n'est pas relisible.
