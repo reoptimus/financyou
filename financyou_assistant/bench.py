@@ -21,7 +21,17 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from financyou_assistant.llm import LLMClient, LLMConfig, LLMResponse, ToolSpec, Turn, make_client
+from financyou_assistant.llm import (
+    AssistantTurn,
+    LLMClient,
+    LLMConfig,
+    LLMResponse,
+    ToolResults,
+    ToolSpec,
+    Turn,
+    UserText,
+    make_client,
+)
 from financyou_assistant.session import Reply, Session
 
 __all__ = ["CASES_DIR", "RunResult", "compare", "load_cases", "main", "run_case", "summarize"]
@@ -31,8 +41,10 @@ logger = logging.getLogger(__name__)
 CASES_DIR = Path("tests/golden_cases/profil_budget")
 CASE_FORMAT = "financyou-cas-d-or/1"
 ALREADY_SAID = "Je vous l'ai déjà dit."
-# Noms qu'un modèle peut donner à un champ demandé, ramenés aux clés des cas.
-_ALIASES = {"budget.housing": "budget.rent", "budget.housing.rent": "budget.rent"}
+# Noms d'outil qu'un modèle peut donner à un champ demandé, ramenés à ceux de la saisie.
+_ALIASES = {"housing": "rent", "housing.rent": "rent", "years_to_retirement": "retirement_year",
+            "replacement_rate_pct": "replacement_rate", "retirement_expenses_pct":
+            "retirement_expenses_ratio"}
 
 
 @dataclass
@@ -75,6 +87,7 @@ class RunResult:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     seconds: float = 0.0
+    transcript: list[str] = field(default_factory=list)
 
     @property
     def exact(self) -> bool:
@@ -139,7 +152,8 @@ def compare(got: Mapping[str, Any], expected: Mapping[str, Any]
     for path, value in want.items():
         if path not in have:
             # Attendu nul mais rempli, ou attendu rempli mais nul : faux, pas manquant.
-            (wrong if _shape_differs(path, have) else missing).append(path)
+            (wrong if _shape_differs(path, have) and not _empty_parent(path, have)
+             else missing).append(path)
         elif _same(have[path], value):
             correct.append(path)
         else:
@@ -148,26 +162,36 @@ def compare(got: Mapping[str, Any], expected: Mapping[str, Any]
     return correct, wrong, missing
 
 
+def _empty_parent(path: str, have: Mapping[str, Any]) -> bool:
+    """Vrai si ``path`` est sous une liste encore vide (aucun adulte saisi) : manquant."""
+    return any(v == [] and path.startswith(h + "[") for h, v in have.items())
+
+
 def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
     """Vrai si ``other`` détaille ``path`` ou le contient : même champ, autre forme."""
     deeper = any(h.startswith(path + ".") or h.startswith(path + "[") for h in other)
     return deeper or any(path.startswith(h + ".") or path.startswith(h + "[") for h in other)
 
 
-def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
+def _canonical(name: str) -> str:
+    name = re.sub(r"^(form|profile|budget)\.", "", name.strip())
     name = _ALIASES.get(name, name)
-    for candidate in (name, re.sub(r"_pct$", "", name)):
-        if candidate in answers:
-            return candidate
-    return None
+    return re.sub(r"_pct$", "", name)
+
+
+def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
+    """La clé de ``answers`` visée par ``name``, préfixe et suffixe d'outil ignorés."""
+    wanted = _canonical(name)
+    return next((key for key in answers if _canonical(key) == wanted), None)
 
 
 def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
              clock: Callable[[], float] = time.perf_counter) -> RunResult:
     """
-    Rejoue un cas : les messages du cas d'abord, un par un ; à chaque question,
-    l'utilisateur simulé répond par ``answers`` aux champs qu'il reconnaît, ou
-    envoie son message suivant, ou répond qu'il l'a déjà dit.
+    Rejoue un cas : l'utilisateur simulé envoie d'abord tous les messages du
+    cas, un par un, même si le modèle pose une question entre-temps. Ensuite, à
+    chaque question, il donne les ``answers`` des champs demandés jusque-là
+    sans réponse, ou répond qu'il l'a déjà dit.
     """
     counter = Counter(client)
     session = Session(counter)
@@ -177,27 +201,33 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     asked: set[str] = set()
     start = clock()
     reply: Reply = session.send(queue.pop(0))
+    answered: set[str] = set()
     for _ in range(max_turns):
         if reply.error:
             result.error = reply.text
             break
-        if not reply.asked_fields:
+        # Une question posée en texte libre vaut pour les champs encore manquants.
+        fields = reply.asked_fields or (reply.open_fields if "?" in reply.text else ())
+        if not fields:
             if not queue:
                 break
             reply = session.send(queue.pop(0))
             continue
         keys = []
-        for name in reply.asked_fields:
+        for name in fields:
             key = _answer_key(name, answers)
             if key is None:
                 result.unmatched_fields.append(name)
             elif key not in keys:
                 keys.append(key)
         asked.update(keys)
-        if keys:
-            reply = session.send(" ".join(answers[k] for k in keys))
-        elif queue:
+        due = [k for k in answers if k in asked and k not in answered]
+        if queue:
+            # L'utilisateur finit d'abord son récit ; il précisera ensuite.
             reply = session.send(queue.pop(0))
+        elif due:
+            answered.update(due)
+            reply = session.send(" ".join(answers[k] for k in due))
         else:
             result.needless_questions += 1
             reply = session.send(ALREADY_SAID)
@@ -209,11 +239,28 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     result.asked = [f for f in case["must_ask"] if f in asked]
     result.not_asked = [f for f in case["must_ask"] if f not in asked]
     result.complete = session.is_complete()
+    result.transcript = transcript(session.history)
     result.calls = counter.calls
     result.input_tokens = counter.input_tokens
     result.output_tokens = counter.output_tokens
     result.cache_read_tokens = counter.cache_read_tokens
     return result
+
+
+def transcript(history: Sequence[Turn]) -> list[str]:
+    """La conversation lisible : messages, appels d'outils et refus, sans le raisonnement."""
+    lines = []
+    for turn in history:
+        if isinstance(turn, UserText):
+            lines.append(f"U : {turn.text}")
+        elif isinstance(turn, AssistantTurn):
+            if turn.text:
+                lines.append(f"A : {turn.text}")
+            lines += [f"  → {c.name} {json.dumps(c.arguments, ensure_ascii=False)}"
+                      for c in turn.tool_calls]
+        elif isinstance(turn, ToolResults):
+            lines += [f"  ← {r.content}" for r in turn.results if r.is_error]
+    return lines
 
 
 def summarize(results: Sequence[RunResult]) -> dict[str, Any]:
@@ -263,6 +310,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cases", type=Path, default=CASES_DIR)
     parser.add_argument("--runs", type=int, default=1, help="Passages par cas.")
     parser.add_argument("--json", type=Path, help="Fichier où écrire le détail.")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Affiche chaque conversation qui n'est pas exacte.")
     args = parser.parse_args(argv)
     config = LLMConfig.from_env()
     client = make_client(config)
@@ -271,6 +320,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = summarize(results)
     sys.stdout.write(f"{config.provider} / {config.model}\n{_table(results)}\n"
                      f"{json.dumps(summary, ensure_ascii=False, indent=2)}\n")
+    if args.verbose:
+        for r in results:
+            if not r.exact:
+                sys.stdout.write(f"\n--- {r.case_id}\n" + "\n".join(r.transcript) + "\n")
+                if r.unmatched_fields:
+                    sys.stdout.write(f"champs non reconnus : {r.unmatched_fields}\n")
     if args.json:
         args.json.write_text(json.dumps(
             {"provider": config.provider, "model": config.model, "summary": summary,

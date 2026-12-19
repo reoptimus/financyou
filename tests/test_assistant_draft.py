@@ -100,3 +100,10 @@ def test_depenses_a_la_retraite_et_depenses_indexees_s_excluent() -> None:
 def test_la_forme_est_verifiee_jusqu_aux_sous_champs() -> None:
     inputs = _with({"budget.earners": [{"taxable_income": 48000.0, "annual_growth": 1.5}]})
     assert any(p.startswith("budget/earners/0/annual_growth") for p in form_errors(inputs))
+
+
+def test_une_retraite_sans_taux_de_remplacement_est_signalee() -> None:
+    # Trouvé par le banc réel : le moteur exige le taux dès que l'année est donnée.
+    inputs = copy.deepcopy(_complex())
+    inputs["budget"]["earners"][0]["retirement_year"] = 19
+    assert any(p.startswith("budget.earners[0] :") for p in coherence_errors(inputs))

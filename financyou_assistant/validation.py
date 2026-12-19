@@ -47,6 +47,15 @@ def missing_quotes(sources: Mapping[str, str], user_messages: Iterable[str]) -> 
     return problems
 
 
+def incomplete(error: str) -> bool:
+    """
+    Vrai pour un écart de schéma qui dit seulement qu'une valeur manque encore :
+    champ absent, ou aucun adulte saisi pour l'instant.
+    """
+    return "is a required property" in error or (
+        error.startswith("budget/earners :") and "should be non-empty" in error)
+
+
 def form_errors(inputs: Mapping[str, Any]) -> list[str]:
     """Couche 2. Écarts au schéma de saisie, un par champ."""
     return input_errors(dict(inputs))
@@ -81,6 +90,11 @@ def coherence_errors(inputs: Mapping[str, Any]) -> list[str]:
         if any(e.get("retirement_year") is None for e in earners):
             problems.append("budget.retirement_expenses_ratio : indiquez dans combien "
                             "d'années chaque adulte part à la retraite.")
+    for i, earner in enumerate(earners):
+        if earner.get("retirement_year") is not None and earner.get("replacement_rate") is None:
+            problems.append(f"budget.earners[{i}] : départ à la retraite sans taux de "
+                            "remplacement de la pension. Demandez ce taux à l'utilisateur, "
+                            "ou remettez years_to_retirement à null s'il n'en a pas parlé.")
     if (budget.get("children_ages") or budget.get("future_children")) and \
             budget.get("children_end_age") is None:
         problems.append("budget.children_end_age : enfants saisis sans l'âge auquel ils "
