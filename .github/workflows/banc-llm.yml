@@ -1,0 +1,83 @@
+# Banc des cas d'or en conditions réelles : appels payants à l'API Anthropic.
+#
+# Lancement manuel (onglet Actions, « Banc LLM réel ») ou poussée sur la branche
+# claude/banc-reel. Jamais sur les PR : chaque passage coûte.
+#
+# La clé vient du secret ANTHROPIC_API_KEY ; GitHub la masque dans les journaux
+# et aucune étape ne l'affiche. Le détail de chaque passage est publié en artefact.
+
+name: Banc LLM réel
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Passages par cas
+        default: '3'
+  push:
+    branches:
+      - claude/banc-reel
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  banc:
+    name: Banc (${{ matrix.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Chaque modèle donne son résultat, même si l'autre échoue.
+      fail-fast: false
+      matrix:
+        model: [claude-sonnet-5-5, claude-haiku-5-5]
+
+    steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v4
+
+      - name: Installation de Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            pyproject.toml
+
+      - name: Installation des dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e ".[assistant]"
+
+      - name: Conversation de test réelle
+        env:
+          FINANCYOU_LLM_LIVE: '1'
+          FINANCYOU_LLM_LIVE_CLAUDE_MODEL: ${{ matrix.model }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python -m pytest tests/test_assistant_llm_live.py -q -rs
+
+      - name: Banc des cas d'or
+        env:
+          FINANCYOU_LLM_PROVIDER: anthropic
+          FINANCYOU_LLM_MODEL: ${{ matrix.model }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RUNS: ${{ inputs.runs || '3' }}
+        run: |
+          mkdir -p banc
+          python -m financyou_assistant.bench --runs "$RUNS" --json "banc/${{ matrix.model }}.json"
+
+      - name: Publication du détail
+        # Publié même si un passage n'est pas exact : c'est le détail qui le dit.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banc-${{ matrix.model }}
+          path: banc/
+          if-no-files-found: warn
