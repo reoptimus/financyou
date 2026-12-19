@@ -65,6 +65,8 @@ class Reply:
     complete: bool = False
     error: bool = False
     asked_fields: tuple[str, ...] = ()
+    # Champs encore manquants quand le modèle a répondu en texte (question libre ou fin).
+    open_fields: tuple[str, ...] = ()
 
 
 @dataclass
@@ -113,7 +115,8 @@ class Session:
                 self.history.append(UserText(f"{REVIEW_PREFIX} Corrige ou demande :\n"
                                              + "\n".join(problems)))
                 continue
-            return Reply(response.turn.text, complete=self.is_complete())
+            return Reply(response.turn.text, complete=self.is_complete(),
+                         open_fields=tuple(missing_fields(self.draft.inputs())))
         return Reply("L'assistant n'a pas abouti sur ce message. Reformulez, ou continuez "
                      "dans les pages de l'application.", error=True)
 

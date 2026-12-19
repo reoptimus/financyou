@@ -168,7 +168,7 @@ def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
 
 
 def _canonical(name: str) -> str:
-    name = re.sub(r"^(form|budget)\.", "", name.strip())
+    name = re.sub(r"^(form|profile|budget)\.", "", name.strip())
     name = _ALIASES.get(name, name)
     return re.sub(r"_pct$", "", name)
 
@@ -182,9 +182,10 @@ def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
 def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
              clock: Callable[[], float] = time.perf_counter) -> RunResult:
     """
-    Rejoue un cas : les messages du cas d'abord, un par un ; à chaque question,
-    l'utilisateur simulé répond par ``answers`` aux champs qu'il reconnaît, ou
-    envoie son message suivant, ou répond qu'il l'a déjà dit.
+    Rejoue un cas : l'utilisateur simulé envoie d'abord tous les messages du
+    cas, un par un, même si le modèle pose une question entre-temps. Ensuite, à
+    chaque question, il donne les ``answers`` des champs demandés jusque-là
+    sans réponse, ou répond qu'il l'a déjà dit.
     """
     counter = Counter(client)
     session = Session(counter)
@@ -194,27 +195,33 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     asked: set[str] = set()
     start = clock()
     reply: Reply = session.send(queue.pop(0))
+    answered: set[str] = set()
     for _ in range(max_turns):
         if reply.error:
             result.error = reply.text
             break
-        if not reply.asked_fields:
+        # Une question posée en texte libre vaut pour les champs encore manquants.
+        fields = reply.asked_fields or (reply.open_fields if "?" in reply.text else ())
+        if not fields:
             if not queue:
                 break
             reply = session.send(queue.pop(0))
             continue
         keys = []
-        for name in reply.asked_fields:
+        for name in fields:
             key = _answer_key(name, answers)
             if key is None:
                 result.unmatched_fields.append(name)
             elif key not in keys:
                 keys.append(key)
         asked.update(keys)
-        if keys:
-            reply = session.send(" ".join(answers[k] for k in keys))
-        elif queue:
+        due = [k for k in answers if k in asked and k not in answered]
+        if queue:
+            # L'utilisateur finit d'abord son récit ; il précisera ensuite.
             reply = session.send(queue.pop(0))
+        elif due:
+            answered.update(due)
+            reply = session.send(" ".join(answers[k] for k in due))
         else:
             result.needless_questions += 1
             reply = session.send(ALREADY_SAID)

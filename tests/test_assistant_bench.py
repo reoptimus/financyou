@@ -183,3 +183,12 @@ def test_un_champ_sans_prefixe_est_reconnu() -> None:
            "housing.rent", "current_expenses"]
     result = run_case(case, FakeModel(case, IDEAL[case["id"]], ask=ask))
     assert result.exact and result.unmatched_fields == []
+
+
+def test_une_question_en_texte_libre_obtient_sa_reponse() -> None:
+    # Vu au banc réel : le modèle pose sa question sans ask_user.
+    case = CASES["pb-01-celibataire-locataire"]
+    model = FakeModel(case, IDEAL[case["id"]], ask=[])
+    model.script.insert(len(case["messages"]) - 1, _say("Quelle hausse de revenu prévoyez-vous ?"))
+    result = run_case(case, model)
+    assert result.exact and result.asked == ["budget.earners[0].annual_growth"]
