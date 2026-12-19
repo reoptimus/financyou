@@ -198,3 +198,17 @@ def test_un_adulte_jamais_saisi_est_manquant_pas_faux() -> None:
     expected = {"form": {}, "budget": {"earners": [{"taxable_income": 1.0}]}}
     _, wrong, missing = compare({"form": {}, "budget": {"earners": []}}, expected)
     assert (wrong, missing) == ([], ["budget.earners[0].taxable_income"])
+
+
+def test_le_cout_vient_des_tarifs_donnes_et_de_chaque_type_de_jeton() -> None:
+    from financyou_assistant.bench import Prices, RunResult
+
+    run = RunResult("x", "validated", correct=["form.age"], input_tokens=1_000_000,
+                    output_tokens=100_000,
+                    cache_read_tokens=2_000_000, cache_write_tokens=400_000)
+    prices = Prices(input=2.0, output=10.0, cache_read=0.1, cache_write=2.5)
+    assert prices.cost(run) == pytest.approx(2.0 + 1.0 + 0.2 + 1.0)
+    summary = summarize([run, run], prices)
+    assert summary["cost_usd"] == pytest.approx(8.4)
+    assert summary["cost_usd_per_conversation"] == pytest.approx(4.2)
+    assert summarize([run])["cost_usd"] is None

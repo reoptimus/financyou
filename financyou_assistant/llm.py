@@ -89,11 +89,16 @@ Turn = UserText | AssistantTurn | ToolResults
 
 @dataclass(frozen=True)
 class Usage:
-    """Jetons consommés par un appel ; ``cache_read_tokens`` lus depuis le cache."""
+    """
+    Jetons consommés par un appel. ``input_tokens`` ne compte que l'entrée hors
+    cache ; ``cache_read_tokens`` sont lus depuis le cache, ``cache_write_tokens``
+    y sont écrits (facturés un peu plus cher que l'entrée, une seule fois).
+    """
 
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,8 @@ class LLMConfig:
 
     ``api_key`` vide : chaque SDK lit sa variable habituelle (``ANTHROPIC_API_KEY``,
     ``OPENAI_API_KEY``). ``effort`` ne sert qu'aux modèles Claude qui l'acceptent.
+    ``cache_history`` met aussi en cache l'historique de la conversation (Claude) ;
+    les consignes et les outils le sont toujours.
     """
 
     provider: Provider
@@ -131,6 +138,7 @@ class LLMConfig:
     api_key: str | None = field(default=None, repr=False)
     max_tokens: int = 16000
     effort: str | None = None
+    cache_history: bool = True
 
     def __post_init__(self) -> None:
         if self.provider not in PROVIDERS:
@@ -151,7 +159,8 @@ class LLMConfig:
         """
         Configuration lue dans ``FINANCYOU_LLM_PROVIDER``, ``FINANCYOU_LLM_MODEL``,
         ``FINANCYOU_LLM_BASE_URL`` et, facultatives, ``FINANCYOU_LLM_API_KEY``,
-        ``FINANCYOU_LLM_MAX_TOKENS``, ``FINANCYOU_LLM_EFFORT``.
+        ``FINANCYOU_LLM_MAX_TOKENS``, ``FINANCYOU_LLM_EFFORT``,
+        ``FINANCYOU_LLM_CACHE_HISTORY`` (``0`` pour ne cacher que les consignes).
 
         Raises:
             ValueError: une variable obligatoire manque ou est invalide ; le
@@ -176,6 +185,7 @@ class LLMConfig:
             api_key=env.get("FINANCYOU_LLM_API_KEY") or None,
             max_tokens=int(max_tokens),
             effort=env.get("FINANCYOU_LLM_EFFORT") or None,
+            cache_history=env.get("FINANCYOU_LLM_CACHE_HISTORY", "1") != "0",
         )
 
 

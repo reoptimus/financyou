@@ -34,7 +34,8 @@ from financyou_assistant.llm import (
 )
 from financyou_assistant.session import Reply, Session
 
-__all__ = ["CASES_DIR", "RunResult", "compare", "load_cases", "main", "run_case", "summarize"]
+__all__ = ["CASES_DIR", "Prices", "RunResult", "compare", "load_cases", "main", "run_case",
+           "summarize"]
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class Counter:
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     def complete(self, system: str, history: Sequence[Turn],
                  tools: Sequence[ToolSpec]) -> LLMResponse:
@@ -64,6 +66,7 @@ class Counter:
         self.input_tokens += response.usage.input_tokens
         self.output_tokens += response.usage.output_tokens
         self.cache_read_tokens += response.usage.cache_read_tokens
+        self.cache_write_tokens += response.usage.cache_write_tokens
         return response
 
 
@@ -86,6 +89,7 @@ class RunResult:
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     seconds: float = 0.0
     transcript: list[str] = field(default_factory=list)
 
@@ -94,6 +98,25 @@ class RunResult:
         """Saisie identique à l'attendu, toutes les questions obligatoires posées."""
         return (not self.wrong and not self.missing and not self.not_asked
                 and self.error is None)
+
+
+@dataclass(frozen=True)
+class Prices:
+    """
+    Tarifs du modèle mesuré, en dollars par million de jetons, donnés par
+    l'appelant avec leur source : le banc n'en connaît aucun.
+    """
+
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+    def cost(self, r: RunResult) -> float:
+        """Coût d'un passage, en dollars."""
+        return (r.input_tokens * self.input + r.output_tokens * self.output
+                + r.cache_read_tokens * self.cache_read
+                + r.cache_write_tokens * self.cache_write) / 1e6
 
 
 def load_cases(directory: Path = CASES_DIR) -> list[dict[str, Any]]:
@@ -244,6 +267,7 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     result.input_tokens = counter.input_tokens
     result.output_tokens = counter.output_tokens
     result.cache_read_tokens = counter.cache_read_tokens
+    result.cache_write_tokens = counter.cache_write_tokens
     return result
 
 
@@ -263,8 +287,11 @@ def transcript(history: Sequence[Turn]) -> list[str]:
     return lines
 
 
-def summarize(results: Sequence[RunResult]) -> dict[str, Any]:
-    """Agrégats du banc ; un banc vide est une erreur, pas un score de zéro."""
+def summarize(results: Sequence[RunResult], prices: Prices | None = None) -> dict[str, Any]:
+    """
+    Agrégats du banc ; un banc vide est une erreur, pas un score de zéro. Sans
+    tarifs, aucun coût n'est donné.
+    """
     if not results:
         raise ValueError("Aucun résultat à agréger : le banc n'a rejoué aucun cas.")
     fields = sum(len(r.correct) + len(r.wrong) + len(r.missing) for r in results)
@@ -282,7 +309,11 @@ def summarize(results: Sequence[RunResult]) -> dict[str, Any]:
         "input_tokens": sum(r.input_tokens for r in results),
         "output_tokens": sum(r.output_tokens for r in results),
         "cache_read_tokens": sum(r.cache_read_tokens for r in results),
+        "cache_write_tokens": sum(r.cache_write_tokens for r in results),
         "seconds": sum(r.seconds for r in results),
+        "cost_usd": sum(prices.cost(r) for r in results) if prices else None,
+        "cost_usd_per_conversation": (sum(prices.cost(r) for r in results) / len(results)
+                                      if prices else None),
     }
 
 
@@ -310,6 +341,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cases", type=Path, default=CASES_DIR)
     parser.add_argument("--runs", type=int, default=1, help="Passages par cas.")
     parser.add_argument("--json", type=Path, help="Fichier où écrire le détail.")
+    parser.add_argument("--prix", type=float, nargs=4,
+                        metavar=("ENTREE", "SORTIE", "CACHE_LU", "CACHE_ECRIT"),
+                        help="Tarifs du modèle en $ par million de jetons, pour le coût.")
     parser.add_argument("--verbose", action="store_true",
                         help="Affiche chaque conversation qui n'est pas exacte.")
     args = parser.parse_args(argv)
@@ -317,8 +351,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     client = make_client(config)
     results = [run_case(case, client) for case in load_cases(args.cases)
                for _ in range(args.runs)]
-    summary = summarize(results)
-    sys.stdout.write(f"{config.provider} / {config.model}\n{_table(results)}\n"
+    prices = Prices(*args.prix) if args.prix else None
+    summary = summarize(results, prices)
+    cache = "consignes et historique" if config.cache_history else "consignes seules"
+    sys.stdout.write(f"{config.provider} / {config.model} / cache : {cache}\n"
+                     f"{_table(results)}\n"
                      f"{json.dumps(summary, ensure_ascii=False, indent=2)}\n")
     if args.verbose:
         for r in results:
@@ -328,7 +365,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     sys.stdout.write(f"champs non reconnus : {r.unmatched_fields}\n")
     if args.json:
         args.json.write_text(json.dumps(
-            {"provider": config.provider, "model": config.model, "summary": summary,
+            {"provider": config.provider, "model": config.model,
+             "cache_history": config.cache_history, "summary": summary,
              "runs": [asdict(r) | {"exact": r.exact} for r in results]},
             ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if summary["exact_runs"] == summary["runs"] else 1

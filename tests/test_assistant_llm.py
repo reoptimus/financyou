@@ -56,7 +56,8 @@ class FakeSDK:
 
 def claude(content: list[Block], stop: str) -> Any:
     return SimpleNamespace(content=content, stop_reason=stop, usage=SimpleNamespace(
-        input_tokens=100, output_tokens=20, cache_read_input_tokens=80))
+        input_tokens=100, output_tokens=20, cache_read_input_tokens=80,
+        cache_creation_input_tokens=30))
 
 
 def chat(content: str | None, calls: list[Any], finish: str) -> Any:
@@ -171,7 +172,24 @@ def test_des_arguments_illisibles_ne_sont_pas_devines() -> None:
 def test_l_usage_compte_les_jetons_lus_en_cache() -> None:
     sdk = FakeSDK(SCRIPTS["anthropic"][:1])
     usage = make_client(LLMConfig("anthropic", "m"), sdk).complete(SYSTEM, [], TOOLS).usage
-    assert (usage.input_tokens, usage.output_tokens, usage.cache_read_tokens) == (100, 20, 80)
+    assert (usage.input_tokens, usage.output_tokens, usage.cache_read_tokens,
+            usage.cache_write_tokens) == (100, 20, 80, 30)
+
+
+@pytest.mark.parametrize("cache_history", [True, False])
+def test_l_historique_se_met_en_cache_sauf_si_on_le_coupe(cache_history: bool) -> None:
+    sdk = FakeSDK(SCRIPTS["anthropic"][:1])
+    config = LLMConfig("anthropic", "m", cache_history=cache_history)
+    make_client(config, sdk).complete(SYSTEM, [UserText("?")], TOOLS)
+    request = sdk.requests[0]
+    assert ("cache_control" in request) is cache_history
+    assert request["system"][0]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_le_cache_d_historique_se_coupe_par_l_environnement() -> None:
+    env = {"FINANCYOU_LLM_PROVIDER": "anthropic", "FINANCYOU_LLM_MODEL": "m"}
+    assert LLMConfig.from_env(env).cache_history
+    assert not LLMConfig.from_env({**env, "FINANCYOU_LLM_CACHE_HISTORY": "0"}).cache_history
 
 
 def test_la_configuration_se_lit_dans_l_environnement() -> None:
