@@ -1,8 +1,8 @@
 # Banc des cas d'or en conditions réelles : appels payants à l'API Anthropic.
 #
 # Lancement manuel (onglet Actions, « Banc LLM réel ») ou poussée sur la branche
-# claude/banc-reel ; 3 passages par cas, deux modèles, avec et sans cache
-# d'historique ; le coût de chaque série est affiché.
+# claude/banc-reel ; 3 passages par cas, environ 0,50 $ la série ; le coût de
+# chaque série est affiché.
 # Jamais sur les PR : chaque passage coûte.
 #
 # La clé vient du secret ANTHROPIC_API_KEY ; GitHub la masque dans les journaux
@@ -36,19 +36,16 @@ jobs:
       # Chaque modèle donne son résultat, même si l'autre échoue.
       fail-fast: false
       matrix:
-        # cache : « consignes » = consignes et outils seuls (comportement avant le
-        # 19 décembre), « historique » = toute la conversation.
+        # Le modèle par défaut (choix du 19 décembre) avec le cache complet. La
+        # comparaison Sonnet / Haiku, avec et sans cache d'historique, est dans
+        # l'historique de ce fichier (PR #215) ; elle reviendra au banc de l'étape 5.
         # Tarifs en $ par million de jetons : entrée, sortie, lecture et écriture
         # du cache (5 min). Source : https://platform.claude.com/docs/en/about-claude/pricing
-        # (relevé le 14 décembre 2026). Écriture = 1,25 × l'entrée ; lecture Haiku =
-        # 0,1 × l'entrée, lecture Sonnet 5.5 = 0,10 $ publié.
-        model: [claude-sonnet-5-5, claude-haiku-5-5]
-        cache: [consignes, historique]
+        # (relevé le 14 décembre 2026). Écriture = 1,25 × l'entrée.
         include:
           - model: claude-sonnet-5-5
+            cache: historique
             prix: '2 10 0.10 2.50'
-          - model: claude-haiku-5-5
-            prix: '0.10 0.50 0.01 0.125'
 
     steps:
       - name: Récupération du dépôt

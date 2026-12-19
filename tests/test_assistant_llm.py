@@ -203,8 +203,14 @@ def test_la_configuration_se_lit_dans_l_environnement() -> None:
     assert "sk-secret-42" not in repr(config) and config.api_key == "sk-secret-42"
 
 
+def test_sans_configuration_le_modele_par_defaut_est_sonnet() -> None:
+    config = LLMConfig.from_env({})
+    assert (config.provider, config.model, config.cache_history) == (
+        "anthropic", "claude-sonnet-5-5", True)
+
+
 @pytest.mark.parametrize("environ, message", [
-    ({}, "FINANCYOU_LLM_PROVIDER, FINANCYOU_LLM_MODEL"),
+    ({"FINANCYOU_LLM_PROVIDER": "openai_compatible"}, "FINANCYOU_LLM_MODEL"),
     ({"FINANCYOU_LLM_PROVIDER": "gemini", "FINANCYOU_LLM_MODEL": "m"}, "inconnu"),
     ({"FINANCYOU_LLM_PROVIDER": "anthropic", "FINANCYOU_LLM_MODEL": " "}, "non renseigné"),
     ({"FINANCYOU_LLM_PROVIDER": "anthropic", "FINANCYOU_LLM_MODEL": "m",

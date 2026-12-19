@@ -160,8 +160,9 @@ def test_summarize_refuse_un_banc_vide() -> None:
 
 
 def test_la_ligne_de_commande_exige_une_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("FINANCYOU_LLM_PROVIDER", raising=False)
-    with pytest.raises(ValueError, match="FINANCYOU_LLM_PROVIDER"):
+    monkeypatch.setenv("FINANCYOU_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.delenv("FINANCYOU_LLM_MODEL", raising=False)
+    with pytest.raises(ValueError, match="FINANCYOU_LLM_MODEL"):
         main(["--runs", "1"])
 
 
