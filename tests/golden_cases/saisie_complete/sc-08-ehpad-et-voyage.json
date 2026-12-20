@@ -1,7 +1,7 @@
 {
   "format": "financyou-cas-d-or/1",
-  "status": "draft",
-  "validated_by": "",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
   "id": "sc-08-ehpad-et-voyage",
   "summary": "Couple proche de la retraite : Ehpad de la mère dans 2 ans (enjeu indispensable proposé par le modèle), voyage facultatif l'an prochain. Questionnaire : non, non, oui.",
   "messages": [
