@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from financyou_assistant.draft import FULL, LISTS, PROFILE_BUDGET, Draft
 from financyou_assistant.llm import (
     AssistantTurn,
     LLMClient,
@@ -35,17 +36,23 @@ from financyou_assistant.llm import (
 from financyou_assistant.session import Reply, Session
 
 __all__ = ["CASES_DIR", "Prices", "RunResult", "compare", "load_cases", "main", "run_case",
-           "summarize"]
+           "ordered", "scope_of", "summarize"]
 
 logger = logging.getLogger(__name__)
 
-CASES_DIR = Path("tests/golden_cases/profil_budget")
+CASES_DIR = Path("tests/golden_cases")
 CASE_FORMAT = "financyou-cas-d-or/1"
 ALREADY_SAID = "Je vous l'ai déjà dit."
 # Noms d'outil qu'un modèle peut donner à un champ demandé, ramenés à ceux de la saisie.
 _ALIASES = {"housing": "rent", "housing.rent": "rent", "years_to_retirement": "retirement_year",
             "replacement_rate_pct": "replacement_rate", "retirement_expenses_pct":
             "retirement_expenses_ratio"}
+# Noms des arguments d'outil du reste de la saisie, ramenés aux champs de la saisie.
+_FIELD_ALIASES = {"collected_pct": "collected_share", "rent_growth_pct": "rent_growth",
+                  "purchase_in_years": "purchase_year", "total_cost": "price",
+                  "property_value": "market_value", "owner_charges": "annual_charges",
+                  "worked_pct": "worked_share", "start_in_years": "start_year",
+                  "loan_rate_pct": "loan_rate", "amount": "available_savings"}
 
 
 @dataclass
@@ -121,13 +128,13 @@ class Prices:
 
 def load_cases(directory: Path = CASES_DIR) -> list[dict[str, Any]]:
     """
-    Les cas d'or du répertoire, triés par nom.
+    Les cas d'or du répertoire et de ses sous-répertoires, triés par nom.
 
     Raises:
         ValueError: répertoire vide ou cas d'un autre format ; le message nomme
             le fichier.
     """
-    paths = sorted(directory.glob("*.json"))
+    paths = sorted(directory.rglob("*.json"), key=lambda p: p.name)
     if not paths:
         raise ValueError(f"Aucun cas d'or dans {directory} : indiquez le bon répertoire "
                          "avec --cases.")
@@ -161,14 +168,40 @@ def _same(a: Any, b: Any) -> bool:
     return bool(a == b)
 
 
+def scope_of(case: Mapping[str, Any]) -> tuple[str, ...]:
+    """Portée du cas : profil et budget seuls, ou saisie complète."""
+    return PROFILE_BUDGET if set(case["expected"]) <= set(PROFILE_BUDGET) else FULL
+
+
+def ordered(document: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Les listes de la saisie triées par contenu, nom exclu : l'ordre dans lequel
+    l'utilisateur cite ses placements ou ses projets ne compte pas.
+    """
+    def key(item: Any) -> str:
+        if not isinstance(item, Mapping):
+            return json.dumps(item)
+        return json.dumps({k: v for k, v in item.items() if k != "name"}, sort_keys=True)
+
+    return {k: sorted(v, key=key) if k in LISTS and isinstance(v, list) else v
+            for k, v in document.items()}
+
+
 def compare(got: Mapping[str, Any], expected: Mapping[str, Any]
             ) -> tuple[list[str], list[str], list[str]]:
     """
-    Champs justes, faux et manquants de ``got`` (form et budget) par rapport à
-    ``expected``. Un champ en trop compte comme faux : c'est une valeur inventée.
+    Champs justes, faux et manquants de ``got`` par rapport à ``expected``, sur
+    les rubriques de ``expected``. Un champ en trop compte comme faux : c'est une
+    valeur inventée. Les noms donnés aux éléments (« Voiture ») ne sont pas
+    comparés : ils n'entrent dans aucun calcul.
     """
-    want = {p[1:]: v for p, v in _leaves({k: expected[k] for k in ("form", "budget")}, "")}
-    have = {p[1:]: v for p, v in _leaves({k: got.get(k) or {} for k in ("form", "budget")}, "")}
+    sections = list(expected)
+    empty: dict[str, Any] = {k: {} if k in PROFILE_BUDGET else None for k in sections}
+    want = {p[1:]: v for p, v in _leaves(ordered({k: expected[k] for k in sections}), "")
+            if not p.endswith(".name")}
+    have = {p[1:]: v for p, v in _leaves(ordered(
+        {k: got.get(k) if got.get(k) is not None else empty[k] for k in sections}), "")
+        if not p.endswith(".name")}
     correct: list[str] = []
     wrong: list[str] = []
     missing: list[str] = []
@@ -196,9 +229,16 @@ def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
     return deeper or any(path.startswith(h + ".") or path.startswith(h + "[") for h in other)
 
 
+_TOP_LEVEL = {"rental_regime", "available_savings"}
+
+
 def _canonical(name: str) -> str:
     name = re.sub(r"^(form|profile|budget)\.", "", name.strip())
     name = _ALIASES.get(name, name)
+    head, _, last = name.rpartition(".")
+    last = _FIELD_ALIASES.get(last, last)
+    # Une rubrique de premier niveau citée sous un élément (« properties[0].rental_regime »).
+    name = f"{head}.{last}" if head and last not in _TOP_LEVEL else last
     return re.sub(r"_pct$", "", name)
 
 
@@ -208,7 +248,7 @@ def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
     return next((key for key in answers if _canonical(key) == wanted), None)
 
 
-def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
+def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 24,
              clock: Callable[[], float] = time.perf_counter) -> RunResult:
     """
     Rejoue un cas : l'utilisateur simulé envoie d'abord tous les messages du
@@ -217,7 +257,7 @@ def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
     sans réponse, ou répond qu'il l'a déjà dit.
     """
     counter = Counter(client)
-    session = Session(counter)
+    session = Session(counter, draft=Draft(scope=scope_of(case)))
     answers: Mapping[str, str] = case["answers"]
     queue = list(case["messages"])
     result = RunResult(case["id"], case.get("status", "?"))

@@ -45,6 +45,7 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
+from web_ui import assistant_page
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
     FUNDING_LEVELS,
@@ -122,6 +123,10 @@ PAGES = {
     "Locatif": "Rentals",
     "Projection": "Projection",
 }
+# L'assistant de saisie, derrière FINANCYOU_ASSISTANT=1, juste après l'accueil.
+if assistant_page.enabled():
+    PAGES = {"Accueil": "Home", "Assistant": "Assistant",
+             **{k: v for k, v in PAGES.items() if v != "Home"}}
 # Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
 OPTIONAL_PAGES = {'Holdings', 'Projects', 'Rentals'}
 
@@ -226,7 +231,7 @@ def render_next_step():
     """
     order = list(PAGES.values())
     page = st.session_state.get('page', 'Home')
-    if page in ('Home', 'Projection'):
+    if page in ('Home', 'Assistant', 'Projection'):
         return
     following = order[order.index(page) + 1]
     label = next(name for name, target in PAGES.items() if target == following)
@@ -2384,7 +2389,9 @@ def main():
     render_navigation()
     render_sidebar()
     page = st.session_state.get('page', 'Home')
-    if page == 'Profile':
+    if page == 'Assistant' and assistant_page.enabled():
+        assistant_page.page_assistant(replace_inputs)
+    elif page == 'Profile':
         page_profile()
     elif page == 'Holdings':
         page_holdings()

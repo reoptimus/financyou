@@ -29,14 +29,38 @@ from financyou_assistant.llm import (
     Usage,
     UserText,
 )
-from tests.test_assistant_tools import IDEAL
+from tests.assistant_ideal_full import IDEAL_FULL
+from tests.test_assistant_tools import IDEAL as IDEAL_PROFILE_BUDGET
 
 CASES = {case["id"]: case for case in load_cases()}
+IDEAL = {**IDEAL_PROFILE_BUDGET, **IDEAL_FULL}
 
 
 def _call(name: str, args: dict[str, Any]) -> LLMResponse:
-    return LLMResponse(AssistantTurn("", (ToolCall(f"id-{name}", name, args),)), "tool_use",
-                       usage=Usage(100, 10, 50))
+    return _calls([(name, args)])
+
+
+def _calls(calls: Sequence[tuple[str, dict[str, Any]]]) -> LLMResponse:
+    """Une réponse du modèle qui fait plusieurs appels d'outils d'un coup."""
+    return LLMResponse(AssistantTurn("", tuple(ToolCall(f"id-{i}-{name}", name, args)
+                                               for i, (name, args) in enumerate(calls))),
+                       "tool_use", usage=Usage(100, 10, 50))
+
+
+def _batches(calls: Sequence[tuple[str, dict[str, Any]]]) -> list[LLMResponse]:
+    """
+    Les appels groupés par réponse, au plus six par réponse, comme le ferait un
+    modèle ; une question de risque attend la réponse de l'utilisateur, elle
+    est donc seule dans sa réponse.
+    """
+    batches: list[list[tuple[str, dict[str, Any]]]] = []
+    for call in calls:
+        alone = call[0] == "risk_question"
+        if alone or not batches or batches[-1][0][0] == "risk_question" or len(batches[-1]) == 6:
+            batches.append([call])
+        else:
+            batches[-1].append(call)
+    return [_calls(b) for b in batches]
 
 
 def _say(text: str) -> LLMResponse:
@@ -48,12 +72,13 @@ class FakeModel:
 
     def __init__(self, case: dict[str, Any], calls: list[tuple[str, dict[str, Any]]],
                  ask: Sequence[str] | None = None) -> None:
-        ask = case["must_ask"] if ask is None else ask
+        # Les questions de risque viennent du programme, une à une : pas d'ask_user.
+        ask = [f for f in case["must_ask"] if not f.startswith("risk")] if ask is None else ask
         self.script = [_say("Continuez.")] * (len(case["messages"]) - 1)
         if ask:
             self.script.append(_call("ask_user", {"question": "Pouvez-vous préciser ?",
                                                   "fields": list(ask)}))
-        self.script += [_call(name, args) for name, args in calls]
+        self.script += _batches(calls)
         self.script.append(_say("C'est complet : vérifiez sur l'écran de validation."))
         self.seen: list[Turn] = []
 

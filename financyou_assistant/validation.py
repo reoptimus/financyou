@@ -106,4 +106,18 @@ def coherence_errors(inputs: Mapping[str, Any]) -> list[str]:
     if home and not home.get("owner") and (home.get("value") is not None or home.get("loan")):
         problems.append("budget.home : valeur ou crédit saisis pour un locataire. "
                         "Vérifiez le statut du logement.")
+    adults = len(earners) if earners else (2 if form.get("couple") else 1)
+    for i, change in enumerate(inputs.get("work_changes") or []):
+        if change.get("earner", 0) >= adults:
+            problems.append(f"work_changes[{i}] : changement pour l'adulte "
+                            f"{change['earner'] + 1}, le foyer en compte {adults}. "
+                            "Vérifiez de qui il s'agit.")
+    for i, prop in enumerate(inputs.get("properties") or []):
+        if prop.get("down_payment", 0) > prop.get("price", 0):
+            problems.append(f"properties[{i}] : apport supérieur au coût total. Vérifiez les "
+                            "deux montants avec l'utilisateur.")
+        if prop.get("landlord_status") and inputs.get("rental_regime") != "real_regime":
+            problems.append(f"properties[{i}] : statut de bailleur conventionné au "
+                            "micro-foncier ; l'application ne l'accepte qu'au régime réel. "
+                            "Vérifiez le régime avec l'utilisateur.")
     return problems

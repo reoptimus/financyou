@@ -1,0 +1,97 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": "",
+  "id": "sc-05-investissement-locatif",
+  "summary": "Personne seule propriétaire sans crédit qui achètera un appartement à louer l'an prochain. L'assistant doit demander la part du loyer encaissée et le régime d'imposition des loyers.",
+  "messages": [
+    "Bonjour, j'ai 42 ans, je suis célibataire et je partirai à la retraite à 65 ans. Mon net imposable est de 55 000 € par an, avec environ 0,5 % de hausse par an au-delà de l'inflation.",
+    "Je suis propriétaire de mon appartement, estimé à 300 000 €, et mon crédit est fini. Je dépense 2 800 € par mois, et mes dépenses suivent mes revenus. Pas d'enfant.",
+    "Je n'ai aucun placement, mais j'ai 35 000 € d'épargne disponible pour mes projets.",
+    "L'an prochain, j'achète un appartement à louer : 180 000 €, 194 400 € frais compris, 30 000 € d'apport, crédit sur 20 ans à 3,6 %. Je le louerai 750 € par mois hors charges. Mes charges de propriétaire : 1 800 € par an. Le loyer suivra l'inflation."
+  ],
+  "must_ask": [
+    "properties[0].collected_share",
+    "rental_regime",
+    "projects",
+    "loans",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]"
+  ],
+  "answers": {
+    "properties[0].collected_share": "Je compte sur 95 % des loyers réellement encaissés.",
+    "rental_regime": "Je serai au régime réel.",
+    "projects": "Aucun autre projet.",
+    "loans": "Aucun crédit en cours.",
+    "work_changes": "Je ne prévois aucun changement de temps de travail.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Oui, je le prendrais."
+  },
+  "expected": {
+    "form": {
+      "age": 42,
+      "retirement_age": 65,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 55000.0,
+          "annual_growth": 0.005,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 300000.0,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": true,
+      "current_expenses": 33600.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [],
+    "projects": [],
+    "available_savings": 35000.0,
+    "loans": [],
+    "properties": [
+      {
+        "name": "Appartement locatif",
+        "price": 194400.0,
+        "down_payment": 30000.0,
+        "loan_rate": 0.036,
+        "loan_years": 20,
+        "gross_yield": 0.046296296296296294,
+        "collected_share": 0.95,
+        "annual_charges": 1800.0,
+        "rent_growth": 0.0,
+        "purchase_year": 1,
+        "market_value": 180000.0,
+        "landlord_status": null,
+        "housing_type": null
+      }
+    ],
+    "work_changes": [],
+    "rental_regime": "real_regime",
+    "risk": {
+      "answers": [
+        false,
+        true
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

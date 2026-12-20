@@ -47,6 +47,7 @@ NARROW_SPACE = " "
 # page et les étapes de l'accueil, pour qu'on reconnaisse la page d'un coup d'œil.
 PAGE_STYLE = {
     'Home': ("home", "#3B4FD8"),
+    'Assistant': ("forum", "#6366F1"),
     'Profile': ("person", "#0EA5E9"),
     'Holdings': ("account_balance_wallet", "#10B981"),
     'Projects': ("flag", "#F59E0B"),

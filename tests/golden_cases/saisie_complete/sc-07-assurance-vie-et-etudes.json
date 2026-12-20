@@ -1,0 +1,137 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": "",
+  "id": "sc-07-assurance-vie-et-etudes",
+  "summary": "Couple propriétaire avec crédit, deux adolescents qui feront des études de durées différentes, trois placements. Refuse le questionnaire.",
+  "messages": [
+    "Bonjour, j'ai 50 ans, marié, nous déclarons ensemble. Je partirai à la retraite à 62 ans.",
+    "Mon net imposable est de 60 000 € par an, avec 1 % de hausse par an au-delà de l'inflation. Celui de ma femme est de 25 000 € par an, sans hausse au-delà de l'inflation.",
+    "Nous sommes propriétaires d'une maison estimée à 500 000 € ; il reste 6 ans de crédit à 1 200 € par mois, au taux de 1,2 %. Nos enfants ont 17 et 14 ans et seront à charge jusqu'à 25 ans. Hors crédit, nous dépensons 4 000 € par mois, et ça ne suit pas nos revenus.",
+    "Placements : une assurance-vie en fonds euros de 80 000 € (70 000 € versés) et une assurance-vie en unités de compte actions de 40 000 € (30 000 € versés), toutes deux ouvertes depuis 12 ans ; un compte-titres en actions de 15 000 €, 12 000 € versés, ouvert depuis 3 ans.",
+    "Notre fils commencera ses études l'an prochain : 8 000 € par an pendant 3 ans. Notre fille commencera dans 4 ans : 12 000 € par an pendant 5 ans."
+  ],
+  "must_ask": [
+    "available_savings",
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]"
+  ],
+  "answers": {
+    "available_savings": "Pas d'épargne disponible en plus de ces placements.",
+    "loans": "Pas d'autre crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun changement de temps de travail.",
+    "risk.answers[0]": "Non merci, pas de questionnaire."
+  },
+  "expected": {
+    "form": {
+      "age": 50,
+      "retirement_age": 62,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 60000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 25000.0,
+          "annual_growth": 0.0,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 500000.0,
+        "loan": {
+          "annual_payment": 14400.0,
+          "rate": 0.012,
+          "years_left": 6
+        }
+      },
+      "dependent_years": [
+        8,
+        11
+      ],
+      "children_ages": [
+        17,
+        14
+      ],
+      "children_end_age": 25,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 48000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "av_fonds_euros",
+        "value": 80000.0,
+        "contributions": 70000.0,
+        "years_held": 12.0
+      },
+      {
+        "placement": "av_uc_actions",
+        "value": 40000.0,
+        "contributions": 30000.0,
+        "years_held": 12.0
+      },
+      {
+        "placement": "cto_actions",
+        "value": 15000.0,
+        "contributions": 12000.0,
+        "years_held": 3.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Études du fils",
+        "start_year": 1,
+        "initial_payment": 8000.0,
+        "annual_payment": 8000.0,
+        "duration_years": 2,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "studies",
+        "answers": {
+          "start": 1.0,
+          "annual_cost": 8000.0,
+          "years": 3.0
+        }
+      },
+      {
+        "name": "Études de la fille",
+        "start_year": 4,
+        "initial_payment": 12000.0,
+        "annual_payment": 12000.0,
+        "duration_years": 4,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "studies",
+        "answers": {
+          "start": 4.0,
+          "annual_cost": 12000.0,
+          "years": 5.0
+        }
+      }
+    ],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": null
+  }
+}
