@@ -17,16 +17,17 @@ import json
 import sys
 from pathlib import Path
 
+from financyou_assistant.draft import FULL, Draft
 from financyou_assistant.llm import LLMConfig, make_client
 from financyou_assistant.session import Session
-from financyou_assistant.tools import missing_fields
+from financyou_assistant.tools import draft_missing
 
 OUTPUT = Path("brouillon_assistant.json")
 
 
 def main() -> int:
     config = LLMConfig.from_env()
-    session = Session(make_client(config))
+    session = Session(make_client(config), draft=Draft(scope=FULL))
     print(f"Assistant FinancYou ({config.model}). Décrivez votre situation ; « fin » pour "
           "terminer.\n")
     while True:
@@ -49,7 +50,7 @@ def main() -> int:
     print("Valeurs et phrases d'origine :")
     for path, quote in sorted(session.draft.sources.items()):
         print(f"  {path} : « {quote} »")
-    if missing := missing_fields(inputs):
+    if missing := draft_missing(session.draft):
         print(f"Encore à compléter dans l'application : {', '.join(missing)}")
     if problems := session.problems():
         print("À vérifier : " + " ; ".join(problems))

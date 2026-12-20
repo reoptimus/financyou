@@ -12,8 +12,7 @@ from typing import Any
 import pytest
 
 from investment_calculator.saisie import load_inputs
-from tests.test_assistant_bench import CASES, FakeModel
-from tests.test_assistant_tools import IDEAL
+from tests.test_assistant_bench import CASES, IDEAL, FakeModel
 
 SCRIPT = Path(__file__).resolve().parents[1] / "examples" / "assistant_terminal.py"
 
@@ -21,8 +20,11 @@ SCRIPT = Path(__file__).resolve().parents[1] / "examples" / "assistant_terminal.
 def test_la_conversation_en_terminal_donne_une_saisie_rechargeable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    case = CASES["pb-01-celibataire-locataire"]
-    said = iter([*case["messages"], *case["answers"].values()])
+    case = CASES["sc-01-foyer-exemple"]
+    # Le récit, puis une réponse groupée aux questions, puis le refus du questionnaire.
+    answers = case["answers"]
+    said = iter([*case["messages"], " ".join(v for k, v in answers.items() if k != "risk"),
+                 answers["risk"]])
     spec = importlib.util.spec_from_file_location("assistant_terminal", SCRIPT)
     assert spec and spec.loader
     module: Any = importlib.util.module_from_spec(spec)
@@ -33,6 +35,6 @@ def test_la_conversation_en_terminal_donne_une_saisie_rechargeable(
     monkeypatch.setattr("builtins.input", lambda prompt="": next(said))
     assert module.main() == 0
     inputs = load_inputs((tmp_path / "brouillon_assistant.json").read_text(encoding="utf-8"))
-    assert {k: inputs[k] for k in ("form", "budget")} == case["expected"]
+    assert {k: inputs[k] for k in case["expected"]} == case["expected"]
     out = capsys.readouterr().out
     assert "Brouillon enregistré" in out and "Encore à compléter" not in out

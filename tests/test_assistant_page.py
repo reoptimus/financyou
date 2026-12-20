@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from financyou_assistant.draft import FULL, Draft
 from financyou_assistant.session import Session
-from tests.test_assistant_bench import CASES, FakeModel
-from tests.test_assistant_tools import IDEAL
+from tests.test_assistant_bench import CASES, IDEAL, FakeModel
 from web_ui.assistant_page import source_rows, with_draft
 
 APP = str(Path(__file__).parent.parent / "web_ui" / "app_enhanced.py")
@@ -55,6 +55,34 @@ def test_une_conversation_remplit_profil_et_budget(monkeypatch: pytest.MonkeyPat
     assert app.session_state["budget"] == CASE["expected"]["budget"]
     assert app.session_state["holdings"] == [HOLDING]
     assert app.session_state["page"] == "Profile"
+
+
+def test_une_conversation_remplit_toute_la_saisie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINANCYOU_ASSISTANT", "1")
+    case = CASES["sc-02-foyer-complexe"]
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    app.session_state["page"] = "Assistant"
+    app.session_state["assistant_session"] = Session(FakeModel(case, IDEAL[case["id"]]),
+                                                     draft=Draft(scope=FULL))
+    app.session_state["assistant_chat"] = []
+    app.session_state["holdings"] = [dict(HOLDING)]
+    app.run()
+    answers = case["answers"]
+    grouped = " ".join(v for k, v in answers.items() if k != "risk")
+    for text in [*case["messages"], grouped, answers["risk"]]:
+        app.chat_input[0].set_value(text).run()
+        assert not app.exception
+    next(b for b in app.button if b.label.startswith("Appliquer")).click().run()
+    assert not app.exception and app.session_state["page"] == "Profile"
+    for section, value in case["expected"].items():
+        assert app.session_state[section] == value, section
+
+
+def test_les_elements_de_liste_et_les_rubriques_vides_ont_un_libelle() -> None:
+    rows = source_rows({"holdings[1].contributions": "40 000 € versés",
+                        "loans": "Aucun crédit.", "risk.answers[0]": "Oui"})
+    assert [r["Valeur"] for r in rows] == ["Placement 2 : versements", "Crédit : aucun",
+                                           "Question de risque 1"]
 
 
 def test_un_brouillon_incomplet_n_est_pas_applique() -> None:
