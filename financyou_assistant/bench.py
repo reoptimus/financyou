@@ -244,7 +244,7 @@ def _answer_key(name: str, answers: Mapping[str, str]) -> str | None:
     return next((key for key in answers if _canonical(key) == wanted), None)
 
 
-def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 12,
+def run_case(case: Mapping[str, Any], client: LLMClient, max_turns: int = 24,
              clock: Callable[[], float] = time.perf_counter) -> RunResult:
     """
     Rejoue un cas : l'utilisateur simulé envoie d'abord tous les messages du

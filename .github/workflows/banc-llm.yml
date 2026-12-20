@@ -1,8 +1,9 @@
 # Banc des cas d'or en conditions réelles : appels payants à l'API Anthropic.
 #
 # Lancement manuel (onglet Actions, « Banc LLM réel ») ou poussée sur la branche
-# claude/banc-reel ; 3 passages par cas, environ 0,50 $ la série ; le coût de
-# chaque série est affiché.
+# claude/banc-reel ; 3 passages par cas ; le coût de chaque série est affiché
+# (environ 0,50 $ pour les 5 cas profil et budget, davantage pour les 15 cas de
+# saisie complète, plus longs).
 # Jamais sur les PR : chaque passage coûte.
 #
 # La clé vient du secret ANTHROPIC_API_KEY ; GitHub la masque dans les journaux
@@ -16,6 +17,9 @@ on:
       runs:
         description: Passages par cas
         default: '3'
+      cases:
+        description: Répertoire des cas d'or (tous les cas par défaut)
+        default: tests/golden_cases
   push:
     branches:
       - claude/banc-reel
@@ -31,7 +35,7 @@ jobs:
   banc:
     name: Banc (${{ matrix.model }}, cache ${{ matrix.cache }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       # Chaque modèle donne son résultat, même si l'autre échoue.
       fail-fast: false
@@ -81,9 +85,10 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FINANCYOU_LLM_CACHE_HISTORY: ${{ matrix.cache == 'historique' && '1' || '0' }}
           RUNS: ${{ inputs.runs || '3' }}
+          CASES: ${{ inputs.cases || 'tests/golden_cases' }}
         run: |
           mkdir -p banc
-          python -m financyou_assistant.bench --runs "$RUNS" --verbose \
+          python -m financyou_assistant.bench --runs "$RUNS" --cases "$CASES" --verbose \
             --prix ${{ matrix.prix }} \
             --json "banc/${{ matrix.model }}-${{ matrix.cache }}.json"
 

@@ -110,7 +110,7 @@ class Session:
 
     client: LLMClient
     draft: Draft = field(default_factory=Draft)
-    max_calls: int = 8
+    max_calls: int = 12
     max_messages: int = 30
     history: list[Turn] = field(default_factory=list)
     user_messages: list[str] = field(default_factory=list)
