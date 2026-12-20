@@ -17,7 +17,7 @@ import pytest
 
 from investment_calculator.placement_catalog import load_placement_catalog
 from investment_calculator.saisie import FORMAT, input_errors
-from web_ui.pipeline import build_budget
+from web_ui.pipeline import build_budget, build_projects, build_property
 
 CASES = sorted((Path(__file__).parent / "golden_cases").glob("*/*.json"))
 KEYS = {"format", "status", "validated_by", "id", "summary", "messages", "must_ask",
@@ -66,7 +66,49 @@ def test_la_saisie_attendue_passe_dans_le_budget(path: Path) -> None:
     expected = _case(path)["expected"]
     form = expected["form"]
     horizon = (form["death_age"] or form["retirement_age"]) - form["age"]
-    table = build_budget({**expected["budget"], "loans": [], "properties": [],
-                          "work_changes": []},
+    lists = {k: expected.get(k) or [] for k in ("loans", "properties", "work_changes")}
+    regime = {"rental_regime": expected["rental_regime"]} if "rental_regime" in expected else {}
+    table = build_budget({**expected["budget"], **lists, **regime},
                          catalog=load_placement_catalog("fr-2026"), horizon=horizon)
     assert len(table) == horizon + 1
+
+
+FULL = [p for p in CASES if p.parent.name == "saisie_complete"]
+
+
+def test_il_y_a_quinze_cas_de_saisie_complete() -> None:
+    assert len(FULL) >= 15
+
+
+@pytest.mark.parametrize("path", FULL, ids=lambda p: p.stem)
+def test_les_projets_et_les_biens_attendus_se_construisent(path: Path) -> None:
+    expected = _case(path)["expected"]
+    assert len(build_projects(expected["projects"])) == len(expected["projects"])
+    for row in expected["properties"]:
+        build_property(row)
+
+
+# Ce que l'assistant écrit toujours et que les fichiers d'exemple omettent : des
+# valeurs vides, et le modèle de projet qui permet de rouvrir un projet.
+ASSISTANT_ONLY = {"death_age": None, "death_age_random": False,
+                  "retirement_expenses_ratio": None, "funding_priority": None, "risk": None}
+
+
+def _strip(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _strip(v) for k, v in value.items()
+                if k not in ("template", "answers", "name", "format")
+                and not (k in ASSISTANT_ONLY and v == ASSISTANT_ONLY[k])}
+    if isinstance(value, list):
+        return [_strip(v) for v in value]
+    return value
+
+
+@pytest.mark.parametrize("stem, example", [
+    ("sc-01-foyer-exemple", "saisie-exemple.json"),
+    ("sc-02-foyer-complexe", "saisie-foyer-complexe.json"),
+])
+def test_les_deux_foyers_d_exemple_sont_des_cas_d_or(stem: str, example: str) -> None:
+    data = Path(__file__).parent.parent / "web_ui" / "data" / example
+    expected = _case(Path(__file__).parent / "golden_cases" / "saisie_complete" / f"{stem}.json")
+    assert _strip(expected["expected"]) == _strip(json.loads(data.read_text(encoding="utf-8")))

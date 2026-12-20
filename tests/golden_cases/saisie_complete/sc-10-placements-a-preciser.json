@@ -1,0 +1,101 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": "",
+  "id": "sc-10-placements-a-preciser",
+  "summary": "Personne seule qui décrit ses placements à moitié : année d'ouverture au lieu d'une ancienneté, versements non dits. L'assistant doit demander, pas calculer ni deviner.",
+  "messages": [
+    "Bonjour, 55 ans, célibataire, retraite à 62 ans. Mon net imposable est de 4 200 € par mois sur 12 mois, sans hausse au-delà de l'inflation.",
+    "Je loue 1 100 € par mois charges comprises et je dépense 2 000 € par mois hors loyer, sans que ça suive mes revenus.",
+    "J'ai un PEA d'environ 45 000 €, ouvert en 2015, et un compte-titres en actions de 20 000 €."
+  ],
+  "must_ask": [
+    "holdings[0].contributions",
+    "holdings[0].years_held",
+    "holdings[1].contributions",
+    "holdings[1].years_held",
+    "available_savings",
+    "projects",
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]"
+  ],
+  "answers": {
+    "holdings[0].contributions": "Sur le PEA, j'ai versé 30 000 € en tout.",
+    "holdings[0].years_held": "Le PEA est ouvert depuis 11 ans.",
+    "holdings[1].contributions": "Sur le compte-titres, j'ai versé 18 000 €.",
+    "holdings[1].years_held": "Le compte-titres est ouvert depuis 4 ans.",
+    "available_savings": "Aucune épargne disponible en dehors de ces placements.",
+    "projects": "Pas de projet.",
+    "loans": "Aucun crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun changement prévu.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Oui, je le prendrais."
+  },
+  "expected": {
+    "form": {
+      "age": 55,
+      "retirement_age": 62,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 50400.0,
+          "annual_growth": 0.0,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 13200.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 24000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "pea_actions",
+        "value": 45000.0,
+        "contributions": 30000.0,
+        "years_held": 11.0
+      },
+      {
+        "placement": "cto_actions",
+        "value": 20000.0,
+        "contributions": 18000.0,
+        "years_held": 4.0
+      }
+    ],
+    "projects": [],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        false,
+        true
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

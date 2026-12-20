@@ -5,13 +5,17 @@ biens locatifs, changements professionnels, questionnaire de risque.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from financyou_assistant.bench import ordered
 from financyou_assistant.draft import FULL, Draft
 from financyou_assistant.tools import draft_missing, run_tool, tools_for
 from investment_calculator.saisie import input_errors
+from tests.assistant_ideal_full import IDEAL_FULL
 from web_ui.project_templates import loan_annuity
 from web_ui.risk_view import question_text
 
@@ -261,3 +265,38 @@ def test_le_brouillon_complet_respecte_le_contrat() -> None:
     _run(draft, "risk_question", {"sources": {}})
     assert [e for e in input_errors(draft.inputs())
             if not e.startswith(("form", "budget"))] == []
+
+
+FULL_CASES = {p.stem: p for p in
+              (Path(__file__).parent / "golden_cases" / "saisie_complete").glob("*.json")}
+
+
+def test_chaque_cas_de_saisie_complete_a_ses_appels_parfaits() -> None:
+    assert sorted(IDEAL_FULL) == sorted(FULL_CASES)
+
+
+@pytest.mark.parametrize("stem", sorted(IDEAL_FULL))
+def test_les_appels_parfaits_donnent_la_saisie_complete_attendue(stem: str) -> None:
+    from financyou_assistant.validation import coherence_errors
+
+    case = json.loads(FULL_CASES[stem].read_text(encoding="utf-8"))
+    said = [*case["messages"], *case["answers"].values()]
+    draft = _full()
+    for name, args in IDEAL_FULL[stem]:
+        outcome = run_tool(name, args, draft, said)
+        assert not outcome.is_error, f"{name} : {outcome.content}"
+    inputs = draft.inputs()
+    assert draft_missing(draft) == [] and coherence_errors(inputs) == []
+    assert input_errors(inputs) == []
+    got, want = ordered(inputs), ordered({"format": inputs["format"], **case["expected"]})
+    for key in want:
+        assert _unnamed(got[key]) == _unnamed(want[key]), key
+
+
+def _unnamed(value: Any) -> Any:
+    """La valeur sans les noms d'éléments, que l'assistant choisit lui-même."""
+    if isinstance(value, dict):
+        return {k: _unnamed(v) for k, v in value.items() if k != "name"}
+    if isinstance(value, list):
+        return [_unnamed(v) for v in value]
+    return value

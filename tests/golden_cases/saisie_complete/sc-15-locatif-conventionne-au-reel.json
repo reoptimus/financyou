@@ -1,0 +1,112 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "draft",
+  "validated_by": "",
+  "id": "sc-15-locatif-conventionne-au-reel",
+  "summary": "Couple propriétaire avec crédit et un enfant : achat cette année d'un appartement ancien rénové, sans apport, loué en loyer intermédiaire. L'assistant doit demander la part encaissée et le régime. Refuse le questionnaire.",
+  "messages": [
+    "Bonjour, j'ai 45 ans, mariée, nous déclarons ensemble ; retraite à 64 ans.",
+    "Mon net imposable est de 62 000 € par an, celui de mon mari de 48 000 € par an ; environ 1 % de hausse par an au-delà de l'inflation pour chacun.",
+    "Nous sommes propriétaires de notre maison, estimée à 450 000 €, avec encore 14 ans de crédit à 1 600 € par mois, à 1,4 %. Notre fille a 8 ans et sera à charge jusqu'à 22 ans. Hors crédit, nous dépensons 3 500 € par mois, sans lien avec nos revenus.",
+    "Nous avons une assurance-vie en unités de compte actions de 35 000 €, 30 000 € versés, ouverte depuis 7 ans.",
+    "Cette année, nous achetons un appartement ancien rénové de 200 000 €, 216 000 € frais compris, sans apport, avec un crédit sur 25 ans à 3,9 %. Il sera loué en loyer intermédiaire, 850 € par mois hors charges, et nos charges de propriétaires seront de 2 400 € par an. Loyer et charges suivront l'inflation."
+  ],
+  "must_ask": [
+    "properties[0].collected_share",
+    "rental_regime",
+    "available_savings",
+    "projects",
+    "loans",
+    "work_changes",
+    "risk"
+  ],
+  "answers": {
+    "properties[0].collected_share": "Comptons 92 % du loyer encaissé.",
+    "rental_regime": "Nous sommes au régime réel.",
+    "available_savings": "Pas d'épargne disponible en plus.",
+    "projects": "Pas d'autre projet.",
+    "loans": "Pas d'autre crédit.",
+    "work_changes": "Aucun changement de temps de travail.",
+    "risk": "Non merci, je ne veux pas répondre."
+  },
+  "expected": {
+    "form": {
+      "age": 45,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 62000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 48000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 450000.0,
+        "loan": {
+          "annual_payment": 19200.0,
+          "rate": 0.014,
+          "years_left": 14
+        }
+      },
+      "dependent_years": [
+        14
+      ],
+      "children_ages": [
+        8
+      ],
+      "children_end_age": 22,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 42000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "av_uc_actions",
+        "value": 35000.0,
+        "contributions": 30000.0,
+        "years_held": 7.0
+      }
+    ],
+    "projects": [],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [
+      {
+        "name": "Appartement locatif",
+        "price": 216000.0,
+        "down_payment": 0.0,
+        "loan_rate": 0.039,
+        "loan_years": 25,
+        "gross_yield": 0.04722222222222222,
+        "collected_share": 0.92,
+        "annual_charges": 2400.0,
+        "rent_growth": 0.0,
+        "purchase_year": 0,
+        "market_value": 200000.0,
+        "landlord_status": "intermediate",
+        "housing_type": "renovated_old"
+      }
+    ],
+    "work_changes": [],
+    "rental_regime": "real_regime",
+    "risk": null
+  }
+}
