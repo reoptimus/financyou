@@ -1,0 +1,38 @@
+"""
+Le script d'essai en terminal : une conversation complète produit un brouillon
+que l'application sait recharger. Modèle factice, aucun appel réseau.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from investment_calculator.saisie import load_inputs
+from tests.test_assistant_bench import CASES, FakeModel
+from tests.test_assistant_tools import IDEAL
+
+SCRIPT = Path(__file__).resolve().parents[1] / "examples" / "assistant_terminal.py"
+
+
+def test_la_conversation_en_terminal_donne_une_saisie_rechargeable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    case = CASES["pb-01-celibataire-locataire"]
+    said = iter([*case["messages"], *case["answers"].values()])
+    spec = importlib.util.spec_from_file_location("assistant_terminal", SCRIPT)
+    assert spec and spec.loader
+    module: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(module, "make_client",
+                        lambda config: FakeModel(case, IDEAL[case["id"]]))
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(said))
+    assert module.main() == 0
+    inputs = load_inputs((tmp_path / "brouillon_assistant.json").read_text(encoding="utf-8"))
+    assert {k: inputs[k] for k in ("form", "budget")} == case["expected"]
+    out = capsys.readouterr().out
+    assert "Brouillon enregistré" in out and "Encore à compléter" not in out
