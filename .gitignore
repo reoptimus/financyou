@@ -149,3 +149,6 @@ rapports/
 
 # Jupyter notebooks (if you want to ignore them)
 # *.ipynb
+
+# Brouillon produit par examples/assistant_terminal.py : données personnelles.
+brouillon_assistant.json
