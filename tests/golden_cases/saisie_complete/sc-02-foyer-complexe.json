@@ -16,11 +16,11 @@
   ],
   "must_ask": [
     "loans",
-    "risk"
+    "risk.answers[0]"
   ],
   "answers": {
     "loans": "Aucun autre crédit que celui de la maison.",
-    "risk": "Je ne souhaite pas répondre à ces questions."
+    "risk.answers[0]": "Je ne souhaite pas répondre à ces questions."
   },
   "expected": {
     "form": {

@@ -46,7 +46,7 @@ ALREADY_SAID = "Je vous l'ai déjà dit."
 # Noms d'outil qu'un modèle peut donner à un champ demandé, ramenés à ceux de la saisie.
 _ALIASES = {"housing": "rent", "housing.rent": "rent", "years_to_retirement": "retirement_year",
             "replacement_rate_pct": "replacement_rate", "retirement_expenses_pct":
-            "retirement_expenses_ratio", "risk.answers[0]": "risk"}
+            "retirement_expenses_ratio"}
 # Noms des arguments d'outil du reste de la saisie, ramenés aux champs de la saisie.
 _FIELD_ALIASES = {"collected_pct": "collected_share", "rent_growth_pct": "rent_growth",
                   "purchase_in_years": "purchase_year", "total_cost": "price",
@@ -229,12 +229,16 @@ def _shape_differs(path: str, other: Mapping[str, Any]) -> bool:
     return deeper or any(path.startswith(h + ".") or path.startswith(h + "[") for h in other)
 
 
+_TOP_LEVEL = {"rental_regime", "available_savings"}
+
+
 def _canonical(name: str) -> str:
     name = re.sub(r"^(form|profile|budget)\.", "", name.strip())
     name = _ALIASES.get(name, name)
     head, _, last = name.rpartition(".")
     last = _FIELD_ALIASES.get(last, last)
-    name = f"{head}.{last}" if head else last
+    # Une rubrique de premier niveau citée sous un élément (« properties[0].rental_regime »).
+    name = f"{head}.{last}" if head and last not in _TOP_LEVEL else last
     return re.sub(r"_pct$", "", name)
 
 

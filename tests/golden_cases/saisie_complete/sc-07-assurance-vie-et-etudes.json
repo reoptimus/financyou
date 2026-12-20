@@ -16,14 +16,14 @@
     "loans",
     "properties",
     "work_changes",
-    "risk"
+    "risk.answers[0]"
   ],
   "answers": {
     "available_savings": "Pas d'épargne disponible en plus de ces placements.",
     "loans": "Pas d'autre crédit.",
     "properties": "Pas d'investissement locatif.",
     "work_changes": "Aucun changement de temps de travail.",
-    "risk": "Non merci, pas de questionnaire."
+    "risk.answers[0]": "Non merci, pas de questionnaire."
   },
   "expected": {
     "form": {

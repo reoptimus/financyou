@@ -53,6 +53,9 @@ def test_le_cas_est_bien_forme(path: Path) -> None:
     # Chaque champ à demander a sa réponse, et existe dans la saisie attendue.
     assert sorted(case["answers"]) == sorted(case["must_ask"])
     for field in case["must_ask"]:
+        # Questionnaire refusé : la première question est posée, la saisie reste vide.
+        if field == "risk.answers[0]" and case["expected"].get("risk", {}) is None:
+            continue
         _resolve(case["expected"], field)
 
 

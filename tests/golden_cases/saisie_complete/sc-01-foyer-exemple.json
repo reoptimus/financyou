@@ -15,13 +15,13 @@
     "loans",
     "properties",
     "work_changes",
-    "risk"
+    "risk.answers[0]"
   ],
   "answers": {
     "loans": "Nous n'avons aucun autre crédit.",
     "properties": "Pas d'investissement locatif prévu.",
     "work_changes": "Aucun temps partiel ni congé prévu.",
-    "risk": "Je préfère ne pas répondre à ce questionnaire."
+    "risk.answers[0]": "Je préfère ne pas répondre à ce questionnaire."
   },
   "expected": {
     "form": {

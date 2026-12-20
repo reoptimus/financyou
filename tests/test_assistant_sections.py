@@ -300,3 +300,16 @@ def _unnamed(value: Any) -> Any:
     if isinstance(value, list):
         return [_unnamed(v) for v in value]
     return value
+
+
+def test_les_citations_sous_un_nom_naturel_sont_acceptees() -> None:
+    draft = _full()
+    _run(draft, "declare_none", {"section": "loans",
+                                 "sources": {"loans": "Je n'ai pas de crédit"}})
+    _run(draft, "set_project", {
+        "index": 0, "name": "Ehpad", "template": "care_home",
+        "answers": {"start": 10, "monthly": _m(1800), "years": 3},
+        "sources": {"start": "Ehpad pour ma mère dans 10 ans", "monthly": "1 800 € par mois",
+                    "years": "pendant 3 ans"}})
+    assert draft.sources["loans"] == "Je n'ai pas de crédit"
+    assert draft.sources["projects[0].answers"].startswith("Ehpad pour ma mère")

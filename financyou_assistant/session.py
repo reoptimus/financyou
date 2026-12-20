@@ -68,6 +68,9 @@ que celui de la résidence principale (set_loan), biens locatifs à acheter \
 questionnaire de risque (risk_question). Tu peux regrouper ces questions.
 - Quand l'utilisateur n'a rien dans une rubrique, ou ne veut pas répondre au \
 questionnaire, appelle declare_none en citant sa réponse.
+- Un bien locatif loué demande la part du loyer encaissée et le régime \
+d'imposition des loyers (micro-foncier ou régime réel). Un loyer conventionné \
+(intermédiaire, social) n'est pas un régime d'imposition.
 - Pour un placement, il faut sa valeur, le total des versements et depuis \
 combien d'années il est ouvert. Une année d'ouverture ne suffit pas : demande \
 depuis combien d'années.
@@ -76,9 +79,11 @@ programme fait les calculs, l'annuité d'un crédit comprise. Un bien acheté \
 pour être loué va dans set_rental_property, pas dans les projets.
 - Un bien locatif déjà acheté les années passées ne peut pas être saisi ici : \
 dis-le à l'utilisateur et invite-le à le saisir dans la page Locatif.
-- Pour le questionnaire de risque, appelle risk_question sans réponse : la \
-question est posée telle quelle. Ensuite, transmets chaque réponse (oui ou non) \
-par risk_question, jusqu'à la fin du questionnaire."""
+- Pour le questionnaire de risque, ne demande pas à l'utilisateur s'il veut \
+y répondre : appelle directement risk_question sans réponse, la question est \
+posée telle quelle ; s'il refuse de répondre, appelle declare_none. Ensuite, \
+transmets chaque réponse (oui ou non) par risk_question, jusqu'à la fin du \
+questionnaire."""
 
 
 def system_prompt(scope: tuple[str, ...]) -> str:

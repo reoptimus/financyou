@@ -68,8 +68,8 @@ def test_une_conversation_remplit_toute_la_saisie(monkeypatch: pytest.MonkeyPatc
     app.session_state["holdings"] = [dict(HOLDING)]
     app.run()
     answers = case["answers"]
-    grouped = " ".join(v for k, v in answers.items() if k != "risk")
-    for text in [*case["messages"], grouped, answers["risk"]]:
+    grouped = " ".join(v for k, v in answers.items() if not k.startswith("risk"))
+    for text in [*case["messages"], grouped, answers["risk.answers[0]"]]:
         app.chat_input[0].set_value(text).run()
         assert not app.exception
     next(b for b in app.button if b.label.startswith("Appliquer")).click().run()

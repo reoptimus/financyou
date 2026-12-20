@@ -170,7 +170,9 @@ def _tools() -> list[ToolSpec]:
                                                         "d'un conventionnement (loyer "
                                                         "intermédiaire, social, très social)."},
                      "housing_type": {"enum": ["new", "renovated_old"],
-                                      "description": "Neuf, ou ancien rénové."},
+                                      "description": "Neuf, ou ancien rénové. Seulement si "
+                                                     "l'utilisateur le dit : ne le demandez "
+                                                     "pas."},
                      "rental_regime": {"enum": ["micro_foncier", "real_regime"],
                                        "description": "Régime d'imposition des loyers du "
                                                       "foyer, pour tous ses biens loués."},

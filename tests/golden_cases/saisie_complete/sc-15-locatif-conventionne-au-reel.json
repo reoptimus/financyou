@@ -18,7 +18,7 @@
     "projects",
     "loans",
     "work_changes",
-    "risk"
+    "risk.answers[0]"
   ],
   "answers": {
     "properties[0].collected_share": "Comptons 92 % du loyer encaissé.",
@@ -27,7 +27,7 @@
     "projects": "Pas d'autre projet.",
     "loans": "Pas d'autre crédit.",
     "work_changes": "Aucun changement de temps de travail.",
-    "risk": "Non merci, je ne veux pas répondre."
+    "risk.answers[0]": "Non merci, je ne veux pas répondre."
   },
   "expected": {
     "form": {

@@ -253,6 +253,7 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
         return ToolOutcome("Arguments refusés :\n" + "\n".join(errors), True)
     if name == ASK_USER:
         return ToolOutcome("Question posée à l'utilisateur.", question=str(args["question"]))
+    args = _sources_aliased(name, args)
     exempt = {"sources", "index"} if name in _HANDLERS else QUOTE_EXEMPT
     fields = [] if name == "remove_item" else [k for k in args if k not in exempt]
     given: Mapping[str, str] = args.get("sources", {})
@@ -291,6 +292,25 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
     done = " Saisie complète." if tuple(draft.scope) == FULL else " Profil et budget complets."
     return ToolOutcome("Enregistré." + (f" Encore à obtenir : {', '.join(remaining)}."
                                         if remaining else done))
+
+
+def _sources_aliased(name: str, args: Mapping[str, Any]) -> Mapping[str, Any]:
+    """
+    Les citations sous les clés qu'un modèle choisit naturellement, ramenées à
+    celles qu'attend l'outil : la rubrique elle-même pour « rien » (« loans »
+    au lieu de « section »), la réponse d'un projet sans le préfixe
+    « answers. ». Rien d'autre n'est déplacé.
+    """
+    sources = dict(args.get("sources") or {})
+    if name == "declare_none" and "section" not in sources and args.get("section") in sources:
+        sources["section"] = sources.pop(args["section"])
+    elif name == "set_project":
+        for key in list(sources):
+            if key in (args.get("answers") or {}):
+                sources[f"answers.{key}"] = sources.pop(key)
+    else:
+        return args
+    return {**args, "sources": sources}
 
 
 def draft_missing(draft: Draft) -> list[str]:

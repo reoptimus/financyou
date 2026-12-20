@@ -23,8 +23,8 @@ def test_la_conversation_en_terminal_donne_une_saisie_rechargeable(
     case = CASES["sc-01-foyer-exemple"]
     # Le récit, puis une réponse groupée aux questions, puis le refus du questionnaire.
     answers = case["answers"]
-    said = iter([*case["messages"], " ".join(v for k, v in answers.items() if k != "risk"),
-                 answers["risk"]])
+    grouped = " ".join(v for k, v in answers.items() if not k.startswith("risk"))
+    said = iter([*case["messages"], grouped, answers["risk.answers[0]"]])
     spec = importlib.util.spec_from_file_location("assistant_terminal", SCRIPT)
     assert spec and spec.loader
     module: Any = importlib.util.module_from_spec(spec)
