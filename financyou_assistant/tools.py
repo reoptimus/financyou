@@ -8,16 +8,24 @@ modèle ne fait donc aucun calcul. Chaque valeur cite la phrase dont elle vient.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from financyou_assistant.draft import Draft
+from financyou_assistant.draft import FULL, PROFILE_BUDGET, Draft
 from financyou_assistant.llm import ToolSpec
+from financyou_assistant.sections import (
+    QUOTE_EXEMPT,
+    RISK_TOOL,
+    SECTION_HANDLERS,
+    SECTION_TOOLS,
+    risk_question,
+    section_missing,
+)
 from financyou_assistant.validation import form_errors, incomplete, missing_quotes
 
-__all__ = ["ASK_USER", "TOOLS", "ToolOutcome", "missing_fields", "run_tool"]
+__all__ = ["ASK_USER", "TOOLS", "ToolOutcome", "draft_missing", "missing_fields", "run_tool",
+           "tools_for"]
 
 ASK_USER = "ask_user"
 
@@ -119,13 +127,25 @@ TOOLS = [
 ]
 
 
+
+
+def tools_for(scope: Sequence[str]) -> list[ToolSpec]:
+    """Outils offerts au modèle : ceux du profil et du budget, et ceux du reste si la
+    portée le demande."""
+    return TOOLS if tuple(scope) == PROFILE_BUDGET else [*TOOLS, *SECTION_TOOLS]
+
+
 @dataclass(frozen=True)
 class ToolOutcome:
-    """Réponse renvoyée au modèle ; ``question`` est posée à l'utilisateur."""
+    """
+    Réponse renvoyée au modèle ; ``question`` est posée à l'utilisateur, et
+    ``fields`` nomme ce qu'elle demande quand c'est le programme qui la pose.
+    """
 
     content: str
     is_error: bool = False
     question: str | None = None
+    fields: tuple[str, ...] = ()
 
 
 def _annual(money: Mapping[str, Any]) -> float:
@@ -222,17 +242,20 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
     """
     import jsonschema
 
-    spec = next((t for t in TOOLS if t.name == name), None)
+    offered = tools_for(draft.scope)
+    spec = next((t for t in offered if t.name == name), None)
     if spec is None:
-        return ToolOutcome(f"Outil {name!r} inconnu : {', '.join(t.name for t in TOOLS)}.", True)
+        return ToolOutcome(f"Outil {name!r} inconnu : {', '.join(t.name for t in offered)}.",
+                           True)
     errors = [f"{'/'.join(map(str, e.absolute_path)) or name} : {e.message}" for e in
               jsonschema.Draft202012Validator(spec.input_schema).iter_errors(dict(args))]
     if errors:
         return ToolOutcome("Arguments refusés :\n" + "\n".join(errors), True)
     if name == ASK_USER:
         return ToolOutcome("Question posée à l'utilisateur.", question=str(args["question"]))
-    fields = [k for k in args if k not in ("sources", "index")]
-    given: Mapping[str, str] = args["sources"]
+    exempt = {"sources", "index"} if name in _HANDLERS else QUOTE_EXEMPT
+    fields = [] if name == "remove_item" else [k for k in args if k not in exempt]
+    given: Mapping[str, str] = args.get("sources", {})
     # Une citation par sous-champ (« housing.rent ») vaut pour le champ (« housing »).
     cited = {k: [q for key, q in given.items() if key == k or key.startswith(k + ".")]
              for k in fields}
@@ -246,20 +269,33 @@ def run_tool(name: str, args: Mapping[str, Any], draft: Draft,
                                user_messages)
     if problems:
         return ToolOutcome("Valeurs refusées :\n" + "\n".join(problems), True)
-    convert, section = _HANDLERS[name]
-    trial = Draft(json.loads(json.dumps(draft.payload)), dict(draft.sources))
+    trial = draft.copy()
+    quoted = {k: sources[k] for k in fields if k in sources}
     try:
-        trial.update(section(args), convert(args, trial),
-                     {k: sources[k] for k in fields if k in sources})
+        if name in _HANDLERS:
+            convert, section = _HANDLERS[name]
+            trial.update(section(args), convert(args, trial), quoted)
+        else:
+            SECTION_HANDLERS[name](args, trial, quoted)
     except ValueError as error:
         return ToolOutcome(f"Valeurs refusées : {error}", True)
     shape = [e for e in form_errors(trial.inputs()) if not incomplete(e)]
     if shape:
         return ToolOutcome("Valeurs refusées :\n" + "\n".join(shape), True)
-    draft.payload, draft.sources = trial.payload, trial.sources
-    remaining = missing_fields(draft.inputs())
+    draft.payload, draft.sources, draft.covered = trial.payload, trial.sources, trial.covered
+    if name == RISK_TOOL and (question := risk_question(draft)) is not None:
+        rank = len(draft.payload["risk"]["answers"])
+        return ToolOutcome("Question de risque posée à l'utilisateur, mot pour mot.",
+                           question=question, fields=(f"risk.answers[{rank}]",))
+    remaining = draft_missing(draft)
+    done = " Saisie complète." if tuple(draft.scope) == FULL else " Profil et budget complets."
     return ToolOutcome("Enregistré." + (f" Encore à obtenir : {', '.join(remaining)}."
-                                        if remaining else " Profil et budget complets."))
+                                        if remaining else done))
+
+
+def draft_missing(draft: Draft) -> list[str]:
+    """Ce qui manque encore au brouillon, dans sa portée."""
+    return missing_fields(draft.inputs()) + section_missing(draft)
 
 
 def missing_fields(inputs: Mapping[str, Any]) -> list[str]:

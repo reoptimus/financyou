@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from financyou_assistant.draft import Draft
+from financyou_assistant.draft import PROFILE_BUDGET, Draft
 from financyou_assistant.llm import (
     LLMClient,
     ToolCall,
@@ -18,10 +18,10 @@ from financyou_assistant.llm import (
     Turn,
     UserText,
 )
-from financyou_assistant.tools import TOOLS, missing_fields, run_tool
+from financyou_assistant.tools import draft_missing, run_tool, tools_for
 from financyou_assistant.validation import coherence_errors, form_errors, incomplete
 
-__all__ = ["SYSTEM_PROMPT", "Reply", "Session"]
+__all__ = ["FULL_RULES", "SYSTEM_PROMPT", "Reply", "Session", "system_prompt"]
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,34 @@ renseigne que si l'utilisateur parle aussi de sa pension.
 - Quand tout est rempli, dis-le en une phrase : l'utilisateur vérifiera chaque \
 valeur sur l'écran de validation.
 Réponds en français, brièvement."""
+
+FULL_RULES = """
+
+Reste de la saisie. Après le profil et le budget, couvre chaque rubrique, sans \
+en sauter : placements déjà ouverts (set_holding), épargne disponible pour les \
+projets (set_available_savings), projets à venir (set_project), crédits autres \
+que celui de la résidence principale (set_loan), biens locatifs à acheter \
+(set_rental_property), temps partiel ou congé à venir (set_work_change), et \
+questionnaire de risque (risk_question). Tu peux regrouper ces questions.
+- Quand l'utilisateur n'a rien dans une rubrique, ou ne veut pas répondre au \
+questionnaire, appelle declare_none en citant sa réponse.
+- Pour un placement, il faut sa valeur, le total des versements et depuis \
+combien d'années il est ouvert. Une année d'ouverture ne suffit pas : demande \
+depuis combien d'années.
+- Pour un projet, choisis le modèle qui correspond et donne ses réponses. Le \
+programme fait les calculs, l'annuité d'un crédit comprise. Un bien acheté \
+pour être loué va dans set_rental_property, pas dans les projets.
+- Un bien locatif déjà acheté les années passées ne peut pas être saisi ici : \
+dis-le à l'utilisateur et invite-le à le saisir dans la page Locatif.
+- Pour le questionnaire de risque, appelle risk_question sans réponse : la \
+question est posée telle quelle. Ensuite, transmets chaque réponse (oui ou non) \
+par risk_question, jusqu'à la fin du questionnaire."""
+
+
+def system_prompt(scope: tuple[str, ...]) -> str:
+    """Consignes du modèle pour la portée de la conversation."""
+    return SYSTEM_PROMPT if scope == PROFILE_BUDGET else SYSTEM_PROMPT + FULL_RULES
+
 
 REVIEW_PREFIX = "[Contrôle automatique, pas un message de l'utilisateur]"
 
@@ -99,7 +127,8 @@ class Session:
         reviewed = False
         for _ in range(self.max_calls):
             self.calls += 1
-            response = self.client.complete(SYSTEM_PROMPT, self.history, TOOLS)
+            response = self.client.complete(system_prompt(self.draft.scope), self.history,
+                                            tools_for(self.draft.scope))
             self.history.append(response.turn)
             if response.stop_reason == "tool_use":
                 question, fields = self._run_tools(response.turn.tool_calls)
@@ -113,14 +142,14 @@ class Session:
                              "Reformulez votre message, ou continuez dans les pages de "
                              "l'application.", error=True)
             problems = self.problems()
-            if problems and not reviewed and not missing_fields(self.draft.inputs()):
+            if problems and not reviewed and not draft_missing(self.draft):
                 # Brouillon complet mais incohérent : une relance, pas davantage.
                 reviewed = True
                 self.history.append(UserText(f"{REVIEW_PREFIX} Corrige ou demande :\n"
                                              + "\n".join(problems)))
                 continue
             return Reply(response.turn.text, complete=self.is_complete(),
-                         open_fields=tuple(missing_fields(self.draft.inputs())))
+                         open_fields=tuple(draft_missing(self.draft)))
         return Reply("L'assistant n'a pas abouti sur ce message. Reformulez, ou continuez "
                      "dans les pages de l'application.", error=True)
 
@@ -131,8 +160,8 @@ class Session:
         return shape + coherence_errors(inputs)
 
     def is_complete(self) -> bool:
-        """Profil et budget remplis, sans écart : prêt pour l'écran de validation."""
-        return not missing_fields(self.draft.inputs()) and not self.problems()
+        """Portée remplie, sans écart : prêt pour l'écran de validation."""
+        return not draft_missing(self.draft) and not self.problems()
 
     def _run_tools(self, calls: tuple[ToolCall, ...]) -> tuple[str | None, tuple[str, ...]]:
         results, questions, fields = [], [], []
@@ -141,7 +170,7 @@ class Session:
             results.append(ToolResult(call.id, outcome.content, outcome.is_error))
             if outcome.question:
                 questions.append(outcome.question)
-                fields += [str(f) for f in call.arguments.get("fields", [])]
+                fields += [str(f) for f in call.arguments.get("fields", outcome.fields)]
         # Tous les résultats repartent ensemble, avant le prochain message.
         self.history.append(ToolResults(tuple(results)))
         return ("\n".join(questions) if questions else None), tuple(fields)
