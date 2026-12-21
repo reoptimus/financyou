@@ -48,6 +48,7 @@ from investment_calculator.placement_catalog import (
     load_placement_catalog,
 )
 from web_ui import assistant_page
+from web_ui.access import require_password
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
     FAMILY_SCENARIO_YEARS,
@@ -2612,6 +2613,7 @@ def main():
     """Point d'entrée de l'application."""
     init_session_state()
     apply_theme()
+    require_password()
     render_navigation()
     render_sidebar()
     page = st.session_state.get('page', 'Home')
