@@ -144,6 +144,10 @@ def page_assistant(replace_inputs: Callable[[dict[str, Any]], None]) -> None:
                "risque) et pose ses questions s'il manque une information. Il ne "
                "calcule rien et ne donne aucun conseil. Vos messages sont transmis à "
                "Anthropic (Claude) pour être interprétés.")
+    from financyou_assistant import KNOWN_GAPS
+
+    for gap in KNOWN_GAPS:
+        st.warning(f"Limitation connue : {gap}", icon=":material/gavel:")
     try:
         session = _session()
     except (ImportError, ValueError) as error:
