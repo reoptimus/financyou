@@ -331,3 +331,24 @@ def test_deces_tire_saisies_refusees(rules) -> None:
         _at_death(plan, rules, [1, 2])
     with pytest.raises(ValueError, match="négative"):
         _at_death(plan, rules, [-1] * plan.value_paths.shape[0])
+
+
+def test_un_patrimoine_deficitaire_ne_transmet_pas_son_assurance_vie(rules) -> None:
+    """
+    300 000 € d'assurance-vie, −500 000 € sur les autres placements, maison de
+    100 000 € : le foyer doit 100 000 € de plus qu'il n'a. L'assurance-vie aurait
+    payé ses dépenses : rien n'est transmis, et le reste à charge vaut 100 000 €.
+    """
+    premiums = np.zeros(41)
+    premiums[0] = 200_000
+    result = transmission(
+        terminal_value={AV: np.array([300_000.0])}, exit_tax={},
+        net_terminal=np.array([-200_000.0]),
+        premiums_by_year={AV: np.array([premiums])}, existing_premiums={AV: 0.0},
+        price_index=np.array([1.0]), age=40, children=2, rules=rules,
+        real_estate=np.array([100_000.0]),
+    )
+    assert result.shortfall[0] == pytest.approx(100_000)
+    assert result.gross_per_child[0] == 0
+    assert result.life_insurance_per_child[0] == 0
+    assert result.net_per_child[0] == 0

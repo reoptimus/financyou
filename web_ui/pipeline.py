@@ -654,6 +654,45 @@ def real_estate_at_horizon(
     return None if paths is None else paths[horizon].rename('real_estate')
 
 
+SAVINGS_DRAWS_GAP = (
+    "Dépenses financées en partie par l'épargne déjà placée : {total} € d'aujourd'hui "
+    "prélevés à partir de {first} ans, comparés à cette épargne sans autre rendement que "
+    "l'inflation, et prélevés selon la répartition du plan, non sur les placements "
+    "détenus."
+)
+
+
+def savings_draws(capital: pd.Series, *, inflation: float,
+                  todays_euros: bool) -> tuple[np.ndarray, list[Project]]:
+    """
+    Ce que la courbe de capital ne finance pas, année par année : à prendre sur
+    l'épargne déjà placée (choix de seb du 2026-12-21).
+
+    Le déficit cumulé à financer à la fin de l'année ``t`` est le plus grand
+    capital négatif des années 0 à ``t`` ; son accroissement est l'apport de
+    l'année. Les apports sont rendus en euros d'aujourd'hui et sous forme de
+    projets (montant négatif, indexés sur ``inflation``) qui ramènent la courbe à
+    zéro.
+
+    Args:
+        capital: courbe de :func:`capital_timeline`.
+        inflation: inflation des montants des projets.
+        todays_euros: la courbe est en euros d'aujourd'hui (projection jusqu'au
+            décès) ; sinon en euros de l'époque.
+    """
+    values = capital.to_numpy(dtype=float)
+    needed = np.maximum.accumulate(np.maximum(-values, 0.0))
+    added = np.diff(needed, prepend=0.0)
+    years = np.arange(values.size)
+    draws = added if todays_euros else added / (1.0 + inflation) ** years
+    # Arrondi au centime supérieur : la courbe revient à zéro sans résidu négatif.
+    draws = np.where(draws > 0, np.ceil(draws * 100.0 + 1e-6) / 100.0, 0.0)
+    apports = [Project("Épargne déjà placée réutilisée", int(t), -float(draws[t]), 0.0, 0,
+                       inflation=inflation)
+               for t in np.flatnonzero(draws > 0)]
+    return draws, apports
+
+
 def capital_timeline(
     flows: Sequence[float], *, projects: Sequence[Project], available_savings: float | None,
     todays_euros_inflation: float | None = None,
@@ -1070,15 +1109,22 @@ def run_projection(
         flows.tolist(), projects=projects, available_savings=available_savings,
         todays_euros_inflation=real,
     )
-    capital = timeline['capital']
-    if (capital < 0).any():
-        missing = f"{-float(capital.min()):,.0f}".replace(',', '\u202f')
-        unit = "" if real is None else " d'aujourd'hui"
+    # Ce que la courbe ne finance pas est pris sur l'épargne déjà placée (choix de
+    # seb du 2026-12-21) : prélevé chaque année dans tous les scénarios. Au-delà de
+    # cette épargne, la projection est refusée, sauf pour une vue partagée, où le
+    # déficit devient le reste à charge qu'un proche paie (ADR 0009).
+    draws, apports = savings_draws(timeline['capital'], inflation=inflation,
+                                   todays_euros=real is not None)
+    held = float(sum(h.value for h in holdings))
+    if draws.sum() > held + 0.5 and not shortfall_years:
+        capital = timeline['capital']
+        missing = f"{draws.sum() - held:,.0f}".replace(',', '\u202f')
         ages = capital.index[capital < 0] + int(personal['age'])
         raise ValueError(
             f"Le capital constitué devient négatif aux années "
-            f"{capital.index[capital < 0].tolist()}, de {ages.min()} à {ages.max()} ans "
-            f"(jusqu'à {missing} €{unit} manquants) : "
+            f"{capital.index[capital < 0].tolist()}, de {ages.min()} à {ages.max()} ans, "
+            f"et votre épargne déjà placée ne suffit pas à le couvrir (il manque "
+            f"{missing} € d'aujourd'hui) : "
             "les projets, apports ou années d'épargne négative du budget ne sont pas "
             "financés. Indiquez l'épargne déjà disponible pour les financer (page "
             "Projets), ou réduisez ces dépenses."
@@ -1087,6 +1133,11 @@ def run_projection(
                "puise dans le capital. Versements et retraits sont comparés en euros "
                "d'aujourd'hui, sans autre rendement que l'inflation : un capital négatif "
                "signifie qu'il est épuisé avant l'âge de fin de projection.")
+        )
+    if apports:
+        timeline = capital_timeline(
+            flows.tolist(), projects=[*projects, *apports],
+            available_savings=available_savings, todays_euros_inflation=real,
         )
     heirs = 0 if budget is None else len(budget_child_ages(budget))
     setup = None
@@ -1110,7 +1161,7 @@ def run_projection(
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
-        scenario_results['scenarios'], catalog, flows, projects=projects,
+        scenario_results['scenarios'], catalog, flows, projects=[*projects, *apports],
         available_savings=available_savings or 0.0, risk_aversion=risk_aversion,
         couple=couple, max_equity=constraints['max_equity_allocation'],
         min_bond=constraints['min_bond_allocation'], holdings=holdings,
@@ -1118,7 +1169,12 @@ def run_projection(
         glide_path=load_glide_path() if retirement_profile else None,
         risk_profile=retirement_profile, todays_euros_inflation=real,
         heirs=setup, scenario_inflows=scenario_inflows,
+        savings_draws=draws if apports else None,
     )
+    if apports:
+        plan['known_gaps'] = [*plan['known_gaps'], SAVINGS_DRAWS_GAP.format(
+            total=f"{draws.sum():,.0f}".replace(',', '\u202f'),
+            first=int(np.flatnonzero(draws)[0]) + int(personal['age']))]
     results['plan'] = plan
     results['resampling_batches'] = n_batches
     # Un projet qui déborde l'horizon n'est compté que jusqu'à l'horizon : on le

@@ -221,6 +221,16 @@ def transmission(
         taxes[k] = result.per_child.taxes
         insurance[k] = result.per_child.life_insurance
     gross, taxes, insurance = gross * parents, taxes * parents, insurance * parents
+    # Un patrimoine entier (assurance-vie et immobilier compris) déficitaire au
+    # décès : l'assurance-vie aurait servi à payer les dépenses, rien n'est
+    # transmis. Le modèle prélève les dépenses selon la répartition du plan, pas
+    # d'abord sur l'assurance-vie : sans cette règle, des enfants recevraient
+    # l'assurance-vie d'un foyer qui n'a plus de quoi payer ses dépenses.
+    insolvent = shortfall > 0
+    gross[insolvent] = 0.0
+    taxes[insolvent] = 0.0
+    insurance[insolvent] = 0.0
+    levies = np.where(insolvent, 0.0, levies)
     gaps = [*KNOWN_GAPS, SOCIAL_GAP if social is None else SOCIAL_COUNTED.format(rates=", ".join(
         f"{w} ({social.rates[w] * 100:.1f} %)".replace(".", ",") for w in social.wrappers))]
     logger.info("Transmission à %d enfant(s) : net médian %.0f € d'aujourd'hui par enfant",

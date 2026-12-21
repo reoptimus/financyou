@@ -71,10 +71,18 @@ def test_la_saisie_se_projette() -> None:
     assert funded['reason'].str.contains("Études").any()
 
 
-def test_achat_trop_tot_refuse_avec_le_montant_manquant() -> None:
-    """Acheter dès la 3e année, avant l'année sabbatique, n'est pas financé."""
+def test_achat_trop_tot_finance_par_l_epargne_deja_placee() -> None:
+    """
+    Acheter dès la 3e année, avant l'année sabbatique : la courbe de capital ne
+    le finance pas, l'épargne déjà placée (110 000 €) si (choix de seb du
+    2026-12-21). Sans elle, l'achat est refusé avec le montant manquant.
+    """
     inputs = copy.deepcopy(_inputs())
     inputs['properties'][0]['purchase_year'] = 3
+    results = _project(inputs, num_scenarios=100)
+    drawn = results['plan']['savings_draws']
+    assert 0 < drawn.sum() <= 110_000
+    inputs['holdings'] = []
     with pytest.raises(ValueError, match="capital constitué devient négatif"):
         _project(inputs, num_scenarios=100)
 

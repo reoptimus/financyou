@@ -68,6 +68,7 @@ from investment_calculator.modules.tranche_allocation import (
 )
 from investment_calculator.modules.tranche_metrics import (
     internal_rates_of_return,
+    merge_flows,
     tranche_waterfall,
 )
 from investment_calculator.modules.tranche_simulation import KNOWN_GAPS as TRANCHE_SIMULATION_GAPS
@@ -115,6 +116,7 @@ def plan_tranches(
     todays_euros_inflation: float | None = None,
     heirs: HeirsSetup | None = None,
     scenario_inflows: pd.DataFrame | None = None,
+    savings_draws: Sequence[float] | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -158,6 +160,14 @@ def plan_tranches(
     changent pas la répartition des tranches. ``results['inflows']`` et
     ``results['outflows']`` donnent, par scénario, la somme reçue et la somme
     payée en euros d'aujourd'hui (hors du plan : non comptées).
+
+    ``savings_draws`` (années 0 à l'horizon, euros d'aujourd'hui) : épargne
+    déjà placée prélevée chaque année, dans tous les scénarios, pour financer
+    ce que la courbe de capital ne finance pas. Les projets correspondants
+    (apports) doivent figurer dans ``projects`` : la courbe reste alors
+    positive, et ces montants sont prélevés sur le capital placé comme un
+    reste à charge, sans frais d'entrée, selon la répartition de la durée
+    restante (et non sur les placements détenus).
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -214,7 +224,10 @@ def plan_tranches(
     )
     ids = list(dict.fromkeys(gross.sort_index().index.get_level_values(0)))
     index = price_index(scenarios, ids, horizon)
-    inflows, received, paid = _scenario_inflows(scenario_inflows, ids, index, horizon)
+    family, received, paid = _scenario_inflows(scenario_inflows, ids, index, horizon)
+    drawn = np.asarray(savings_draws if savings_draws is not None else [], dtype=float)
+    draws = {t: -float(a) * index[:, t] for t, a in enumerate(drawn) if a > 0}
+    inflows = merge_flows(family, draws)
     horizons = sorted(set(plan_horizons(tranches))
                       | {horizon - year for year in inflows if year < horizon})
     net = build_net_returns(gross, catalog, profile, horizons)
@@ -279,7 +292,7 @@ def plan_tranches(
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
         gross, without_fees, catalog, profile, tranches, weights, holdings, own,
-        scenario_inflows=inflows,
+        scenario_inflows=family, savings_draws=draws,
     )
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
@@ -335,6 +348,8 @@ def plan_tranches(
         'excluded_placements': excluded,
         'inflows': received,
         'outflows': paid,
+        'savings_draws': np.asarray(savings_draws if savings_draws is not None else [],
+                                    dtype=float),
         # Entrées de l'optimisation, pour tracer la frontière de chaque durée.
         'net_returns': net,
         'weight_constraints': constraints,

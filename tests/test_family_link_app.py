@@ -6,11 +6,13 @@ charge), héritage compté chez le proche, écrans Partager et Associer.
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import date
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -24,6 +26,7 @@ from web_ui.pipeline import (
     check_view,
     family_flows,
     run_projection,
+    savings_draws,
     shared_view,
     sharing_form,
 )
@@ -279,6 +282,51 @@ def test_le_reste_a_charge_est_presente_en_total() -> None:
         "le proche qui associe cette vue.")
     covered = replace(view, shortfall_by_year=np.zeros((4, 93)))
     assert family_view_summary(covered)[2].startswith("Aucun reste à charge")
+
+
+def _parents_with_care_home(monthly: float) -> dict:
+    parents = copy.deepcopy(PARENTS)
+    parents['projects'][0] = {**project_row('care_home', "Ehpad", {
+        'start': 19, 'monthly': monthly, 'years': 3}), 'template': 'care_home'}
+    return parents
+
+
+def test_l_apport_pris_sur_l_epargne_ramene_la_courbe_a_zero() -> None:
+    capital = pd.Series([10.0, -5.0, 3.0, -20.0, -30.0])
+    draws, apports = savings_draws(capital, inflation=0.0, todays_euros=True)
+    # Arrondi au centime supérieur, pour ne laisser aucun résidu négatif.
+    np.testing.assert_allclose(draws, [0, 5, 0, 15, 10], atol=0.011)
+    assert [a.start_year for a in apports] == [1, 3, 4]
+    np.testing.assert_allclose([a.initial_payment for a in apports], [-5, -15, -10],
+                               atol=0.011)
+    # En euros de l'époque, l'apport est rendu en euros d'aujourd'hui.
+    draws, _ = savings_draws(pd.Series([0.0, -11.0]), inflation=0.1, todays_euros=False)
+    np.testing.assert_allclose(draws, [0, 10], atol=0.011)
+
+
+def test_l_epargne_deja_placee_finance_ce_que_la_courbe_ne_finance_pas() -> None:
+    # 3 000 € par mois d'Ehpad dès 85 ans : la courbe devient négative à 93 ans,
+    # mais les 180 000 € d'assurance-vie couvrent ce qui manque. Avant : refusé.
+    results = _run(_parents_with_care_home(3_000), form=sharing_form(PARENTS['form']),
+                   scenario_years=FAMILY_SCENARIO_YEARS, care_home_until_end=True)
+    drawn = results['plan']['savings_draws']
+    assert 0 < drawn.sum() < 180_000
+    assert results['capital_timeline']['capital'].min() >= 0
+    assert any("épargne déjà placée" in gap for gap in results['plan']['known_gaps'])
+    waterfall = results['plan']['waterfall']
+    assert dict(waterfall.as_steps())["Épargne déjà placée réutilisée"] < 0
+
+
+def test_au_dela_de_l_epargne_placee_le_deficit_devient_un_reste_a_charge() -> None:
+    parents = _parents_with_care_home(6_000)
+    with pytest.raises(ValueError, match="épargne déjà placée ne suffit pas"):
+        _run(parents, form=sharing_form(PARENTS['form']),
+             scenario_years=FAMILY_SCENARIO_YEARS, care_home_until_end=True)
+    view = shared_view(_shared(parents), age=66, couple=True, today=TODAY)
+    short = view.shortfall > 0
+    assert short.any()
+    # Un foyer qui ne peut plus payer ses dépenses ne transmet rien au décès.
+    assert (view.net_per_child[short] == 0).mean() > 0.95
 
 
 # --- Écrans ------------------------------------------------------------------------

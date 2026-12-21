@@ -158,3 +158,27 @@ scénarios (à 2 100 € par mois : 389 000 € par enfant en médiane, aucun re
 charge). Tant que ce contrôle n'est pas corrigé, un reste à charge réel des
 parents n'atteint presque jamais une vue : il n'apparaît que dans des
 scénarios de marché défavorables.
+
+## Avenant 3 (2026-12-21) — l'épargne déjà placée finance d'abord, le déficit devient un reste à charge
+
+Choix de Sébastien Gallet (« Oui, puis déficit en reste à charge »).
+
+- Le contrôle « capital négatif » compte désormais l'épargne déjà placée. Ce
+  que la courbe de capital ne finance pas (projets, Ehpad, années d'épargne
+  négative) est pris sur cette épargne, l'année où il manque, dans tous les
+  scénarios (`pipeline.savings_draws`, `plan_tranches(savings_draws=…)`). La
+  comparaison se fait sans autre rendement que l'inflation, et le prélèvement
+  suit la répartition du plan, pas les placements détenus (lacune déclarée).
+  Au-delà de cette épargne, la projection est refusée comme avant.
+- Pour une vue partagée, elle n'est pas refusée : le déficit qui dépasse
+  l'épargne placée rend les placements négatifs dans les scénarios concernés,
+  et ce que l'immobilier ne couvre pas devient le reste à charge de la vue.
+- Un patrimoine entier (assurance-vie et immobilier compris) déficitaire au
+  décès ne transmet rien, assurance-vie comprise : elle aurait servi à payer
+  les dépenses (`transmission`).
+
+Mesure (parents d'exemple, 1 000 scénarios) : à 3 000 € par mois d'Ehpad,
+refusé avant, 138 000 € pris sur l'épargne placée, 301 000 € par enfant en
+médiane, aucun reste à charge. À 6 000 € par mois : reste à charge dans 48 %
+des scénarios, 112 000 € d'aujourd'hui en tout en médiane, dès les 65 ans du
+fils ; 71 000 € par enfant en médiane. `optimal_portfolio.json` identique.
