@@ -23,6 +23,7 @@ from plotly.colors import sample_colorscale
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from investment_calculator.macro_scenarios import load_macro_scenarios
+from investment_calculator.modules.family_view import FamilyView
 from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
     COUPLE_GAP,
@@ -48,16 +49,23 @@ from investment_calculator.placement_catalog import (
 )
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
+    FAMILY_SCENARIO_YEARS,
     FUNDING_LEVELS,
+    MAX_PROJECTION_AGE,
+    MIN_AGE,
+    PRUDENT_SHARE,
     RESAMPLING_BATCH_SIZE,
     build_home,
     build_profile_config,
     build_projects,
     build_property,
+    check_view,
     dependent_years_from_ages,
     future_children,
+    inheritance_inflow,
     resampling_batches,
     run_projection,
+    shared_view,
     tranche_label,
     work_changes_by_earner,
 )
@@ -66,6 +74,8 @@ from web_ui.projection_view import (
     DEFAULT_UNIT,
     UNITS,
     describe_example,
+    family_inflow_text,
+    family_view_summary,
     headline,
     heirs_optimization_gain,
     in_unit,
@@ -153,6 +163,9 @@ def init_session_state():
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
         'example': False, 'editing': None, 'risk': None,
+        # Vue partagée d'un proche (ADR 0009) : hors de la saisie téléchargée,
+        # car ce sont les chiffres d'une autre personne.
+        'family_link': None, 'shared_view': None,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -407,13 +420,14 @@ def page_profile():
         st.markdown("### Situation")
         col1, col2 = st.columns(2)
         with col1:
-            age = st.number_input("Âge actuel", 18, 100, saved.get('age'))
+            age = st.number_input("Âge actuel", MIN_AGE, 100, saved.get('age'))
         with col2:
             retirement_age = st.number_input(
-                "Âge de départ à la retraite", 18, 100, saved.get('retirement_age'),
+                "Âge de départ à la retraite", MIN_AGE, 100, saved.get('retirement_age'),
             )
         death_age = st.number_input(
-            "Projeter jusqu'à (âge, facultatif)", 19, 110, saved.get('death_age'),
+            "Projeter jusqu'à (âge, facultatif)", MIN_AGE + 1, MAX_PROJECTION_AGE,
+            saved.get('death_age'),
             help="Vide : la projection s'arrête à la retraite. Rempli : elle continue "
                  "jusqu'à cet âge, la retraite financée par vos pensions puis par votre "
                  "capital ; ce qui reste à cet âge est ce que vous transmettez.",
@@ -1227,6 +1241,7 @@ def page_projection():
         return
 
     st.caption(inputs_summary())
+    render_family_link()
     # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
     banner = st.empty()
     if st.button(button_label(st.session_state.results), type="primary"):
@@ -1243,6 +1258,8 @@ def page_projection():
         # Grisés tant qu'ils ne portent pas sur la saisie en cours.
         with st.container(key="fy_stale_results" if stale else "fy_results"):
             display_results(results)
+        if not stale:
+            render_share_view(form, results)
 
 
 def render_example_story(results):
@@ -1302,6 +1319,8 @@ def display_results(results):
         with st.popover("Pourquoi ?"):
             st.markdown(unit_explanation(plan, age=age))
     st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
+    if results.get('family_link') is not None:
+        st.info(family_inflow_text(results['family_link'], age=age, share=PRUDENT_SHARE))
     with st.container(horizontal=True):
         if not is_stale(results):
             st.download_button("Télécharger le bilan (PDF)", data=report_bytes(results),
@@ -1402,6 +1421,106 @@ def display_transmission(heirs, *, age, horizon, couple, before=None, draw=None)
         gaps += [*RANDOM_GAPS, *([COUPLE_GAP] if couple else []), RANDOM_COUPLE_GAP]
     with st.expander("Ce que ce calcul ne compte pas"):
         st.markdown("\n".join(f"- {gap}" for gap in gaps))
+
+
+def render_family_link():
+    """
+    Associer la vue partagée d'un proche (ADR 0009) : la lire, et choisir de
+    compter ou non l'héritage attendu dans le calcul.
+    """
+    link = st.session_state.family_link
+    title = ("Famille : vue d'un proche associée" if link is not None
+             else "Famille : associer la projection d'un proche")
+    with st.expander(title, expanded=link is not None):
+        if link is None:
+            st.caption(
+                "Un parent, un conjoint ou un enfant peut partager un résumé de sa "
+                "projection : un fichier de vue, préparé sous ses résultats. Associé ici, "
+                "il montre ce que vous pourriez recevoir et, si vous le choisissez, "
+                "l'entre dans votre calcul. Le fichier n'est pas gardé dans votre saisie."
+            )
+            uploaded = st.file_uploader("Fichier de vue (.json)", type="json",
+                                        key="family_upload")
+            if uploaded is not None:
+                try:
+                    view = FamilyView.from_json(uploaded.getvalue())
+                    check_view(view, num_scenarios=len(view.scenario_ids),
+                               catalog_id=st.session_state.catalog_id, today=date.today())
+                except ValueError as error:
+                    st.error(str(error))
+                    return
+                st.session_state.family_link = {
+                    'view': view, 'json': uploaded.getvalue().decode('utf-8'),
+                    'counted': False,
+                }
+                st.rerun()
+            return
+        view = link['view']
+        age = int(st.session_state.form['age'])
+        st.markdown("\n".join(f"- {line}"
+                              for line in family_view_summary(view, recipient_age=age)))
+        counted = st.toggle(
+            f"Compter l'héritage dans mon calcul (montant reçu au moins "
+            f"{round(PRUDENT_SHARE * 10)} fois sur 10)",
+            link['counted'], key="family_counted",
+            help="Le montant prudent entre dans votre épargne comme un apport, l'année "
+                 "médiane de la transmission. Vos scénarios sont alors ceux de la vue : "
+                 "mêmes marchés, même inflation que la projection de votre proche.",
+        )
+        if counted != link['counted']:
+            st.session_state.family_link = {**link, 'counted': counted}
+            st.rerun()
+        with st.popover("Ce que cette vue ne compte pas"):
+            st.markdown("\n".join(f"- {gap}" for gap in dict.fromkeys(view.known_gaps)))
+        if st.button("Retirer cette vue", key="family_remove"):
+            st.session_state.family_link = None
+            st.rerun()
+
+
+def render_share_view(form, results):
+    """
+    Préparer la vue partagée de sa propre projection (ADR 0009) : aperçu,
+    consentement, puis fichier à transmettre.
+    """
+    if results.get('transmission') is None and results.get('death_draw') is None:
+        return
+    with st.expander("Famille : partager ma projection avec un proche"):
+        st.caption(
+            "Le fichier de vue contient, pour chacun des scénarios, ce que chaque enfant "
+            "recevrait au décès et l'année de la transmission, ainsi que votre âge et "
+            "l'âge de fin de votre projection. Ni votre saisie, ni vos revenus, ni vos "
+            "placements n'y figurent. Il vaut pour l'année en cours."
+        )
+        agreed = st.checkbox(
+            "Je choisis de transmettre ces chiffres à un proche", key="share_consent")
+        fingerprint = results['inputs']['fingerprint']
+        prepared = st.session_state.shared_view
+        if prepared is not None and prepared['fingerprint'] != fingerprint:
+            prepared = None
+        if prepared is None:
+            if st.button("Préparer la vue", disabled=not agreed, key="share_prepare"):
+                inputs = results['inputs']
+                try:
+                    with st.spinner("Calcul de la vue en cours..."):
+                        extra, _, _ = family_inflow(form)
+                        shared = project(form, inputs['budget'], inputs['risk_aversion'],
+                                         inputs['retirement_profile'],
+                                         extra_projects=extra,
+                                         scenario_years=FAMILY_SCENARIO_YEARS)
+                        view = shared_view(shared, age=int(form['age']), today=date.today())
+                except (ValueError, NotImplementedError) as error:
+                    st.error(f"Vue impossible : {error}")
+                    return
+                st.session_state.shared_view = {'fingerprint': fingerprint, 'view': view}
+                st.rerun()  # le bouton « Préparer la vue » laisse place au fichier
+        if prepared is None:
+            return
+        st.markdown("\n".join(f"- {line}" for line in family_view_summary(prepared['view'])))
+        st.caption("Calculée sur les scénarios communs à toute la famille : elle peut "
+                   "différer de quelques pour cent des chiffres ci-dessus.")
+        st.download_button("Télécharger la vue (.json)", prepared['view'].to_json(),
+                           file_name="financyou-vue.json", mime="application/json",
+                           disabled=not agreed, key="share_download")
 
 
 def display_unit():
@@ -2222,6 +2341,10 @@ def inputs_fingerprint():
     télécharge, et les réglages du panneau. Un résultat garde celle de sa saisie.
     """
     settings = {key: st.session_state.get(key) for key in CALC_SETTINGS}
+    link = st.session_state.get('family_link')
+    if link is not None and link['counted']:
+        # Une vue comptée entre dans le calcul : la retirer rend le résultat périmé.
+        settings['family_view'] = link['json']
     return dump_inputs(st.session_state) + json.dumps(settings, sort_keys=True)
 
 
@@ -2240,16 +2363,46 @@ def run_analysis(form):
         'budget': copy.deepcopy(_budget_with_loans()),
     }
     try:
-        return project(form, inputs['budget'], inputs['risk_aversion'],
-                       inputs['retirement_profile']) | {
-            'inputs': inputs}
+        extra, scenario_years, link_info = family_inflow(form)
+        results = project(form, inputs['budget'], inputs['risk_aversion'],
+                          inputs['retirement_profile'], extra_projects=extra,
+                          scenario_years=scenario_years)
+        return results | {'inputs': inputs, 'family_link': link_info}
     except (ValueError, NotImplementedError) as error:
         st.error(f"Calcul impossible : {error}")
         return None
 
 
-def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None):
-    """La projection d'un profil, d'un budget et d'une aversion, avec le reste de la saisie."""
+def family_inflow(form):
+    """
+    Héritage attendu d'une vue associée et comptée (ADR 0009) : l'apport prudent,
+    la durée commune des scénarios et ce qu'en dira l'écran. Sans vue comptée :
+    aucun apport, scénarios de la seule projection.
+    """
+    link = st.session_state.get('family_link')
+    if link is None or not link['counted']:
+        return [], None, None
+    view = link['view']
+    if st.session_state.num_scenarios != len(view.scenario_ids):
+        raise ValueError(
+            f"La vue de votre proche porte sur {len(view.scenario_ids)} scénarios, ce "
+            f"calcul sur {st.session_state.num_scenarios} : réglez le nombre de scénarios "
+            f"du panneau sur {len(view.scenario_ids)}, ou ne comptez pas la vue."
+        )
+    check_view(view, num_scenarios=st.session_state.num_scenarios,
+               catalog_id=st.session_state.catalog_id, today=date.today())
+    end = form.get('death_age') or form['retirement_age']
+    project_row, info = inheritance_inflow(view, int(end) - int(form['age']))
+    return ([] if project_row is None else [project_row]), FAMILY_SCENARIO_YEARS, info
+
+
+def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None,
+            extra_projects=(), scenario_years=None):
+    """
+    La projection d'un profil, d'un budget et d'une aversion, avec le reste de la
+    saisie ; ``extra_projects`` (héritage attendu) et ``scenario_years`` (durée
+    commune des scénarios) pour une projection associée (ADR 0009).
+    """
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
     profile_config = build_profile_config({**form, 'annual_income': income,
@@ -2261,10 +2414,11 @@ def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario
         risk_aversion=risk_aversion,
         retirement_profile=retirement_profile,
         couple=form['couple'],
-        projects=build_projects(st.session_state.projects),
+        projects=[*build_projects(st.session_state.projects), *extra_projects],
         available_savings=st.session_state.available_savings,
         budget=budget,
         macro_scenario=macro_scenario,
+        scenario_years=scenario_years,
     )
 
 
@@ -2339,7 +2493,10 @@ def display_what_if(results):
             inputs.get('retirement_profile'))
         try:
             with st.spinner("Calcul de l'hypothèse en cours..."):
-                other = project(form, budget, aversion, profile, macro_scenario_of(what_if))
+                # Même vue associée que le calcul affiché, recomptée pour l'hypothèse.
+                extra, years, _ = family_inflow(form)
+                other = project(form, budget, aversion, profile, macro_scenario_of(what_if),
+                                extra_projects=extra, scenario_years=years)
         except (ValueError, NotImplementedError) as error:
             st.error(f"Calcul impossible avec cette hypothèse : {error}")
             return

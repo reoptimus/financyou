@@ -15,6 +15,7 @@ import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -33,6 +34,7 @@ from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
 )
+from investment_calculator.modules.family_view import FamilyView, prudent_inflow
 from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
@@ -1156,3 +1158,94 @@ def run_projection(
         results['transmission_before_heirs'] = None
         results['death_draw_gaps'] = RANDOM_GAPS
     return results
+
+
+# --- Projections associées d'une famille (ADR 0009) ----------------------------------
+
+MIN_AGE = 18
+"""Âge minimal saisi au Profil."""
+
+MAX_PROJECTION_AGE = 110
+"""Âge maximal de fin de projection saisi au Profil."""
+
+FAMILY_SCENARIO_YEARS = MAX_PROJECTION_AGE - MIN_AGE
+"""Durée commune des scénarios d'une projection associée : elle couvre la plus longue
+projection que l'application accepte, quel que soit l'âge du proche (ADR 0009). La
+génération sur 92 ans prend moins d'une seconde."""
+
+PRUDENT_SHARE = 0.9
+"""Héritage compté de façon prudente (choix de seb du 2026-12-21, ADR 0009) : le
+montant reçu au moins dans 9 scénarios sur 10, à l'année médiane de la transmission."""
+
+
+def shared_view(results: Mapping[str, Any], *, age: int, today: date) -> FamilyView:
+    """
+    Vue partagée d'une projection calculée sur la durée commune
+    (``run_projection(..., scenario_years=FAMILY_SCENARIO_YEARS)``).
+
+    Raises:
+        ValueError: projection sans transmission (âge de fin et enfants
+            requis), ou calculée sur une autre durée.
+    """
+    if results.get('transmission') is None and results.get('death_draw') is None:
+        raise ValueError(
+            "Rien à partager : la vue montre ce que vos enfants recevraient. Indiquez "
+            "un âge « Projeter jusqu'à » au Profil et vos enfants au Budget, puis relancez."
+        )
+    metadata = results['scenarios']['metadata']
+    if metadata.get('generated_horizon') != FAMILY_SCENARIO_YEARS:
+        raise ValueError(
+            f"Projection calculée sur {metadata.get('generated_horizon')} ans de scénarios "
+            f"au lieu de {FAMILY_SCENARIO_YEARS} : relancez-la sur la durée commune."
+        )
+    plan = results['plan']
+    identity: dict[str, Any] = dict(
+        created_on=today, author_age=int(age), end_age=int(age) + int(plan['horizon']),
+        scenario_years=FAMILY_SCENARIO_YEARS,
+        tax_regime_id=load_placement_catalog(results['catalog']).regime.id,
+    )
+    draw = results.get('death_draw')
+    if draw is not None:
+        return FamilyView.from_transmission(
+            transmission=draw.transmission, scenario_ids=plan['scenario_ids'],
+            death_years=draw.death_years, outlived=draw.outlived, metadata=metadata,
+            **identity,
+        )
+    return FamilyView.from_transmission(
+        transmission=results['transmission'], scenario_ids=plan['scenario_ids'],
+        transmission_year=int(plan['horizon']), metadata=metadata, **identity,
+    )
+
+
+def check_view(view: FamilyView, *, num_scenarios: int, catalog_id: str,
+               today: date) -> None:
+    """
+    Refuser une vue produite sous d'autres scénarios que ceux que la projection
+    associée va générer.
+
+    Raises:
+        ValueError: voir :meth:`FamilyView.check_compatible`.
+    """
+    view.check_compatible(
+        scenario_years=FAMILY_SCENARIO_YEARS, num_scenarios=num_scenarios, random_seed=42,
+        market_assumptions_id=load_market_assumptions().id,
+        yield_curve_id=APP_YIELD_CURVE_ID if USE_STOCHASTIC_GSE else None,
+        tax_regime_id=load_placement_catalog(catalog_id).regime.id, today=today,
+    )
+
+
+def inheritance_inflow(view: FamilyView, horizon: int) -> tuple[Project | None, dict[str, Any]]:
+    """
+    Héritage attendu compté comme un apport, de façon prudente (ADR 0009).
+
+    Returns:
+        Le projet d'apport (montant négatif, en euros d'aujourd'hui), ``None``
+        s'il tombe après l'horizon de la projection ; et ``year``, ``amount``,
+        ``counted`` pour l'affichage.
+    """
+    year, amount = prudent_inflow(view, PRUDENT_SHARE)
+    info: dict[str, Any] = {'year': year, 'amount': amount,
+                            'counted': 0 <= year <= horizon and amount > 0}
+    if not info['counted']:
+        return None, info
+    return Project("Héritage attendu (vue partagée)", year, -amount, 0.0, 0), info
