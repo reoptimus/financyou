@@ -68,6 +68,7 @@ from investment_calculator.modules.tranche_allocation import (
 )
 from investment_calculator.modules.tranche_metrics import (
     internal_rates_of_return,
+    merge_flows,
     tranche_waterfall,
 )
 from investment_calculator.modules.tranche_simulation import KNOWN_GAPS as TRANCHE_SIMULATION_GAPS
@@ -114,6 +115,8 @@ def plan_tranches(
     risk_profile: str | None = None,
     todays_euros_inflation: float | None = None,
     heirs: HeirsSetup | None = None,
+    scenario_inflows: pd.DataFrame | None = None,
+    savings_draws: Sequence[float] | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -144,6 +147,27 @@ def plan_tranches(
     tranches sont réoptimisées et le plan projeté de nouveau.
     ``results['before_heirs']`` garde le plan sans l'optimisation, et
     ``results['heir_rates']`` les taux retenus.
+
+    Avec ``scenario_inflows`` (index ``scenario_id``, colonnes ``year`` et
+    ``amount`` en euros d'aujourd'hui, autant de lignes par scénario que
+    voulu), chaque scénario reçoit ou paie des sommes qui lui sont propres
+    (ADR 0009) : un montant positif est reçu (héritage), un montant négatif
+    est payé (reste à charge d'un proche). Revalorisé par l'indice des prix du
+    scénario, un montant reçu est placé de sa date à l'horizon selon la
+    répartition de cette durée ; un montant payé est prélevé sur le capital
+    placé de la même façon, sans frais d'entrée. La courbe de capital, commune
+    à tous les scénarios, ne les voit pas : ils ne financent aucun projet et ne
+    changent pas la répartition des tranches. ``results['inflows']`` et
+    ``results['outflows']`` donnent, par scénario, la somme reçue et la somme
+    payée en euros d'aujourd'hui (hors du plan : non comptées).
+
+    ``savings_draws`` (années 0 à l'horizon, euros d'aujourd'hui) : épargne
+    déjà placée prélevée chaque année, dans tous les scénarios, pour financer
+    ce que la courbe de capital ne finance pas. Les projets correspondants
+    (apports) doivent figurer dans ``projects`` : la courbe reste alors
+    positive, et ces montants sont prélevés sur le capital placé comme un
+    reste à charge, sans frais d'entrée, selon la répartition de la durée
+    restante (et non sur les placements détenus).
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -198,7 +222,14 @@ def plan_tranches(
         invested_amount=largest, couple=couple, wrapper_seniority=seniority,
         marginal_income_tax_rate=marginal_income_tax_rate,
     )
-    horizons = plan_horizons(tranches)
+    ids = list(dict.fromkeys(gross.sort_index().index.get_level_values(0)))
+    index = price_index(scenarios, ids, horizon)
+    family, received, paid = _scenario_inflows(scenario_inflows, ids, index, horizon)
+    drawn = np.asarray(savings_draws if savings_draws is not None else [], dtype=float)
+    draws = {t: -float(a) * index[:, t] for t, a in enumerate(drawn) if a > 0}
+    inflows = merge_flows(family, draws)
+    horizons = sorted(set(plan_horizons(tranches))
+                      | {horizon - year for year in inflows if year < horizon})
     net = build_net_returns(gross, catalog, profile, horizons)
     constraints = placement_constraints(
         catalog, list(gross.columns), total_contributions=largest, n_periods=horizon,
@@ -230,9 +261,11 @@ def plan_tranches(
         y: f.weights for y, f in funding.items() if f.risk_aversion is not None
     } or None
     simulation = simulate_tranche_plan(
-        gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
+        gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own,
+        scenario_inflows=inflows,
     )
-    index = price_index(scenarios, simulation.scenario_ids, horizon)
+    if simulation.scenario_ids != ids:
+        raise RuntimeError("Ordre des scénarios inattendu entre GSE+ et la simulation.")
     before_heirs = None
     heir_rates = None
     if heirs is not None and any(t.withdrawal_year is None and t.duration > 0
@@ -253,11 +286,13 @@ def plan_tranches(
                         'statistics': wealth_statistics(simulation.net_terminal / index[:, -1])}
         own = {**(own or {}), None: kept_weights}
         simulation = simulate_tranche_plan(
-            gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own
+            gross, catalog, profile, tranches, weights, holdings, weights_by_withdrawal=own,
+            scenario_inflows=inflows,
         )
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
-        gross, without_fees, catalog, profile, tranches, weights, holdings, own
+        gross, without_fees, catalog, profile, tranches, weights, holdings, own,
+        scenario_inflows=family, savings_draws=draws,
     )
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
@@ -311,6 +346,10 @@ def plan_tranches(
         'known_gaps': [*catalog.known_gaps, *TRANCHE_PLAN_GAPS, *TRANCHE_SIMULATION_GAPS,
                        *PURCHASING_POWER_GAPS],
         'excluded_placements': excluded,
+        'inflows': received,
+        'outflows': paid,
+        'savings_draws': np.asarray(savings_draws if savings_draws is not None else [],
+                                    dtype=float),
         # Entrées de l'optimisation, pour tracer la frontière de chaque durée.
         'net_returns': net,
         'weight_constraints': constraints,
@@ -415,3 +454,43 @@ def _heir_weights(
         risk_aversion=risk_aversion, n_batches=n_batches,
     )
     return merge_beyond(weights, list(gross.columns))
+
+
+def _scenario_inflows(
+    table: pd.DataFrame | None, ids: Sequence[str], index: np.ndarray, horizon: int,
+) -> tuple[dict[int, np.ndarray], np.ndarray, np.ndarray]:
+    """
+    Sommes propres à chaque scénario, par année, en euros courants (positives
+    reçues, négatives payées) ; et, par scénario, le total reçu et le total
+    payé en euros d'aujourd'hui (hors du plan : non comptés).
+
+    Raises:
+        ValueError: colonnes manquantes, ou scénario du tableau absent du plan.
+    """
+    received = np.zeros(len(ids))
+    paid = np.zeros(len(ids))
+    if table is None or table.empty:
+        return {}, received, paid
+    missing_columns = {"year", "amount"} - set(table.columns)
+    unknown = sorted(set(table.index) - set(ids))
+    if missing_columns or unknown:
+        raise ValueError(
+            f"Sommes par scénario incomplètes (colonnes manquantes {sorted(missing_columns)}, "
+            f"{len(unknown)} scénario(s) inconnu(s) du plan) : donnez une année et un "
+            "montant par ligne, pour des scénarios générés comme ceux du plan."
+        )
+    years = table["year"].to_numpy(dtype=int)
+    inside = (years >= 0) & (years <= horizon)
+    rows = table[inside]
+    grid = (rows.rename_axis("scenario_id").reset_index()
+            .pivot_table(index="scenario_id", columns="year", values="amount", aggfunc="sum")
+            .reindex(list(ids)).fillna(0.0))
+    by_year: dict[int, np.ndarray] = {}
+    for year in grid.columns:
+        amounts = grid[year].to_numpy(dtype=float)
+        if not amounts.any():
+            continue
+        received += np.clip(amounts, 0.0, None)
+        paid += np.clip(-amounts, 0.0, None)
+        by_year[int(year)] = amounts * index[:, int(year)]
+    return by_year, received, paid

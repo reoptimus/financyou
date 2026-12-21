@@ -31,6 +31,7 @@ __all__ = [
     "COUPLE_GAP",
     "KNOWN_GAPS",
     "DeathAgeOutlook",
+    "death_age_window",
     "PRUDENCE_SURVIVAL_PROBABILITY",
     "RANDOM_COUPLE_GAP",
     "RANDOM_GAPS",
@@ -191,6 +192,33 @@ def prudence_age(age: int, *, couple: bool, data: AgentData | None = None) -> in
     """
     return death_age_outlook(age, couple=couple, data=data).age_with(
         PRUDENCE_SURVIVAL_PROBABILITY)
+
+
+def death_age_window(age: int, *, couple: bool, sigmas: float,
+                     data: AgentData | None = None) -> tuple[int, int]:
+    """
+    Âge médian de décès (dernier survivant pour un couple) et le dernier âge de
+    la table qui ne dépasse pas l'âge médian plus ``sigmas`` écarts types de la
+    loi. La vue partagée fixe le décès à ce second âge (ADR 0009).
+
+    Raises:
+        ValueError: ``sigmas`` négatif, ou voir :func:`survival_curve`.
+    """
+    if sigmas < 0:
+        raise ValueError(
+            f"Fenêtre de {sigmas} écart(s) type(s) : donnez un nombre positif ou nul, "
+            "0 pour l'âge médian seul."
+        )
+    outlook = death_age_outlook(age, couple=couple, data=data)
+    alive = outlook.alive
+    probabilities = np.append(alive[:-1] - alive[1:], alive[-1])
+    probabilities = probabilities / probabilities.sum()
+    ages = np.asarray(outlook.ages, dtype=int)
+    median = int(ages[np.searchsorted(np.cumsum(probabilities), 0.5)])
+    mean = float(np.sum(probabilities * ages))
+    spread = float(np.sqrt(np.sum(probabilities * (ages - mean) ** 2)))
+    inside = ages[ages <= median + sigmas * spread]
+    return median, int(inside.max())
 
 
 def draw_death_ages(age: int, *, couple: bool, size: int, seed: int = 42,

@@ -118,6 +118,40 @@ def test_la_vue_se_relit_a_l_identique() -> None:
     np.testing.assert_allclose(again.net_per_child, view.net_per_child)
     np.testing.assert_array_equal(again.exhausted, view.exhausted)
     assert again.created_on == TODAY
+    assert not again.couple
+    assert FamilyView.from_json(_view(couple=True).to_json()).couple
+    np.testing.assert_allclose(again.shortfall, np.zeros(5))
+    by_year = np.zeros((5, 35))
+    by_year[3, 20:23] = 10_000.0
+    by_year[1, 30] = 2_500.0
+    text = _view(shortfall_by_year=by_year).to_json()
+    assert '"shortfall_flows": [[1, 30, 2500.0], [3, 20, 10000.0]' in text
+    reread = FamilyView.from_json(text)
+    np.testing.assert_allclose(reread.shortfall_by_year, by_year)
+    np.testing.assert_allclose(reread.shortfall, [0, 2_500, 0, 30_000, 0])
+    np.testing.assert_allclose(
+        reread.aligned(list(reversed(view.scenario_ids))).shortfall_by_year, by_year[::-1])
+
+
+def test_un_reste_a_charge_negatif_ou_mal_dimensionne_est_refuse() -> None:
+    with pytest.raises(ValueError, match="reste à charge"):
+        _view(shortfall_by_year=np.zeros((5, 10)))
+    with pytest.raises(ValueError, match="reste à charge"):
+        _view(shortfall_by_year=np.full((5, 35), -1.0))
+
+
+def test_le_reste_a_charge_d_une_annee_est_la_hausse_du_deficit() -> None:
+    from investment_calculator.modules.family_view import uncovered_by_year
+
+    # Placements : 100, 20, −30, −80, −50, −90 ; prix doublés à partir de l'année 2.
+    values = np.array([[100.0, 20.0, -30.0, -80.0, -50.0, -90.0]])
+    prices = np.array([[1.0, 1.0, 2.0, 2.0, 2.0, 2.0]])
+    np.testing.assert_allclose(uncovered_by_year(values, prices),
+                               [[0, 0, 15, 25, 0, 20]])
+    # Une maison de 60 couvre jusqu'à 60 de déficit.
+    homes = np.full((1, 6), 60.0)
+    np.testing.assert_allclose(uncovered_by_year(values, prices, homes),
+                               [[0, 0, 0, 10, 0, 15]])
 
 
 @pytest.mark.parametrize('text, match', [
