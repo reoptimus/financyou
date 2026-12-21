@@ -1470,8 +1470,8 @@ def render_family_link():
             help="L'héritage arrive l'année de la transmission. Son montant suit les "
                  "marchés de chaque scénario ; il est placé jusqu'à la fin de votre "
                  "projection. Vos scénarios sont alors ceux de la vue : mêmes marchés, "
-                 "même inflation que la projection de votre proche. Vos placements d'aujourd'hui et le "
-                 "financement de vos projets n'en dépendent pas.",
+                 "même inflation que la projection de votre proche. Vos placements "
+                 "d'aujourd'hui et le financement de vos projets n'en dépendent pas.",
         )
         if counted != link['counted']:
             st.session_state.family_link = {**link, 'counted': counted}
