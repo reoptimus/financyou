@@ -288,10 +288,32 @@ def parent_age(src: Path) -> None:
     out.to_csv(OUT / "age_parents_naissance_if25.csv", index=False)
 
 
+MOBILITY_GROUPS = ("agriculteur", "artisan_commercant", "cadre", "profession_intermediaire",
+                   "employe_ouvrier_qualifie", "employe_ouvrier_peu_qualifie")
+
+
+def social_mobility(src: Path) -> None:
+    """
+    France, portrait social 2025, fiche 11, figures 3a et 3b : destinées
+    sociales des femmes selon le groupe de la mère et des hommes selon le
+    groupe du père, en 2024 (enquête Emploi), en %. Les six groupes de
+    l'Insee gardent l'ordre publié ; ``ensemble`` est la dernière ligne.
+    """
+    rows = []
+    for sheet, sex in (("Figure 3a", "F"), ("Figure 3b", "M")):
+        df = pd.read_excel(src / "FPORSOC25-F11.xlsx", sheet, header=None)
+        for i, origin in zip(range(4, 11), (*MOBILITY_GROUPS, "ensemble"), strict=True):
+            rows.append({"sex": sex, "origin": origin, "origin_label": df.iat[i, 0],
+                         **{g: float(df.iat[i, j]) for j, g in enumerate(MOBILITY_GROUPS, 1)},
+                         "total": float(df.iat[i, 7])})
+    pd.DataFrame(rows).to_csv(OUT / "destinees_sociales_2024.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
-                 replacement_rates, savings_rates, census, consumer_prices, parent_age):
+                 replacement_rates, savings_rates, census, consumer_prices, parent_age,
+                 social_mobility):
         step(src)
         print(f"{step.__name__} : écrit")
 

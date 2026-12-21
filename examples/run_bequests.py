@@ -31,6 +31,7 @@ import pandas as pd
 from investment_calculator.modules import agent_bequest as ab
 from investment_calculator.modules import agent_retiree as ar
 from investment_calculator.modules import benchmark_consumption as bc
+from investment_calculator.modules import heir_mobility as hm
 from investment_calculator.modules.consumption_units import load_consumption_scale
 from investment_calculator.modules.estate_tax import load_inheritance_rules
 from investment_calculator.modules.household_budget import household_budget
@@ -48,6 +49,8 @@ def main() -> None:
         load_retirement_rules()
     inheritance = load_inheritance_rules(regime)
     rng = np.random.default_rng(42)
+    heir_rng = np.random.default_rng([42, 1])
+    heirs: list[dict[str, str]] = []
     rows = []
     for csp in ar.FORMER_CSP:
         r = bc.lifecycle_preferences(csp).return_rate
@@ -66,6 +69,9 @@ def main() -> None:
             deaths = ab.death_ages(d.former_csp, d.sexes, h.age, rng)
             sex = d.sexes[0] if h.adults == 1 else "F"
             children = ab.draw_children(d.former_csp, REFERENCE_YEAR - h.age, rng, sex)
+            # Flux séparé : les tirages précédents restent identiques.
+            heirs.extend({"csp": csp, "heir_csp": hm.draw_heir(d.former_csp, heir_rng)[1]}
+                         for _ in range(children))
             rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
             for rule in rules_grid:
                 row = {"csp": csp, "rule": rule, "children": children, "age": h.age,
@@ -103,6 +109,10 @@ def main() -> None:
     })
     print(out.round(3).to_string())
 
+    print("\nCSP des enfants (destinées sociales 2024, Insee), en % des enfants :\n")
+    h = pd.DataFrame(heirs)
+    print((pd.crosstab(h["csp"], h["heir_csp"], normalize="index") * 100).round(1)
+          .to_string())
 
 if __name__ == "__main__":
     main()

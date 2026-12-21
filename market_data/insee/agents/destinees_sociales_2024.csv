@@ -1,0 +1,15 @@
+sex,origin,origin_label,agriculteur,artisan_commercant,cadre,profession_intermediaire,employe_ouvrier_qualifie,employe_ouvrier_peu_qualifie,total
+F,agriculteur,Agricultrices exploitantes,7.5,4.6,15.6,24.9,27.0,20.4,100.0
+F,artisan_commercant,"Artisanes, commerçantes et cheffes d’entreprise",0.5,10.6,21.2,29.1,19.1,19.5,100.0
+F,cadre,Cadres et professions intellectuelles supérieures,0.6,5.5,50.8,26.2,11.7,5.2,100.0
+F,profession_intermediaire,Professions intermédiaires,0.6,5.1,31.4,36.1,19.5,7.3,100.0
+F,employe_ouvrier_qualifie,Employées et ouvrières qualifiées,0.6,5.3,20.5,30.7,26.9,16.2,100.0
+F,employe_ouvrier_peu_qualifie,Employées et ouvrières peu qualifiées,0.5,3.9,11.1,24.4,31.8,28.3,100.0
+F,ensemble,Ensemble,0.8,5.1,22.0,28.8,25.3,18.0,100.0
+M,agriculteur,Agriculteurs exploitants,27.7,9.6,15.1,16.0,20.8,10.8,100.0
+M,artisan_commercant,"Artisans, commerçants et chefs d’entreprise",0.8,20.7,27.0,21.4,22.9,7.2,100.0
+M,cadre,Cadres et professions intellectuelles supérieures,0.6,7.7,53.4,21.9,11.8,4.6,100.0
+M,profession_intermediaire,Professions intermédiaires,0.7,6.6,34.7,30.4,20.5,7.1,100.0
+M,employe_ouvrier_qualifie,Employés et ouvriers qualifiés,0.6,8.2,17.1,25.0,37.6,11.5,100.0
+M,employe_ouvrier_peu_qualifie,Employés et ouvriers peu qualifiés,1.0,7.6,13.5,21.1,37.1,19.6,100.0
+M,ensemble,Ensemble,2.2,9.5,27.5,23.9,27.1,9.9,100.0
