@@ -40,8 +40,9 @@ KNOWN_GAPS = (
     "Reste à charge présenté en total, payé en entier par le proche qui associe la "
     "vue : il n'est pas partagé entre frères et sœurs ; en droit, la part de chacun "
     "(obligation alimentaire) est fixée par un juge selon ses ressources.",
-    "Reste à charge d'une année : hausse sur l'année de ce que ni les placements ni "
-    "l'immobilier ne couvrent, en euros d'aujourd'hui ; le déficit déjà là porte les "
+    "Reste à charge d'une année : hausse sur l'année de ce que l'épargne liquide ne "
+    "couvre plus, en euros d'aujourd'hui ; la maison et l'épargne illiquide ne sont pas "
+    "vendues pour le payer et reviennent aux enfants ; le déficit déjà là porte les "
     "rendements du plan, et une baisse puis une nouvelle hausse sont comptées deux fois.",
     "Un proche qui paie un reste à charge au-delà de ses moyens voit son propre "
     "capital s'épuiser ; ce déficit ne revient pas à l'auteur de la vue.",
@@ -74,8 +75,9 @@ class FamilyView:
             dernier survivant.
         shortfall_by_year: reste à charge du foyer de l'auteur, par scénario
             et par année (0 à ``scenario_years``), en euros d'aujourd'hui : ce
-            que ni ses placements ni son immobilier ne couvrent cette année-là
-            (:func:`uncovered_by_year`). Un proche qui associe la vue le paie.
+            que son épargne liquide ne couvre plus cette année-là
+            (:func:`uncovered_by_year`) ; la maison et l'épargne illiquide ne
+            sont pas vendues pour le payer. Un proche qui associe la vue le paie.
     """
 
     created_on: date

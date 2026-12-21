@@ -1209,6 +1209,8 @@ def run_projection(
             price_index=todays['price_index'][:, -1], age=setup.age, children=setup.children,
             rules=setup.rules, parents=setup.parents, social=setup.social,
             real_estate=setup.real_estate_values(plan['scenario_ids']),
+            # Vue partagée : le proche paie le reste à charge au fil des ans (ADR 0009).
+            shortfall_paid=shortfall_years,
         )
         if plan['before_heirs'] is not None:
             results['transmission_before_heirs'] = plan['before_heirs']['transmission']
@@ -1233,16 +1235,21 @@ def run_projection(
         results['transmission_before_heirs'] = None
         results['death_draw_gaps'] = RANDOM_GAPS
     if shortfall_years:
-        # Ce que ni les placements ni l'immobilier ne couvrent, année par année :
-        # le reste à charge qu'un proche paierait (ADR 0009).
-        ids = plan['scenario_ids']
-        homes = (None if budget is None else real_estate_paths(
-            budget, scenario_results['scenarios'], horizon, inflation,
-            scenario_results.get('valuation')))
-        results['shortfall_by_year'] = uncovered_by_year(
-            plan['value_paths'], todays['price_index'],
-            None if homes is None else homes.loc[ids].to_numpy(),
-        )
+        # Ce que l'épargne liquide ne couvre plus, année par année : le reste à
+        # charge qu'un proche paierait (ADR 0009). La maison et l'épargne
+        # illiquide ne sont pas vendues pour le payer (choix de seb du
+        # 2026-12-21) : elles reviennent aux enfants à la succession.
+        illiquid = {str(catalog.placement(pid)['wrapper']) for pid in catalog.placement_ids
+                    if not catalog.placement(pid)['liquid']}
+        liquid_wrappers = {str(catalog.placement(pid)['wrapper'])
+                           for pid in catalog.placement_ids} - illiquid
+        liquid = np.zeros_like(plan['value_paths'])
+        for year in range(horizon + 1):
+            state = plan['state_at'](year)
+            for wrapper, value in state.value.items():
+                if wrapper in liquid_wrappers:
+                    liquid[:, year] += np.asarray(value, dtype=float)
+        results['shortfall_by_year'] = uncovered_by_year(liquid, todays['price_index'])
     return results
 
 

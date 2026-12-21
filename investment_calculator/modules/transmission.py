@@ -135,6 +135,7 @@ def transmission(
     terminal_basis: Mapping[str, np.ndarray] | None = None,
     social: DeathSocialContributions | None = None,
     real_estate: np.ndarray | None = None,
+    shortfall_paid: bool = False,
 ) -> Transmission:
     """
     Transmission au dernier âge de la projection, scénario par scénario.
@@ -160,6 +161,10 @@ def transmission(
             loués à l'horizon, par scénario, en euros de l'époque : elle entre
             dans la succession, sans impôt de plus-value ni prélèvements
             sociaux (plus-value purgée au décès).
+        shortfall_paid: le déficit des placements a été payé au fil des ans par
+            un proche (reste à charge d'une vue partagée, ADR 0009) : il n'est
+            pas une dette de la succession, et la maison revient entière aux
+            enfants.
 
     Raises:
         ValueError: ``parents`` hors de 1 ou 2, ou aucun enfant.
@@ -196,6 +201,14 @@ def transmission(
     # foyer n'a pas pu payer, total du couple en euros d'aujourd'hui.
     uncovered = financial + (0.0 if real_estate is None else np.asarray(real_estate, dtype=float))
     shortfall = np.maximum(-uncovered, 0.0) / np.asarray(price_index, dtype=float)
+    if shortfall_paid:
+        # Placements épuisés, déficit payé par le proche : rien d'autre que
+        # l'immobilier ne reste à transmettre.
+        homes = np.zeros_like(index) if real_estate is None else np.asarray(real_estate)
+        estate = np.where(exhausted, homes, estate)
+        life = np.where(exhausted, 0.0, life)
+        levies = np.where(exhausted, 0.0, levies)
+        shortfall = np.zeros_like(shortfall)
     deficit = np.minimum(life, 0.0)
     estate = estate + deficit
     life = life - deficit

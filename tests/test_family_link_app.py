@@ -277,7 +277,7 @@ def test_le_reste_a_charge_est_presente_en_total() -> None:
     )
     assert family_view_summary(view)[2] == (
         "Reste à charge dans 50% des scénarios : les dépenses, maison de retraite "
-        "comprise, dépassent le patrimoine ; il commence dans 21 ans (médiane). Environ "
+        "comprise, épuisent l'épargne liquide ; il commence dans 21 ans (médiane). Environ "
         "80\u202f000\u202f€ d'aujourd'hui en tout dans ces scénarios (médiane), payés par "
         "le proche qui associe cette vue.")
     covered = replace(view, shortfall_by_year=np.zeros((4, 93)))
@@ -336,8 +336,10 @@ def test_au_dela_de_l_epargne_placee_le_deficit_devient_un_reste_a_charge() -> N
     view = shared_view(_shared(parents), age=66, couple=True, today=TODAY)
     short = view.shortfall > 0
     assert short.any()
-    # Un foyer qui ne peut plus payer ses dépenses ne transmet rien au décès.
-    assert (view.net_per_child[short] == 0).mean() > 0.95
+    # Le reste à charge commence quand l'épargne liquide est épuisée, la maison
+    # n'est pas vendue pour le payer : elle revient aux enfants, dette payée.
+    assert (view.net_per_child[short] > 0).all()
+    assert view.net_per_child[short].max() < view.net_per_child[~short].max()
 
 
 # --- Écrans ------------------------------------------------------------------------
