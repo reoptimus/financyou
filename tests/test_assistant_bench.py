@@ -29,11 +29,11 @@ from financyou_assistant.llm import (
     Usage,
     UserText,
 )
-from tests.assistant_ideal_full import IDEAL_FULL
+from tests.assistant_ideal_full import IDEAL_FULL, IDEAL_SECURITY
 from tests.test_assistant_tools import IDEAL as IDEAL_PROFILE_BUDGET
 
 CASES = {case["id"]: case for case in load_cases()}
-IDEAL = {**IDEAL_PROFILE_BUDGET, **IDEAL_FULL}
+IDEAL = {**IDEAL_PROFILE_BUDGET, **IDEAL_FULL, **IDEAL_SECURITY}
 
 
 def _call(name: str, args: dict[str, Any]) -> LLMResponse:
