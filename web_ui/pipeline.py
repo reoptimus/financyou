@@ -902,6 +902,7 @@ def run_projection(
     available_savings: float | None = None,
     budget: Mapping[str, Any] | None = None,
     macro_scenario: MacroScenario | None = None,
+    scenario_years: int | None = None,
 ) -> dict[str, Any]:
     """
     Projeter le profil sur les placements du catalogue choisi, par le plan par
@@ -929,6 +930,12 @@ def run_projection(
     optima de paquets de :data:`RESAMPLING_BATCH_SIZE` scénarios, voir
     :func:`resampling_batches`. Sans cela, sur quelques centaines de scénarios,
     deux placements proches se départagent au hasard d'une durée à l'autre.
+
+    Avec ``scenario_years`` (au moins l'horizon), les scénarios sont générés sur
+    cette durée puis ramenés à l'horizon (:func:`truncate_scenarios`) : deux
+    projections générées sur la même durée partagent leurs scénarios, ce qui
+    permet de les associer scénario par scénario (projections d'une famille).
+    Sans lui, rien ne change.
 
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
@@ -961,9 +968,15 @@ def run_projection(
             "Projets saisis sans épargne disponible : indiquez l'épargne déjà "
             "disponible pour les financer (0 si aucune)."
         )
+    if scenario_years is not None and scenario_years < horizon:
+        raise ValueError(
+            f"Scénarios sur {scenario_years} ans pour une projection de {horizon} ans : "
+            "donnez une durée commune au moins égale à la plus longue des projections."
+        )
+    generated = horizon if scenario_years is None else int(scenario_years)
     scenario_results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
         'num_scenarios': num_scenarios,
-        'time_horizon': horizon,
+        'time_horizon': generated,
         'timestep': 1.0,
         'use_stochastic': USE_STOCHASTIC_GSE,
         'currency': 'EUR',
@@ -972,6 +985,8 @@ def run_projection(
         # le central, chocs décalés par conditionnement gaussien.
         'macro_scenario': macro_scenario,
     })
+    if generated != horizon:
+        scenario_results = scenario_generator.truncate_scenarios(scenario_results, horizon)
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
     marginal = None if budget is None else budget_marginal_rate(budget, catalog=catalog)
