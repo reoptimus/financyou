@@ -322,14 +322,14 @@ def family_view_summary(view: Any, *, recipient_age: int | None = None) -> list[
         first = int(np.median([np.flatnonzero(row)[0] for row in by_year[short]]))
         lines.append(
             f"Reste à charge dans {short.mean():.0%} des scénarios : les dépenses, maison "
-            f"de retraite comprise, dépassent le patrimoine ; il commence {at(first)} "
+            f"de retraite comprise, épuisent l'épargne liquide ; il commence {at(first)} "
             f"(médiane). Environ {rounded_euros(float(np.median(total[short])))} "
             "d'aujourd'hui en tout dans ces scénarios (médiane), payés par le proche qui "
             "associe cette vue."
         )
     else:
-        lines.append("Aucun reste à charge : le patrimoine couvre les dépenses, maison de "
-                     "retraite comprise, dans tous les scénarios.")
+        lines.append("Aucun reste à charge : l'épargne liquide couvre les dépenses, maison "
+                     "de retraite comprise, dans tous les scénarios.")
     return lines
 
 

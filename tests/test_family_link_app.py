@@ -277,7 +277,7 @@ def test_le_reste_a_charge_est_presente_en_total() -> None:
     )
     assert family_view_summary(view)[2] == (
         "Reste à charge dans 50% des scénarios : les dépenses, maison de retraite "
-        "comprise, dépassent le patrimoine ; il commence dans 21 ans (médiane). Environ "
+        "comprise, épuisent l'épargne liquide ; il commence dans 21 ans (médiane). Environ "
         "80\u202f000\u202f€ d'aujourd'hui en tout dans ces scénarios (médiane), payés par "
         "le proche qui associe cette vue.")
     covered = replace(view, shortfall_by_year=np.zeros((4, 93)))
@@ -312,21 +312,34 @@ def test_l_epargne_deja_placee_finance_ce_que_la_courbe_ne_finance_pas() -> None
     drawn = results['plan']['savings_draws']
     assert 0 < drawn.sum() < 180_000
     assert results['capital_timeline']['capital'].min() >= 0
-    assert any("épargne déjà placée" in gap for gap in results['plan']['known_gaps'])
+    assert any("épargne liquide déjà placée" in gap for gap in results["plan"]["known_gaps"])
     waterfall = results['plan']['waterfall']
     assert dict(waterfall.as_steps())["Épargne déjà placée réutilisée"] < 0
 
 
+def test_une_epargne_illiquide_ne_finance_pas_ce_que_la_courbe_ne_finance_pas() -> None:
+    # Les mêmes 180 000 €, mais en SCPI détenue en direct : on ne peut pas en
+    # retirer une partie pour payer l'Ehpad. La projection est refusée.
+    parents = _parents_with_care_home(3_000)
+    parents['holdings'] = [{'placement': 'scpi_direct', 'value': 180_000.0,
+                            'contributions': 150_000.0, 'years_held': 15.0}]
+    with pytest.raises(ValueError, match="épargne liquide déjà placée ne suffit pas"):
+        _run(parents, form=sharing_form(PARENTS['form']),
+             scenario_years=FAMILY_SCENARIO_YEARS, care_home_until_end=True)
+
+
 def test_au_dela_de_l_epargne_placee_le_deficit_devient_un_reste_a_charge() -> None:
     parents = _parents_with_care_home(6_000)
-    with pytest.raises(ValueError, match="épargne déjà placée ne suffit pas"):
+    with pytest.raises(ValueError, match="épargne liquide déjà placée ne suffit pas"):
         _run(parents, form=sharing_form(PARENTS['form']),
              scenario_years=FAMILY_SCENARIO_YEARS, care_home_until_end=True)
     view = shared_view(_shared(parents), age=66, couple=True, today=TODAY)
     short = view.shortfall > 0
     assert short.any()
-    # Un foyer qui ne peut plus payer ses dépenses ne transmet rien au décès.
-    assert (view.net_per_child[short] == 0).mean() > 0.95
+    # Le reste à charge commence quand l'épargne liquide est épuisée, la maison
+    # n'est pas vendue pour le payer : elle revient aux enfants, dette payée.
+    assert (view.net_per_child[short] > 0).all()
+    assert view.net_per_child[short].max() < view.net_per_child[~short].max()
 
 
 # --- Écrans ------------------------------------------------------------------------

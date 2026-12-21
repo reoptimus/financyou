@@ -59,10 +59,14 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "label", "wrapper", "asset_class", "support", "fees"],
+        "required": ["id", "label", "wrapper", "asset_class", "support", "fees", "liquid"],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "liquid": {
+            "type": "boolean",
+            "description": "Une somme peut en être retirée à tout moment, en partie, pour payer une dépense (rachat partiel d'assurance-vie, retrait d'un PEA ou d'un livret). Faux pour un placement qu'on ne peut pas vendre en partie à court terme (SCPI détenue en direct, compte à terme, épargne bloquée)."
+          },
           "label": { "type": "string" },
           "wrapper": {
             "type": "string",

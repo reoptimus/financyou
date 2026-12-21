@@ -173,6 +173,7 @@
       "id": "cto_actions",
       "label": "Actions en compte-titres",
       "wrapper": "cto",
+      "liquid": true,
       "asset_class": "equity",
       "support": {
         "model": "gse_series",
@@ -187,6 +188,7 @@
       "id": "cto_obligations",
       "label": "Obligations en compte-titres",
       "wrapper": "cto",
+      "liquid": true,
       "asset_class": "bond",
       "support": {
         "model": "gse_series",
@@ -202,6 +204,7 @@
       "id": "pea_actions",
       "label": "Actions européennes en PEA",
       "wrapper": "pea",
+      "liquid": true,
       "asset_class": "equity_eu",
       "support": {
         "model": "gse_series",
@@ -216,6 +219,7 @@
       "id": "av_fonds_euros",
       "label": "Assurance-vie, fonds en euros",
       "wrapper": "assurance_vie",
+      "liquid": true,
       "asset_class": "euro_fund",
       "support": {
         "model": "euro_fund_general_account",
@@ -255,6 +259,7 @@
       "id": "av_uc_actions",
       "label": "Assurance-vie, unités de compte actions",
       "wrapper": "assurance_vie",
+      "liquid": true,
       "asset_class": "equity",
       "support": {
         "model": "gse_series",
@@ -269,6 +274,7 @@
       "id": "livret_a",
       "label": "Livret A",
       "wrapper": "livret_a",
+      "liquid": true,
       "asset_class": "money_market",
       "support": {
         "model": "regulated_rate",
@@ -287,6 +293,7 @@
       "id": "av_scpi",
       "label": "Assurance-vie, SCPI (unité de compte immobilière)",
       "wrapper": "assurance_vie",
+      "liquid": true,
       "asset_class": "real_estate_fund",
       "support": {
         "model": "gse_series",
@@ -301,6 +308,7 @@
       "id": "scpi_direct",
       "label": "SCPI détenue en direct",
       "wrapper": "immobilier_direct",
+      "liquid": false,
       "asset_class": "real_estate",
       "support": {
         "model": "gse_series",

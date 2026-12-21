@@ -182,3 +182,30 @@ refusé avant, 138 000 € pris sur l'épargne placée, 301 000 € par enfant e
 médiane, aucun reste à charge. À 6 000 € par mois : reste à charge dans 48 %
 des scénarios, 112 000 € d'aujourd'hui en tout en médiane, dès les 65 ans du
 fils ; 71 000 € par enfant en médiane. `optimal_portfolio.json` identique.
+
+## Avenant 4 (2026-12-21) — seule l'épargne liquide paie, la maison revient aux enfants
+
+Remarque de Sébastien Gallet : un flux négatif ne peut être pris que sur une
+épargne liquide (PEA, assurance-vie par rachat partiel), pas sur un bien
+immobilier, un crédit ou un compte à terme. Choix « Non : seule l'épargne
+liquide ».
+
+- Le catalogue des placements porte un champ obligatoire `liquid`. Seule
+  l'épargne liquide déjà placée finance ce que la courbe de capital ne finance
+  pas (`pipeline.savings_draws`) ; une épargne illiquide ne l'évite pas.
+  À confirmer : `av_scpi` est marquée liquide (rachat partiel du contrat),
+  `scpi_direct` ne l'est pas.
+- Le reste à charge d'une vue partagée commence dès que l'épargne liquide est
+  épuisée, l'année où elle l'est (`uncovered_by_year` sur les seules
+  enveloppes liquides), même si une maison ou une épargne illiquide reste.
+  Elles ne sont pas vendues pour payer.
+- Le proche paie ce reste à charge (`transmission(shortfall_paid=True)`) : là
+  où les placements sont épuisés, la succession est la seule maison (et les
+  biens loués), sans assurance-vie ni prélèvements au décès, et elle revient
+  aux enfants. Cela remplace, pour une vue partagée, la règle de l'avenant 3
+  selon laquelle un patrimoine entier déficitaire ne transmet rien.
+
+Mesure (parents d'exemple, 1 000 scénarios, Ehpad à 6 000 € par mois) : reste
+à charge dans 95 % des scénarios (48 % quand la maison comptait), 334 000 €
+d'aujourd'hui en tout en médiane, dès les 61 ans du fils ; la maison transmise
+donne 190 000 € par enfant en médiane. `optimal_portfolio.json` identique.
