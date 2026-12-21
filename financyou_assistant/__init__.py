@@ -12,7 +12,15 @@ l'inverse.
 
 from investment_calculator.saisie import FORMAT
 
-__all__ = ["DRAFT_FORMAT"]
+__all__ = ["DRAFT_FORMAT", "KNOWN_GAPS"]
 
 # Format du brouillon produit : celui que l'application sait déjà recharger.
 DRAFT_FORMAT = FORMAT
+
+# Limitations connues de l'assistant, affichées sur sa page. Une ligne ne
+# s'enlève que lorsque la lacune est levée, avec la décision qui la lève.
+KNOWN_GAPS = (
+    "Texte d'information et de consentement RGPD non validé : il reste à faire "
+    "relire, amender et approuver par un juriste spécialisé. L'assistant ne doit "
+    "pas être ouvert au public avant cette validation.",
+)
