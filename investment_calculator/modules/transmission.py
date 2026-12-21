@@ -50,6 +50,9 @@ KNOWN_GAPS = [
     "(valeur selon les scénarios immobiliers, moins le capital restant dû), sans "
     "l'abattement réservé à une résidence principale occupée au décès par le conjoint ou "
     "un enfant mineur, ni frais de partage ou de notaire.",
+    "Reste à charge : ce que le patrimoine ne couvre plus est mesuré au décès, porté "
+    "jusque-là avec les rendements du plan ; les enfants l'auraient en réalité payé plus "
+    "tôt, année après année.",
     "Plan d'épargne retraite compté dans la succession : un PER assurantiel suit en "
     "réalité les règles de l'assurance-vie au décès.",
     "Couple : le patrimoine est supposé commun pour moitié à chaque parent, les deux "
@@ -84,6 +87,10 @@ class Transmission:
     exhausted: np.ndarray | None = None
     """Scénarios où les placements sont épuisés au décès : retraits et projets
     ont coûté plus qu'ils ne valaient, et seul l'immobilier peut rester."""
+    shortfall: np.ndarray | None = None
+    """Reste à charge du foyer, par scénario, en euros d'aujourd'hui : ce que ni
+    les placements ni l'immobilier ne couvrent au décès (total pour le couple,
+    à partager entre les enfants) ; 0 quand le patrimoine suffit."""
 
     @property
     def net_per_child(self) -> np.ndarray:
@@ -183,7 +190,12 @@ def transmission(
     # Une enveloppe vidée par les retraits peut finir négative : ce déficit est une
     # dette de la succession, payée sur les autres biens. Une succession
     # déficitaire ne se transmet pas (les enfants y renoncent) : rien n'est reçu.
-    exhausted = net_terminal + sum(exit_tax.values(), np.zeros_like(index)) < 0
+    financial = net_terminal + sum(exit_tax.values(), np.zeros_like(index))
+    exhausted = financial < 0
+    # Ce que même l'immobilier ne couvre pas : les dépenses (Ehpad compris) que le
+    # foyer n'a pas pu payer, total du couple en euros d'aujourd'hui.
+    uncovered = financial + (0.0 if real_estate is None else np.asarray(real_estate, dtype=float))
+    shortfall = np.maximum(-uncovered, 0.0) / np.asarray(price_index, dtype=float)
     deficit = np.minimum(life, 0.0)
     estate = estate + deficit
     life = life - deficit
@@ -223,7 +235,7 @@ def transmission(
                         real_estate_per_child=(None if real_estate is None else
                                                np.asarray(real_estate) / index * parents
                                                / children),
-                        exhausted=exhausted)
+                        exhausted=exhausted, shortfall=shortfall)
 
 
 @dataclass(frozen=True)
@@ -332,4 +344,5 @@ def _concatenate(parts: list[tuple[np.ndarray, Transmission]]) -> Transmission |
         known_gaps=gaps,
         real_estate_per_child=stack("real_estate_per_child") if with_estate else None,
         exhausted=stack("exhausted"),
+        shortfall=stack("shortfall") if first.shortfall is not None else None,
     )

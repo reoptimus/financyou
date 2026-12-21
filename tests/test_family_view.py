@@ -120,6 +120,11 @@ def test_la_vue_se_relit_a_l_identique() -> None:
     assert again.created_on == TODAY
     assert not again.couple
     assert FamilyView.from_json(_view(couple=True).to_json()).couple
+    np.testing.assert_allclose(again.shortfall, np.zeros(5))
+    short = np.array([0.0, 0.0, 0.0, 80_000.0, 0.0])
+    np.testing.assert_allclose(FamilyView.from_json(_view(shortfall=short).to_json())
+                               .aligned(list(reversed(view.scenario_ids))).shortfall,
+                               short[::-1])
 
 
 @pytest.mark.parametrize('text, match', [

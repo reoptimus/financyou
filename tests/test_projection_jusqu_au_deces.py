@@ -481,14 +481,13 @@ def test_l_ecran_dit_l_age_tire_et_les_vies_plus_longues() -> None:
     assert "l'âge jusqu'auquel le plan finance vos dépenses" in html
 
 
-def test_la_fenetre_prudente_commence_a_l_age_median() -> None:
-    from investment_calculator.modules.longevity import death_age_window, draw_death_ages
+def test_l_age_de_deces_d_une_vue_est_la_mediane_plus_un_ecart_type() -> None:
+    from investment_calculator.modules.longevity import death_age_window
 
+    assert death_age_window(66, couple=True, sigmas=1.0) == (92, 98)
     assert death_age_window(66, couple=True, sigmas=2.0) == (92, 104)
     median, last = death_age_window(40, couple=False, sigmas=1.0)
     assert median < last < 105
     assert death_age_window(40, couple=False, sigmas=0.0)[1] == median
-    ages = draw_death_ages(66, couple=True, size=1_000, window=(92, 104))
-    assert ages.min() >= 92 and ages.max() <= 104
     with pytest.raises(ValueError, match="positif"):
         death_age_window(40, couple=False, sigmas=-1.0)

@@ -243,6 +243,17 @@ def test_placements_epuises_rien_n_est_recu(rules) -> None:
     assert result.gross_per_child[0] == 0
     assert result.taxes_per_child[0] == 0
     assert result.exhausted[0]
+    # Reste à charge du foyer, en euros d'aujourd'hui : ce que rien ne couvre.
+    assert result.shortfall[0] == pytest.approx(50_000)
+
+
+def test_reste_a_charge_en_euros_d_aujourd_hui_apres_l_immobilier(rules) -> None:
+    result = transmission(
+        terminal_value={}, exit_tax={}, net_terminal=np.array([-300_000.0, 50_000.0]),
+        premiums_by_year={}, existing_premiums={}, price_index=np.array([2.0, 2.0]),
+        age=40, children=2, rules=rules, real_estate=np.array([100_000.0, 0.0]),
+    )
+    assert result.shortfall.tolist() == [pytest.approx(100_000), 0.0]
 
 
 def test_bien_immobilier_paie_la_dette_des_placements(rules) -> None:
@@ -254,6 +265,7 @@ def test_bien_immobilier_paie_la_dette_des_placements(rules) -> None:
     )
     assert result.gross_per_child[0] == pytest.approx(300_000)
     assert result.exhausted[0]
+    assert result.shortfall[0] == 0
 
 
 # Âge de décès tiré dans chaque scénario (avenant ADR 0007 du 2026-12-13).

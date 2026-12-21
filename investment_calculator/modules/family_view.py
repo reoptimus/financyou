@@ -37,8 +37,9 @@ FORMAT = "financyou-vue/1"
 KNOWN_GAPS = (
     "Donations du vivant non modélisées : seule la transmission au décès figure "
     "dans la vue.",
-    "Reste à charge d'un parent (obligation alimentaire) non réparti entre les "
-    "enfants : la part de chacun est fixée par un juge.",
+    "Reste à charge d'un parent partagé à parts égales entre les enfants : en droit, "
+    "la part de chacun (obligation alimentaire) est fixée par un juge selon ses "
+    "ressources. Il est montré au proche, pas retiré de sa projection.",
 )
 
 
@@ -66,6 +67,9 @@ class FamilyView:
         known_gaps: lacunes de la projection d'origine et de la vue.
         couple: l'auteur vit en couple ; l'âge de décès est alors celui du
             dernier survivant.
+        shortfall: reste à charge du foyer de l'auteur par scénario, en euros
+            d'aujourd'hui (total du couple, à partager entre les enfants) : ce
+            que ni ses placements ni son immobilier ne couvrent au décès.
     """
 
     created_on: date
@@ -83,10 +87,13 @@ class FamilyView:
     exhausted: np.ndarray = field(repr=False)
     known_gaps: tuple[str, ...] = ()
     couple: bool = False
+    shortfall: np.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         size = len(self.scenario_ids)
-        for name in ("transmission_years", "net_per_child", "exhausted"):
+        if self.shortfall is None:
+            object.__setattr__(self, "shortfall", np.zeros(size))
+        for name in ("transmission_years", "net_per_child", "exhausted", "shortfall"):
             values = np.asarray(getattr(self, name))
             if values.shape != (size,):
                 raise ValueError(
@@ -158,6 +165,7 @@ class FamilyView:
             net_per_child=np.asarray(self.net_per_child)[order],
             exhausted=np.asarray(self.exhausted)[order],
             known_gaps=self.known_gaps, couple=self.couple,
+            shortfall=np.asarray(self.shortfall)[order],
         )
 
     def to_json(self) -> str:
@@ -179,6 +187,7 @@ class FamilyView:
             "exhausted": [bool(v) for v in self.exhausted],
             "known_gaps": list(self.known_gaps),
             "couple": self.couple,
+            "shortfall": [round(float(v), 2) for v in np.asarray(self.shortfall)],
         }
         return json.dumps(payload, ensure_ascii=False)
 
@@ -221,6 +230,7 @@ class FamilyView:
                 exhausted=np.asarray(payload["exhausted"], dtype=bool),
                 known_gaps=tuple(str(g) for g in payload.get("known_gaps", ())),
                 couple=bool(payload.get("couple", False)),
+                shortfall=np.asarray(payload["shortfall"], dtype=float),
             )
         except KeyError as error:
             raise ValueError(
@@ -254,6 +264,7 @@ class FamilyView:
         net = np.zeros(size)
         years = np.full(size, -1, dtype=int)
         exhausted = np.zeros(size, dtype=bool)
+        shortfall = np.zeros(size)
         if transmission_year is not None:
             inside = np.ones(size, dtype=bool)
             years[:] = int(transmission_year)
@@ -269,6 +280,8 @@ class FamilyView:
             net[inside] = np.asarray(transmission.net_per_child, dtype=float)
             if transmission.exhausted is not None:
                 exhausted[inside] = np.asarray(transmission.exhausted, dtype=bool)
+            if transmission.shortfall is not None:
+                shortfall[inside] = np.asarray(transmission.shortfall, dtype=float)
         calibration = metadata.get("calibration_info") or {}
         return cls(
             random_seed=int(metadata["random_seed"]),
@@ -277,6 +290,7 @@ class FamilyView:
             children=0 if transmission is None else int(transmission.children),
             scenario_ids=tuple(scenario_ids),
             transmission_years=years, net_per_child=net, exhausted=exhausted,
+            shortfall=shortfall,
             known_gaps=(*(() if transmission is None else transmission.known_gaps),
                         *KNOWN_GAPS),
             **identity,

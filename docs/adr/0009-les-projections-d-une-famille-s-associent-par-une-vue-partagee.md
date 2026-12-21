@@ -1,6 +1,6 @@
 # ADR 0009 — Les projections d'une famille s'associent par une vue partagée
 
-- **Statut** : accepté ; lecture validée par Sébastien Gallet le 2026-12-21 (« résumé partagé, test d'abord »), puis l'héritage compté en montant prudent (« B : montant prudent ») le même jour, au vu de la mesure de la PR 221 ; le même jour encore, Sébastien Gallet demande que l'héritage tombe à une date différente dans chaque scénario, l'âge de décès tiré entre la médiane et la médiane plus deux écarts types (décision 4, qui remplace le montant prudent unique)
+- **Statut** : accepté ; lecture validée par Sébastien Gallet le 2026-12-21 (« résumé partagé, test d'abord »), puis l'héritage compté en montant prudent (« B : montant prudent ») le même jour, au vu de la mesure de la PR 221 ; le même jour encore, Sébastien Gallet fixe la date du décès à l'âge médian plus un écart type, avec la maison de retraite jusqu'à cet âge et le reste à charge présenté en total pour le couple et par enfant (décision 4, qui remplace le montant prudent unique ; une date tirée par scénario, essayée entre-temps, a été jugée trop complexe à expliquer)
 - **Décideur** : Sébastien Gallet
 - **Date** : 2026-12-21
 - **Complète** : l'ADR 0003 (plan par tranches), l'ADR 0005 (euros d'aujourd'hui), l'ADR 0007 (transmission après droits).
@@ -39,23 +39,26 @@ Deux constats du code ont orienté la décision :
    scénarios, sa graine, ses hypothèses de marché, sa courbe des taux ou son
    régime diffèrent, ou si elle a été créée une autre année : ses années se
    comptent depuis sa création.
-4. **L'héritage arrive à sa propre date dans chaque scénario** (demande de
-   Sébastien Gallet). Pour produire une vue, l'âge de décès de son auteur est
-   tiré dans chaque scénario dans la table de l'Insee (dernier survivant pour
-   un couple), restreinte à la fenêtre allant de l'âge médian à l'âge médian
-   plus deux écarts types (`INHERITANCE_SPREAD_SIGMAS`,
-   `longevity.death_age_window`), jamais avant la médiane : c'est la prudence
-   pour celui qui reçoit. La projection de l'auteur va jusqu'au bout de cette
-   fenêtre. Chez le proche, chaque scénario reçoit son propre montant, l'année
-   tirée pour ce scénario, revalorisé par son indice des prix puis placé
-   jusqu'à l'horizon selon la répartition de la durée restante
-   (`plan_tranches(scenario_inflows=…)`). La courbe de capital, commune à tous
-   les scénarios, ne le voit pas : il ne finance aucun projet et ne change pas
-   les placements d'aujourd'hui. Un héritage qui arrive après la fin de la
-   projection n'est pas compté dans ce scénario ; l'écran dit dans quelle part
-   des scénarios. Le compter reste un choix de l'utilisateur. Le montant prudent
-   unique (9 fois sur 10 à l'année médiane), d'abord retenu, est abandonné :
-   la prudence porte désormais sur la date.
+4. **Une date de décès fixe, prudente pour celui qui reçoit** (choix de
+   Sébastien Gallet). La projection qui produit une vue va jusqu'à l'âge
+   médian de décès plus un écart type (table de l'Insee, dernier survivant pour
+   un couple ; `DEATH_AGE_SIGMAS`, `longevity.death_age_window`) : 98 ans pour
+   un couple de 66 ans. C'est le même âge dans tous les scénarios. Un séjour en
+   maison de retraite court de son âge d'entrée jusqu'à cet âge
+   (`run_projection(care_home_until_end=True)`), puis vient la succession.
+   La vue donne, par scénario, le net reçu par chaque enfant et le reste à
+   charge du foyer (ce que ni les placements ni l'immobilier ne couvrent au
+   décès, `Transmission.shortfall`). L'écran présente l'un et l'autre en total
+   pour le couple, puis divisé entre les enfants, à parts égales.
+   Chez le proche, l'héritage arrive l'année de la transmission ; son montant
+   est celui de chaque scénario, revalorisé par son indice des prix puis placé
+   jusqu'à l'horizon (`plan_tranches(scenario_inflows=…)`). La courbe de
+   capital, commune à tous les scénarios, ne le voit pas : il ne finance aucun
+   projet et ne change pas les placements d'aujourd'hui. S'il arrive après la
+   fin de la projection du proche, il n'est pas compté et l'écran le dit. Le
+   compter reste un choix de l'utilisateur. Le montant prudent unique (9 fois
+   sur 10 à l'année médiane), d'abord retenu, est abandonné : la prudence porte
+   sur la date.
 5. **Échange par fichier d'abord.** Le code court à durée limitée viendra
    ensuite, avec un stockage chiffré et une relecture RGPD.
 
@@ -69,15 +72,17 @@ scénario, l'héritage est corrélé à 0,42 aux actions. Une optimisation qui e
 tient compte réduit nettement la part d'actions de long terme : de 17,3 % à
 0 %.
 
-## Mesure (héritage daté par scénario)
+## Mesure (date fixe)
 
-Mêmes saisies, 1 000 scénarios. Décès des parents (couple de 66 ans) tiré
-entre 92 et 104 ans : transmission dans 26 ans au plus tôt, 29 ans en médiane,
-38 ans au plus tard ; 523 000 € d'aujourd'hui par enfant en médiane. Le fils
-(retraite à 64 ans, dans 30 ans) le reçoit avant sa retraite dans 61 % des
-scénarios. Son patrimoine médian à 64 ans passe de 507 000 € à 870 000 €
-d'aujourd'hui ; dans 39 % des scénarios, rien ne change. Sa courbe de capital
-et ses placements d'aujourd'hui sont identiques avec ou sans héritage.
+Mêmes saisies, parents avec un séjour en Ehpad de 2 000 € par mois dès 85 ans,
+fils à la retraite à 67 ans, 1 000 scénarios. Décès fixé à 98 ans, transmission
+dans 32 ans : 790 000 € d'aujourd'hui en tout dans le scénario médian, soit
+395 000 € par enfant (264 000 € à 627 000 € dans 9 scénarios sur 10). Aucun
+reste à charge. Le patrimoine médian du fils à 67 ans passe de 612 000 € à
+1 019 000 € d'aujourd'hui ; sa courbe de capital et ses placements
+d'aujourd'hui sont identiques avec ou sans héritage. À 3 000 € par mois, la
+projection des parents est refusée (capital négatif) : aucune vue n'est
+produite.
 
 ## Conséquences et écarts déclarés
 
@@ -87,13 +92,16 @@ et ses placements d'aujourd'hui sont identiques avec ou sans héritage.
   placements de long terme (mesure de la PR 221) n'est pas capté ; il
   demanderait d'étendre le moteur (`optimize_horizon_with_background` existe
   pour la mesure, il n'est pas branché).
-- Les frais de maison de retraite de l'auteur courent de l'âge d'entrée saisi
-  jusqu'au bout de la fenêtre dans tous les scénarios ; ce qui n'est pas
-  dépensé au décès tiré revient aux enfants. Le séjour n'est pas encore ancré
-  sur la date du décès de chaque scénario.
+- Le décès ne varie pas d'un scénario à l'autre : la vue ne dit rien d'un
+  décès plus précoce (héritage plus tôt, Ehpad plus court) ni plus tardif.
+- Le reste à charge n'apparaît que dans les scénarios de marché défavorables.
+  Une projection dont la courbe de capital ne finance pas la maison de
+  retraite est refusée, sans vue : son reste à charge n'est pas montré.
+- Le reste à charge est montré au proche, pas retiré de sa projection.
 - Les donations du vivant ne sont pas modélisées.
-- Le reste à charge d'un parent n'est pas réparti entre ses enfants :
-  l'obligation alimentaire de chacun est fixée par un juge.
+- Le reste à charge se partage à parts égales entre les enfants à l'écran ;
+  en droit, l'obligation alimentaire de chacun est fixée par un juge selon ses
+  ressources.
 - La vue partagée est calculée sur les scénarios communs. Elle peut différer
   de quelques pour cent des chiffres affichés à son auteur, calculés sur sa
   seule durée : +1,9 % et +3,8 % sur le patrimoine médian des deux saisies de

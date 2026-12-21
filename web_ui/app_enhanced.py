@@ -1465,12 +1465,12 @@ def render_family_link():
         st.markdown("\n".join(f"- {line}"
                               for line in family_view_summary(view, recipient_age=age)))
         counted = st.toggle(
-            "Compter l'héritage dans mon calcul, scénario par scénario",
+            "Compter l'héritage dans mon calcul",
             link['counted'], key="family_counted",
-            help="Dans chaque scénario, l'héritage arrive l'année du décès tirée pour ce "
-                 "scénario, et y est placé jusqu'à la fin de votre projection. Vos "
-                 "scénarios sont alors ceux de la vue : mêmes marchés, même inflation que "
-                 "la projection de votre proche. Vos placements d'aujourd'hui et le "
+            help="L'héritage arrive l'année de la transmission. Son montant suit les "
+                 "marchés de chaque scénario ; il est placé jusqu'à la fin de votre "
+                 "projection. Vos scénarios sont alors ceux de la vue : mêmes marchés, "
+                 "même inflation que la projection de votre proche. Vos placements d'aujourd'hui et le "
                  "financement de vos projets n'en dépendent pas.",
         )
         if counted != link['counted']:
@@ -1497,8 +1497,9 @@ def render_share_view(form, results):
             "recevrait au décès et l'année de la transmission, ainsi que votre âge et "
             "l'âge de fin de votre projection. Ni votre saisie, ni vos revenus, ni vos "
             "placements n'y figurent. Il vaut pour l'année en cours. Pour rester prudent, "
-            "l'âge du décès y est tiré dans chaque scénario entre l'âge médian de la "
-            "table de l'Insee et cet âge plus deux écarts types, jamais avant."
+            "le décès y est fixé à l'âge médian de la table de l'Insee plus un écart type "
+            "(celui du dernier survivant pour un couple) ; un séjour en maison de retraite "
+            "va jusqu'à cet âge."
         )
         agreed = st.checkbox(
             "Je choisis de transmettre ces chiffres à un proche", key="share_consent")
@@ -1512,12 +1513,12 @@ def render_share_view(form, results):
                 try:
                     with st.spinner("Calcul de la vue en cours..."):
                         inflows, _, _ = family_inflow(form)
-                        sharing, window = sharing_form(form)
-                        shared = project(sharing, inputs['budget'], inputs['risk_aversion'],
+                        shared = project(sharing_form(form), inputs['budget'],
+                                         inputs['risk_aversion'],
                                          inputs['retirement_profile'],
                                          scenario_inflows=inflows,
                                          scenario_years=FAMILY_SCENARIO_YEARS,
-                                         death_window=window)
+                                         care_home_until_end=True)
                         view = shared_view(shared, age=int(form['age']),
                                            couple=bool(form['couple']), today=date.today())
                 except (ValueError, NotImplementedError) as error:
@@ -2409,12 +2410,13 @@ def family_inflow(form):
 
 
 def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None,
-            scenario_inflows=None, scenario_years=None, death_window=None):
+            scenario_inflows=None, scenario_years=None, care_home_until_end=False):
     """
     La projection d'un profil, d'un budget et d'une aversion, avec le reste de la
     saisie ; ``scenario_inflows`` (héritage attendu, scénario par scénario),
-    ``scenario_years`` (durée commune des scénarios) et ``death_window`` (âges de
-    décès tirés d'une vue partagée) pour une projection associée (ADR 0009).
+    ``scenario_years`` (durée commune des scénarios) et ``care_home_until_end``
+    (séjour en Ehpad jusqu'au décès, vue partagée) pour une projection associée
+    (ADR 0009).
     """
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
@@ -2432,7 +2434,7 @@ def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario
         budget=budget,
         macro_scenario=macro_scenario,
         scenario_years=scenario_years,
-        death_window=death_window,
+        care_home_until_end=care_home_until_end,
         scenario_inflows=scenario_inflows,
     )
 

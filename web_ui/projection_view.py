@@ -280,7 +280,8 @@ def heirs_optimization_gain(heirs: Any, before: Any) -> str:
 def family_view_summary(view: Any, *, recipient_age: int | None = None) -> list[str]:
     """
     Ce que dit une vue partagée (ADR 0009), en phrases courtes : qui l'a
-    produite, ce que chaque enfant recevrait, quand.
+    produite, ce que le foyer transmettrait en tout et par enfant, quand, et le
+    reste à charge éventuel, en tout et par enfant.
 
     Args:
         view: :class:`~investment_calculator.modules.family_view.FamilyView`.
@@ -288,54 +289,58 @@ def family_view_summary(view: Any, *, recipient_age: int | None = None) -> list[
             transmission à son âge ; ``None`` pour l'auteur.
     """
     received = np.asarray(view.received)
-    who = "chaque enfant" if view.children > 1 else "l'enfant"
-    lines = [f"Projection d'une personne de {view.author_age} ans, jusqu'à ses "
-             f"{view.end_age} ans, créée le {view.created_on.strftime('%d/%m/%Y')}."]
-    if not received.any():
+    who = "Un couple" if getattr(view, 'couple', False) else "Une personne"
+    lines = [f"{who} de {view.author_age} ans, projection créée le "
+             f"{view.created_on.strftime('%d/%m/%Y')}. Décès fixé à {view.end_age} ans : "
+             "l'âge médian de la table de l'Insee plus un écart type"
+             + (" (dernier des deux)." if getattr(view, 'couple', False) else ".")]
+    if not received.any() or view.children < 1:
         lines.append("Aucune transmission pendant cette projection.")
         return lines
+    year = int(np.median(np.asarray(view.transmission_years)[received]))
+    when = (f"dans {year} ans" if recipient_age is None
+            else f"dans {year} ans, à vos {recipient_age + year} ans")
     net = np.asarray(view.net_per_child)
     low, middle, high = np.percentile(net, [5, 50, 95])
+    children = int(view.children)
     lines.append(
-        f"Au décès, {who} recevrait environ {rounded_euros(float(middle))} en euros "
-        f"d'aujourd'hui, après droits de succession, dans le scénario médian ; entre "
-        f"{rounded_euros(float(low))} et {rounded_euros(float(high))} dans 9 scénarios "
-        "sur 10."
+        f"Transmission {when} : environ {rounded_euros(float(middle) * children)} "
+        f"d'aujourd'hui en tout, après droits de succession, dans le scénario médian, "
+        + (f"soit {rounded_euros(float(middle))} pour chacun des {children} enfants ; "
+           if children > 1 else "pour l'enfant ; ")
+        + f"par enfant, entre {rounded_euros(float(low))} et {rounded_euros(float(high))} "
+        "dans 9 scénarios sur 10."
     )
-    years = np.asarray(view.transmission_years)[received]
-    first, year, last = int(years.min()), int(np.median(years)), int(years.max())
-    when = (f"dans {year} ans environ" if recipient_age is None
-            else f"dans {year} ans environ, à vos {recipient_age + year} ans")
-    if first == last:
-        lines.append(f"Transmission {when}.")
+    shortfall = np.asarray(view.shortfall, dtype=float)
+    short = shortfall > 0
+    if short.any():
+        typical = float(np.median(shortfall[short]))
+        lines.append(
+            f"Reste à charge dans {short.mean():.0%} des scénarios : les dépenses, maison "
+            f"de retraite comprise, dépassent le patrimoine. Environ "
+            f"{rounded_euros(typical)} d'aujourd'hui en tout dans ces scénarios (médiane)"
+            + (f", soit {rounded_euros(typical / children)} par enfant à parts égales."
+               if children > 1 else ".")
+        )
     else:
-        lines.append(f"Transmission {when} en médiane ; la date change d'un scénario à "
-                     f"l'autre, entre {first} et {last} ans d'ici.")
-    if not received.all():
-        lines.append(f"Dans {1 - received.mean():.0%} des scénarios, le décès survient "
-                     "après la fin de cette projection : rien n'y est transmis.")
-    if np.asarray(view.exhausted).any():
-        lines.append(f"Placements épuisés au décès dans {np.mean(view.exhausted):.0%} des "
-                     "scénarios.")
+        lines.append("Aucun reste à charge : le patrimoine couvre les dépenses, maison de "
+                     "retraite comprise, dans tous les scénarios.")
     return lines
 
 
 def family_inflow_text(info: Mapping[str, Any], *, age: int) -> str:
-    """
-    Ce que le calcul a fait de l'héritage attendu (ADR 0009), en deux phrases :
-    dans chaque scénario, il arrive à sa propre date et y est placé.
-    """
+    """Ce que le calcul a fait de l'héritage attendu (ADR 0009), en deux phrases."""
     if info['within'] <= 0:
-        return ("Héritage attendu non compté : dans aucun scénario il n'arrive avant la "
-                "fin de votre projection.")
-    first, middle = int(info['first_year']), int(info['median_year'])
-    text = (f"Héritage attendu compté scénario par scénario : il arrive à une date "
-            f"différente dans chacun, dans {middle} ans en médiane (à vos {age + middle} "
-            f"ans), au plus tôt dans {first} ans. Quand il arrive, environ "
-            f"{rounded_euros(float(info['median_amount']))} d'aujourd'hui (médiane), placés "
-            "jusqu'à la fin de votre projection.")
+        year = info['median_year']
+        when = "" if year is None else f" (dans {int(year)} ans, à vos {age + int(year)} ans)"
+        return (f"Héritage attendu non compté : il arriverait après la fin de votre "
+                f"projection{when}.")
+    year = int(info['median_year'])
+    text = (f"Héritage attendu compté : il arrive dans {year} ans, à vos {age + year} ans, "
+            f"environ {rounded_euros(float(info['median_amount']))} d'aujourd'hui (scénario "
+            "médian), placés jusqu'à la fin de votre projection.")
     if info['within'] < 1:
-        text += (f" Dans {1 - info['within']:.0%} des scénarios il arrive trop tard, ou "
-                 "rien n'est transmis : il n'y compte pas.")
+        text += (f" Dans {1 - info['within']:.0%} des scénarios, rien ne serait transmis : "
+                 "il n'y compte pas.")
     return text + (" Vos placements d'aujourd'hui et le financement de vos projets ne "
                    "dépendent pas de cet héritage.")

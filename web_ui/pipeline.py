@@ -909,7 +909,7 @@ def run_projection(
     budget: Mapping[str, Any] | None = None,
     macro_scenario: MacroScenario | None = None,
     scenario_years: int | None = None,
-    death_window: tuple[int, int] | None = None,
+    care_home_until_end: bool = False,
     scenario_inflows: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """
@@ -945,8 +945,9 @@ def run_projection(
     permet de les associer scénario par scénario (projections d'une famille).
     Sans lui, rien ne change.
 
-    ``death_window`` (âges inclus) restreint l'âge de décès tiré au hasard à
-    cette fenêtre (vue partagée, ADR 0009). ``scenario_inflows`` (index
+    ``care_home_until_end`` prolonge chaque séjour en maison de retraite de son
+    âge d'entrée jusqu'à la fin de la projection, l'âge du décès (vue partagée,
+    ADR 0009). ``scenario_inflows`` (index
     ``scenario_id``, colonnes ``year`` et ``amount`` en euros d'aujourd'hui)
     ajoute dans chaque scénario un apport à sa propre date, placé jusqu'à
     l'horizon (:func:`plan_tranches`).
@@ -1009,7 +1010,7 @@ def run_projection(
     inflation = load_market_assumptions().inflation_mean
     projects = [replace(project, inflation=inflation) for project in projects]
     random_death = bool(personal.get('death_age_random'))
-    if random_death:
+    if random_death or care_home_until_end:
         # Âge de décès tiré (avenant ADR 0007 du 2026-12-13) : le séjour en Ehpad va
         # de l'âge d'entrée saisi jusqu'à l'âge de prudence, la fin du plan.
         projects = [replace(p, duration_years=horizon - p.start_year)
@@ -1155,7 +1156,7 @@ def run_projection(
         # patrimoine de cette année-là ; ce que le plan aurait dépensé ensuite
         # leur revient. Une vie plus longue que le plan ne transmet rien ici.
         ids = plan['scenario_ids']
-        ages = draw_death_ages(setup.age, couple=couple, size=len(ids), window=death_window)
+        ages = draw_death_ages(setup.age, couple=couple, size=len(ids))
         draw = transmission_at_death_years(
             state_at=plan['state_at'], death_years=ages - setup.age,
             price_index=todays['price_index'], existing_premiums=setup.existing_premiums,
@@ -1185,38 +1186,37 @@ FAMILY_SCENARIO_YEARS = MAX_PROJECTION_AGE - MIN_AGE
 projection que l'application accepte, quel que soit l'âge du proche (ADR 0009). La
 génération sur 92 ans prend moins d'une seconde."""
 
-INHERITANCE_SPREAD_SIGMAS = 2.0
-"""Date de l'héritage (choix de seb du 2026-12-21, ADR 0009) : dans chaque scénario,
-décès de l'auteur de la vue tiré dans la table de l'Insee entre l'âge médian et l'âge
-médian plus deux écarts types, jamais avant la médiane."""
+DEATH_AGE_SIGMAS = 1.0
+"""Âge du décès d'une vue partagée (choix de seb du 2026-12-21, ADR 0009) : l'âge
+médian du dernier survivant dans la table de l'Insee, plus un écart type. Le même
+dans tous les scénarios ; le séjour en Ehpad va jusqu'à cet âge, puis la succession."""
 
 
-def sharing_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], tuple[int, int]]:
+def sharing_form(form: Mapping[str, Any]) -> dict[str, Any]:
     """
-    Profil de la projection qui produit une vue partagée (ADR 0009) : l'âge de
-    décès est tiré dans chaque scénario, dans la fenêtre de :func:`death_age_window`,
-    et la projection va jusqu'au bout de cette fenêtre.
+    Profil de la projection qui produit une vue partagée (ADR 0009) : la
+    projection va jusqu'à l'âge de décès fixé par :func:`death_age_window`
+    (médiane plus ``DEATH_AGE_SIGMAS`` écart type), le même dans tous les
+    scénarios. À passer à :func:`run_projection` avec ``care_home_until_end``.
 
     Raises:
         ValueError: la table de l'Insee ne couvre pas l'âge saisi.
     """
-    window = death_age_window(int(form['age']), couple=bool(form.get('couple')),
-                              sigmas=INHERITANCE_SPREAD_SIGMAS)
-    return {**form, 'death_age': window[1], 'death_age_random': True}, window
+    _, death_age = death_age_window(int(form['age']), couple=bool(form.get('couple')),
+                                    sigmas=DEATH_AGE_SIGMAS)
+    return {**form, 'death_age': death_age, 'death_age_random': False}
 
 
 def shared_view(results: Mapping[str, Any], *, age: int, couple: bool,
                 today: date) -> FamilyView:
     """
-    Vue partagée d'une projection calculée sur la durée commune, l'âge de décès
-    tiré dans chaque scénario (:func:`sharing_form`).
+    Vue partagée d'une projection calculée sur la durée commune, jusqu'à l'âge
+    de décès de :func:`sharing_form`.
 
     Raises:
-        ValueError: projection sans enfant, sans âge tiré, ou calculée sur une
-            autre durée.
+        ValueError: projection sans enfant, ou calculée sur une autre durée.
     """
-    draw = results.get('death_draw')
-    if draw is None or draw.transmission is None:
+    if results.get('transmission') is None:
         raise ValueError(
             "Rien à partager : la vue montre ce que vos enfants recevraient. Indiquez "
             "vos enfants au Budget, puis relancez."
@@ -1229,8 +1229,8 @@ def shared_view(results: Mapping[str, Any], *, age: int, couple: bool,
         )
     plan = results['plan']
     return FamilyView.from_transmission(
-        transmission=draw.transmission, scenario_ids=plan['scenario_ids'],
-        death_years=draw.death_years, outlived=draw.outlived, metadata=metadata,
+        transmission=results['transmission'], scenario_ids=plan['scenario_ids'],
+        transmission_year=int(plan['horizon']), metadata=metadata,
         created_on=today, author_age=int(age), end_age=int(age) + int(plan['horizon']),
         scenario_years=FAMILY_SCENARIO_YEARS,
         tax_regime_id=load_placement_catalog(results['catalog']).regime.id,

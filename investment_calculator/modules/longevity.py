@@ -197,10 +197,9 @@ def prudence_age(age: int, *, couple: bool, data: AgentData | None = None) -> in
 def death_age_window(age: int, *, couple: bool, sigmas: float,
                      data: AgentData | None = None) -> tuple[int, int]:
     """
-    Fenêtre d'âges de décès allant de l'âge médian à l'âge médian plus
-    ``sigmas`` écarts types de la loi (dernier survivant pour un couple), bornée
-    par la fin de la table. Sert à dater un héritage de façon prudente pour
-    celui qui le reçoit : jamais avant la médiane (ADR 0009).
+    Âge médian de décès (dernier survivant pour un couple) et le dernier âge de
+    la table qui ne dépasse pas l'âge médian plus ``sigmas`` écarts types de la
+    loi. La vue partagée fixe le décès à ce second âge (ADR 0009).
 
     Raises:
         ValueError: ``sigmas`` négatif, ou voir :func:`survival_curve`.
@@ -223,16 +222,14 @@ def death_age_window(age: int, *, couple: bool, sigmas: float,
 
 
 def draw_death_ages(age: int, *, couple: bool, size: int, seed: int = 42,
-                    data: AgentData | None = None,
-                    window: tuple[int, int] | None = None) -> np.ndarray:
+                    data: AgentData | None = None) -> np.ndarray:
     """
     Âges de décès tirés dans la table de l'Insee (dernier survivant pour un
     couple, voir :func:`death_age_outlook`), un par scénario, graine fixe.
 
     On meurt à l'âge ``a`` avec la probabilité ``S(a) − S(a + 1)`` ; la
     probabilité d'être encore en vie à la fin de la table est comptée à son
-    dernier âge (:data:`RANDOM_GAPS`). Avec ``window`` (âges inclus, voir
-    :func:`death_age_window`), la loi est restreinte à ces âges.
+    dernier âge (:data:`RANDOM_GAPS`).
 
     Raises:
         ValueError: ``size`` inférieur à 1, ou voir :func:`survival_curve`.
@@ -242,15 +239,6 @@ def draw_death_ages(age: int, *, couple: bool, size: int, seed: int = 42,
     outlook = death_age_outlook(age, couple=couple, data=data)
     alive = outlook.alive
     probabilities = np.append(alive[:-1] - alive[1:], alive[-1])
-    if window is not None:
-        low, high = window
-        probabilities = np.where((outlook.ages >= low) & (outlook.ages <= high),
-                                 probabilities, 0.0)
-        if probabilities.sum() <= 0:
-            raise ValueError(
-                f"Fenêtre d'âges de décès {low}–{high} ans hors de la table depuis {age} "
-                "ans : donnez une fenêtre comprise entre l'âge actuel et 104 ans."
-            )
     rng = np.random.default_rng(seed)
     drawn: np.ndarray = rng.choice(outlook.ages, size=size,
                                    p=probabilities / probabilities.sum())
