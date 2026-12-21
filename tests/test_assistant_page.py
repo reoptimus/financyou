@@ -97,3 +97,18 @@ def test_chaque_valeur_est_montree_avec_sa_phrase() -> None:
     assert rows == [{"Valeur": "Âge", "Ce que vous avez dit": "j'ai 29 ans"},
                     {"Valeur": "Revenu net imposable (votre conjoint)",
                      "Ce que vous avez dit": "elle 28 000 €"}]
+
+
+def test_la_page_affiche_la_validation_rgpd_en_attente(monkeypatch: pytest.MonkeyPatch) -> None:
+    from financyou_assistant import KNOWN_GAPS
+
+    monkeypatch.setenv("FINANCYOU_ASSISTANT", "1")
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    app.session_state["page"] = "Assistant"
+    app.session_state["assistant_session"] = Session(FakeModel(CASE, IDEAL[CASE["id"]]))
+    app.session_state["assistant_chat"] = []
+    app.run()
+    assert not app.exception
+    shown = [w.value for w in app.warning]
+    assert any("juriste" in text for text in shown)
+    assert all(any(gap in text for text in shown) for gap in KNOWN_GAPS)
