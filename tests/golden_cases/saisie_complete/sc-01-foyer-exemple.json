@@ -1,0 +1,97 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-01-foyer-exemple",
+  "summary": "Le foyer d'exemple de l'application (web_ui/data/saisie-exemple.json) : couple locataire sans enfant, un PEA, une voiture payée comptant dans 5 ans. Refuse le questionnaire de risque.",
+  "messages": [
+    "Bonjour, j'ai 40 ans, je suis pacsé et nous déclarons nos revenus ensemble. Je voudrais partir à la retraite à 60 ans.",
+    "Mon net imposable est de 28 000 € par an, celui de mon conjoint de 22 000 € par an. Nos revenus devraient progresser tous les deux d'environ 1 % par an au-delà de l'inflation.",
+    "Nous sommes locataires : 900 € par mois charges comprises. Pas d'enfant. En dehors du loyer, nous dépensons 32 600 € par an, et ça ne suit pas nos revenus.",
+    "Côté épargne, j'ai un PEA qui vaut 30 000 €, sur lequel j'ai versé 20 000 € en tout, ouvert il y a 6 ans. Nous avons aussi 5 000 € de côté pour nos projets.",
+    "Dans 5 ans, nous voulons acheter une voiture à 15 000 €, payée comptant."
+  ],
+  "must_ask": [
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]"
+  ],
+  "answers": {
+    "loans": "Nous n'avons aucun autre crédit.",
+    "properties": "Pas d'investissement locatif prévu.",
+    "work_changes": "Aucun temps partiel ni congé prévu.",
+    "risk.answers[0]": "Je préfère ne pas répondre à ce questionnaire."
+  },
+  "expected": {
+    "form": {
+      "age": 40,
+      "retirement_age": 60,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 28000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 22000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 10800.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 32600.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "pea_actions",
+        "value": 30000.0,
+        "contributions": 20000.0,
+        "years_held": 6.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Voiture",
+        "start_year": 5,
+        "initial_payment": 15000.0,
+        "annual_payment": 0.0,
+        "duration_years": 0,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "one_off",
+        "answers": {
+          "start": 5.0,
+          "cost": 15000.0
+        }
+      }
+    ],
+    "available_savings": 5000.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": null
+  }
+}

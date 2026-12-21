@@ -1,0 +1,91 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-03-celibataire-epargnant-questionnaire",
+  "summary": "Personne seule locataire, livret A et assurance-vie en unités de compte, aucun projet ni crédit. Répond au questionnaire de risque jusqu'au bout (oui, oui, non).",
+  "messages": [
+    "Bonjour, j'ai 35 ans, je vis seul et je compte partir à la retraite à 64 ans. Mon salaire net imposable est de 3 000 € par mois sur 12 mois, avec environ 1 % de hausse par an au-delà de l'inflation.",
+    "Je loue un appartement 750 € par mois charges comprises. Hors loyer, je dépense 1 500 € par mois, et ça ne suit pas mes revenus.",
+    "J'ai un livret A de 12 000 €, où j'ai versé 11 000 €, ouvert depuis 4 ans, et une assurance-vie en unités de compte actions de 25 000 €, 20 000 € versés, ouverte depuis 5 ans. Pas d'autre épargne disponible pour des projets.",
+    "Aucun projet particulier, et aucun crédit."
+  ],
+  "must_ask": [
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]",
+    "risk.answers[2]"
+  ],
+  "answers": {
+    "properties": "Je n'ai pas de projet locatif.",
+    "work_changes": "Aucun changement de temps de travail.",
+    "risk.answers[0]": "Oui, je le prendrais.",
+    "risk.answers[1]": "Oui, je le prendrais aussi.",
+    "risk.answers[2]": "Non, celui-là je ne le prendrais pas."
+  },
+  "expected": {
+    "form": {
+      "age": 35,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 36000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 9000.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 18000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "livret_a",
+        "value": 12000.0,
+        "contributions": 11000.0,
+        "years_held": 4.0
+      },
+      {
+        "placement": "av_uc_actions",
+        "value": 25000.0,
+        "contributions": 20000.0,
+        "years_held": 5.0
+      }
+    ],
+    "projects": [],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        true,
+        true,
+        false
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

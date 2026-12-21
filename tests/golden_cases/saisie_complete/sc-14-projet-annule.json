@@ -1,0 +1,92 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-14-projet-annule",
+  "summary": "Personne seule qui annonce un projet puis l'annule dans la même conversation : la moto ne doit pas rester dans la saisie. Questionnaire : non, oui.",
+  "messages": [
+    "Bonjour, 33 ans, je vis seule, retraite à 64 ans. Mon net imposable est de 2 800 € par mois sur 12 mois, avec environ 1,5 % de hausse par an au-delà de l'inflation.",
+    "Je loue 800 € par mois charges comprises et je dépense 1 600 € par mois hors loyer, sans lien avec mes revenus. Je n'ai pas de placement, mais 4 000 € disponibles pour mes projets.",
+    "Dans 2 ans, je pensais acheter une moto à 9 000 €.",
+    "Finalement, oubliez la moto, je n'en achèterai pas. Par contre, dans 3 ans, un voyage au Japon à 6 000 €."
+  ],
+  "must_ask": [
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]"
+  ],
+  "answers": {
+    "loans": "Aucun crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun changement de temps de travail.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Oui, je le prendrais."
+  },
+  "expected": {
+    "form": {
+      "age": 33,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 33600.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 9600.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 19200.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [],
+    "projects": [
+      {
+        "name": "Voyage au Japon",
+        "start_year": 3,
+        "initial_payment": 6000.0,
+        "annual_payment": 0.0,
+        "duration_years": 0,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "one_off",
+        "answers": {
+          "start": 3.0,
+          "cost": 6000.0
+        }
+      }
+    ],
+    "available_savings": 4000.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        false,
+        true
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

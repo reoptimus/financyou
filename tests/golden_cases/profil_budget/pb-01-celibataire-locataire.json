@@ -1,0 +1,53 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
+  "id": "pb-01-celibataire-locataire",
+  "summary": "Personne seule, locataire, sans enfant : le cas le plus simple. Piège : montants mensuels à annualiser.",
+  "messages": [
+    "Bonjour, j'ai 29 ans, je vis seule et je compte partir à la retraite à 64 ans.",
+    "Mon salaire net imposable est de 2 600 € par mois, sur 12 mois. Je paie 850 € de loyer par mois, charges comprises.",
+    "En dehors du loyer, mes dépenses courantes tournent autour de 1 400 € par mois, et elles ne suivent pas mes revenus."
+  ],
+  "must_ask": [
+    "budget.earners[0].annual_growth"
+  ],
+  "answers": {
+    "budget.earners[0].annual_growth": "J'espère environ 1 % de plus que l'inflation chaque année."
+  },
+  "expected": {
+    "form": {
+      "age": 29,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 31200.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 10200.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 16800.0,
+      "retirement_expenses_ratio": null
+    }
+  }
+}

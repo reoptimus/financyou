@@ -1,0 +1,124 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-08-ehpad-et-voyage",
+  "summary": "Couple proche de la retraite : Ehpad de la mère dans 2 ans (enjeu indispensable proposé par le modèle), voyage facultatif l'an prochain. Questionnaire : non, non, oui.",
+  "messages": [
+    "Bonjour, j'ai 60 ans, je suis mariée et nous déclarons ensemble. Je partirai à la retraite à 63 ans.",
+    "Mon net imposable est de 45 000 € par an, celui de mon mari de 20 000 € par an ; ni l'un ni l'autre n'augmentera plus que l'inflation.",
+    "Nous sommes propriétaires, sans crédit, d'une maison estimée à 250 000 €. Pas d'enfant à charge. Nous dépensons 2 600 € par mois, et ça ne suit pas nos revenus.",
+    "Ma mère entrera en Ehpad dans 2 ans ; il restera environ 1 500 € par mois à notre charge, pendant 4 ans. Nous aimerions aussi faire un voyage de 8 000 € l'an prochain, mais c'est facultatif.",
+    "Nous avons une assurance-vie en fonds euros de 120 000 €, 100 000 € versés, ouverte depuis 15 ans, et 20 000 € disponibles pour nos projets."
+  ],
+  "must_ask": [
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]",
+    "risk.answers[2]"
+  ],
+  "answers": {
+    "loans": "Aucun crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun changement de temps de travail d'ici la retraite.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Non.",
+    "risk.answers[2]": "Oui, celui-là oui."
+  },
+  "expected": {
+    "form": {
+      "age": 60,
+      "retirement_age": 63,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 45000.0,
+          "annual_growth": 0.0,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 20000.0,
+          "annual_growth": 0.0,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 250000.0,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 31200.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "av_fonds_euros",
+        "value": 120000.0,
+        "contributions": 100000.0,
+        "years_held": 15.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Ehpad de ma mère",
+        "start_year": 2,
+        "initial_payment": 18000.0,
+        "annual_payment": 18000.0,
+        "duration_years": 3,
+        "resale": 0.0,
+        "funding_priority": "essential",
+        "template": "care_home",
+        "answers": {
+          "start": 2.0,
+          "monthly": 1500.0,
+          "years": 4.0
+        }
+      },
+      {
+        "name": "Voyage",
+        "start_year": 1,
+        "initial_payment": 8000.0,
+        "annual_payment": 0.0,
+        "duration_years": 0,
+        "resale": 0.0,
+        "funding_priority": "optional",
+        "template": "one_off",
+        "answers": {
+          "start": 1.0,
+          "cost": 8000.0
+        }
+      }
+    ],
+    "available_savings": 20000.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        false,
+        false,
+        true
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

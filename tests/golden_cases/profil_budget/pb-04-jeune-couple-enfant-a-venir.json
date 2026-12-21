@@ -1,0 +1,67 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
+  "id": "pb-04-jeune-couple-enfant-a-venir",
+  "summary": "Jeune couple locataire, un enfant en bas âge et un à venir. Pièges : frais de garde annualisés, enfant à venir (arrivée dans un an, pas un âge), plafond d'actions.",
+  "messages": [
+    "J'ai 32 ans, je suis en couple (on déclare ensemble), retraite prévue à 64 ans.",
+    "Je gagne 34 000 € net imposable par an avec environ 2 % de hausse par an en plus de l'inflation ; mon conjoint 29 000 € avec 1 %.",
+    "On loue un appartement 1 100 € par mois charges comprises.",
+    "Notre fille a 2 ans et on attend un deuxième enfant pour l'an prochain. On les considère à charge jusqu'à 20 ans. La crèche nous coûte 600 € par mois.",
+    "Hors loyer on dépense 2 300 € par mois ; nos dépenses ne suivent pas nos revenus.",
+    "Et je ne veux pas plus de 60 % d'actions dans mon épargne."
+  ],
+  "must_ask": [],
+  "answers": {},
+  "expected": {
+    "form": {
+      "age": 32,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": 0.6,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 34000.0,
+          "annual_growth": 0.02,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 29000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 13200.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [
+        18
+      ],
+      "children_ages": [
+        2
+      ],
+      "children_end_age": 20,
+      "future_children": [
+        {
+          "arrival_year": 1,
+          "dependent_years": 20
+        }
+      ],
+      "childcare_cost": 7200.0,
+      "expenses_follow_income": false,
+      "current_expenses": 27600.0,
+      "retirement_expenses_ratio": null
+    }
+  }
+}

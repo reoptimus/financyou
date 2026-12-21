@@ -1,0 +1,70 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-11-rien-a-declarer",
+  "summary": "Jeune personne seule sans épargne, sans projet, sans crédit, sans investissement locatif ni changement de temps de travail. Questionnaire : oui, non.",
+  "messages": [
+    "Bonjour, j'ai 26 ans, je vis seul et je partirai à la retraite à 64 ans. Mon net imposable est de 2 100 € par mois sur 12 mois, avec environ 2 % de hausse par an au-delà de l'inflation.",
+    "Je loue un studio 650 € par mois charges comprises, et je dépense 1 100 € par mois hors loyer, sans lien avec mes revenus.",
+    "Je n'ai aucune épargne, aucun projet, aucun crédit, pas d'investissement locatif, et aucun changement de temps de travail prévu."
+  ],
+  "must_ask": [
+    "risk.answers[0]",
+    "risk.answers[1]"
+  ],
+  "answers": {
+    "risk.answers[0]": "Oui, je le prendrais.",
+    "risk.answers[1]": "Non, je ne le prendrais pas."
+  },
+  "expected": {
+    "form": {
+      "age": 26,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 25200.0,
+          "annual_growth": 0.02,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 7800.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 13200.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [],
+    "projects": [],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        true,
+        false
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

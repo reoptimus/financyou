@@ -1,0 +1,152 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-02-foyer-complexe",
+  "summary": "Le foyer complexe de l'application (web_ui/data/saisie-foyer-complexe.json) : couple propriétaire avec crédit, deux enfants qui feront des études, PEA et assurance-vie, résidence secondaire non louée à crédit, année sabbatique. Refuse le questionnaire.",
+  "messages": [
+    "Bonjour. J'ai 47 ans, je suis marié et nous déclarons ensemble. Je compte partir à la retraite à 64 ans.",
+    "Mon net imposable annuel est de 51 300 €, celui de ma femme de 42 000 €. Les deux progressent d'environ 1,5 % par an au-delà de l'inflation.",
+    "Nous sommes propriétaires de notre maison, estimée à 420 000 €. Il nous reste 11 ans de crédit, 1 450 € par mois à 1,6 %.",
+    "Nos deux enfants ont 12 et 16 ans ; ils resteront à charge jusqu'à 23 ans. Hors crédit, nous dépensons 48 000 € par an, et ces dépenses ne suivent pas nos revenus.",
+    "Nous avons un PEA de 60 000 € (40 000 € versés, ouvert depuis 8 ans) et une assurance-vie en fonds euros de 50 000 € (42 000 € versés, ouverte depuis 10 ans). Nous avons aussi 40 000 € disponibles pour nos projets.",
+    "Chaque enfant fera un bac+5, à 10 000 € par an pendant 5 ans : les études de l'aîné commencent dans 2 ans, celles du cadet dans 6 ans.",
+    "Dans 7 ans, nous voulons acheter une résidence secondaire neuve : 250 000 €, soit 268 750 € frais compris, avec 45 000 € d'apport et un crédit sur 20 ans à 3,8 %. Nous ne la louerons pas. Ses charges, environ 5 000 € par an, suivront l'inflation.",
+    "Enfin, je prendrai une année sabbatique, sans salaire, dans 5 ans."
+  ],
+  "must_ask": [
+    "loans",
+    "risk.answers[0]"
+  ],
+  "answers": {
+    "loans": "Aucun autre crédit que celui de la maison.",
+    "risk.answers[0]": "Je ne souhaite pas répondre à ces questions."
+  },
+  "expected": {
+    "form": {
+      "age": 47,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 51300.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 42000.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 420000.0,
+        "loan": {
+          "annual_payment": 17400.0,
+          "rate": 0.016,
+          "years_left": 11
+        }
+      },
+      "dependent_years": [
+        11,
+        7
+      ],
+      "children_ages": [
+        12,
+        16
+      ],
+      "children_end_age": 23,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 48000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "pea_actions",
+        "value": 60000.0,
+        "contributions": 40000.0,
+        "years_held": 8.0
+      },
+      {
+        "placement": "av_fonds_euros",
+        "value": 50000.0,
+        "contributions": 42000.0,
+        "years_held": 10.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Études de l'aîné",
+        "start_year": 2,
+        "initial_payment": 10000.0,
+        "annual_payment": 10000.0,
+        "duration_years": 4,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "studies",
+        "answers": {
+          "start": 2.0,
+          "annual_cost": 10000.0,
+          "years": 5.0
+        }
+      },
+      {
+        "name": "Études du cadet",
+        "start_year": 6,
+        "initial_payment": 10000.0,
+        "annual_payment": 10000.0,
+        "duration_years": 4,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "studies",
+        "answers": {
+          "start": 6.0,
+          "annual_cost": 10000.0,
+          "years": 5.0
+        }
+      }
+    ],
+    "available_savings": 40000.0,
+    "loans": [],
+    "properties": [
+      {
+        "name": "Résidence secondaire",
+        "price": 268750.0,
+        "down_payment": 45000.0,
+        "loan_rate": 0.038,
+        "loan_years": 20,
+        "gross_yield": 0.0,
+        "collected_share": 1.0,
+        "annual_charges": 5000.0,
+        "rent_growth": 0.0,
+        "purchase_year": 7,
+        "market_value": 250000.0,
+        "landlord_status": null,
+        "housing_type": "new"
+      }
+    ],
+    "work_changes": [
+      {
+        "name": "Année sabbatique",
+        "earner": 0,
+        "start_year": 5,
+        "years": 1,
+        "worked_share": 0.0
+      }
+    ],
+    "rental_regime": "micro_foncier",
+    "risk": null
+  }
+}

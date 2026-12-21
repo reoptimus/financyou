@@ -1,0 +1,124 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-12-scpi-et-bateau",
+  "summary": "Couple aisé propriétaire sans crédit : SCPI en direct et en assurance-vie, obligations en compte-titres, bateau avec entretien et revente. Questionnaire : non, non, non.",
+  "messages": [
+    "Bonjour, j'ai 52 ans, je suis marié et nous déclarons ensemble ; retraite à 62 ans.",
+    "Je gagne 70 000 € net imposable par an, avec 1 % de hausse par an au-delà de l'inflation ; ma femme gagne 35 000 € par an, avec 0,5 % de hausse.",
+    "Nous sommes propriétaires, sans crédit, d'un appartement estimé à 600 000 €. Pas d'enfant à charge. Nous dépensons 5 000 € par mois, sans lien avec nos revenus.",
+    "Nos placements : des SCPI en direct pour 50 000 €, 50 000 € versés, depuis 6 ans ; des SCPI en assurance-vie pour 30 000 €, 28 000 € versés, depuis 4 ans ; des obligations en compte-titres pour 10 000 €, 10 000 € versés, depuis 2 ans. Et 15 000 € disponibles pour nos projets.",
+    "Dans 2 ans, nous achèterons un bateau à 60 000 €, avec 4 000 € d'entretien par an ; nous le garderons 10 ans puis le revendrons 25 000 €."
+  ],
+  "must_ask": [
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]",
+    "risk.answers[2]"
+  ],
+  "answers": {
+    "loans": "Aucun crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun changement de temps de travail.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Non.",
+    "risk.answers[2]": "Non plus."
+  },
+  "expected": {
+    "form": {
+      "age": 52,
+      "retirement_age": 62,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 70000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 35000.0,
+          "annual_growth": 0.005,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 600000.0,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 60000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "scpi_direct",
+        "value": 50000.0,
+        "contributions": 50000.0,
+        "years_held": 6.0
+      },
+      {
+        "placement": "av_scpi",
+        "value": 30000.0,
+        "contributions": 28000.0,
+        "years_held": 4.0
+      },
+      {
+        "placement": "cto_obligations",
+        "value": 10000.0,
+        "contributions": 10000.0,
+        "years_held": 2.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Bateau",
+        "start_year": 2,
+        "initial_payment": 60000.0,
+        "annual_payment": 4000.0,
+        "duration_years": 10,
+        "resale": 25000.0,
+        "funding_priority": null,
+        "template": "upkeep",
+        "answers": {
+          "start": 2.0,
+          "cost": 60000.0,
+          "upkeep": 4000.0,
+          "years": 10.0,
+          "resale": 25000.0
+        }
+      }
+    ],
+    "available_savings": 15000.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        false,
+        false,
+        false
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

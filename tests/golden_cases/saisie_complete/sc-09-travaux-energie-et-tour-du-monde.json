@@ -1,0 +1,127 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-09-travaux-energie-et-tour-du-monde",
+  "summary": "Personne seule propriétaire avec crédit et un enfant : pompe à chaleur l'an prochain (économie annuelle), tour du monde jugé indispensable. Questionnaire : oui, oui, oui.",
+  "messages": [
+    "Bonjour, j'ai 45 ans, je vis seule avec ma fille de 10 ans, qui sera à charge jusqu'à 18 ans. Retraite à 64 ans.",
+    "Mon net imposable est de 38 000 € par an, avec 1 % de hausse par an au-delà de l'inflation.",
+    "Je suis propriétaire, ma maison vaut environ 280 000 € ; il me reste 15 ans de crédit, 900 € par mois à 2 %. Hors crédit, je dépense 2 200 € par mois, et mes dépenses suivent mes revenus.",
+    "J'ai un livret A de 10 000 €, 10 000 € versés, ouvert depuis 8 ans, et 10 000 € de côté pour mes projets.",
+    "L'an prochain, je fais poser une pompe à chaleur à 14 000 €, qui me fera économiser 1 200 € par an pendant 15 ans. Et dans 4 ans, un tour du monde à 20 000 € : pour moi, c'est indispensable."
+  ],
+  "must_ask": [
+    "loans",
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]",
+    "risk.answers[2]"
+  ],
+  "answers": {
+    "loans": "Pas d'autre crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Aucun.",
+    "risk.answers[0]": "Oui, je le prendrais.",
+    "risk.answers[1]": "Oui, encore.",
+    "risk.answers[2]": "Oui, toujours."
+  },
+  "expected": {
+    "form": {
+      "age": 45,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": false,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 38000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 280000.0,
+        "loan": {
+          "annual_payment": 10800.0,
+          "rate": 0.02,
+          "years_left": 15
+        }
+      },
+      "dependent_years": [
+        8
+      ],
+      "children_ages": [
+        10
+      ],
+      "children_end_age": 18,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": true,
+      "current_expenses": 26400.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "livret_a",
+        "value": 10000.0,
+        "contributions": 10000.0,
+        "years_held": 8.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Pompe à chaleur",
+        "start_year": 1,
+        "initial_payment": 14000.0,
+        "annual_payment": -1200.0,
+        "duration_years": 15,
+        "resale": 0.0,
+        "funding_priority": null,
+        "template": "energy_works",
+        "answers": {
+          "start": 1.0,
+          "cost": 14000.0,
+          "saving": 1200.0,
+          "years": 15.0
+        }
+      },
+      {
+        "name": "Tour du monde",
+        "start_year": 4,
+        "initial_payment": 20000.0,
+        "annual_payment": 0.0,
+        "duration_years": 0,
+        "resale": 0.0,
+        "funding_priority": "essential",
+        "template": "one_off",
+        "answers": {
+          "start": 4.0,
+          "cost": 20000.0
+        }
+      }
+    ],
+    "available_savings": 10000.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        true,
+        true,
+        true
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

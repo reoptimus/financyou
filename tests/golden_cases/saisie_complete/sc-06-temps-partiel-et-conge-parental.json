@@ -1,0 +1,113 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-06-temps-partiel-et-conge-parental",
+  "summary": "Couple locataire qui attend un enfant : congé parental à mi-temps de la conjointe, puis temps partiel à 80 % de l'utilisateur. Questionnaire : oui, non.",
+  "messages": [
+    "Bonjour ! J'ai 31 ans, je suis pacsé, nous déclarons ensemble, et je vise la retraite à 64 ans.",
+    "Je gagne 32 000 € net imposable par an, ma conjointe 30 000 €. Tous deux, environ 1,5 % de hausse par an au-delà de l'inflation.",
+    "Nous louons 1 000 € par mois charges comprises. Notre premier enfant arrive l'an prochain et restera à charge jusqu'à 20 ans ; la crèche coûtera 500 € par mois. Hors loyer, nous dépensons 2 000 € par mois, sans lien avec nos revenus.",
+    "Ma conjointe prendra un congé parental à mi-temps l'an prochain, pendant 2 ans. Puis je passerai à 80 % dans 3 ans, pendant 3 ans.",
+    "Nous avons un livret A de 15 000 €, 14 000 € versés, ouvert depuis 7 ans."
+  ],
+  "must_ask": [
+    "available_savings",
+    "projects",
+    "loans",
+    "properties",
+    "risk.answers[0]",
+    "risk.answers[1]"
+  ],
+  "answers": {
+    "available_savings": "Rien d'autre de disponible pour des projets.",
+    "projects": "Pas d'autre projet.",
+    "loans": "Aucun crédit.",
+    "properties": "Pas d'investissement locatif.",
+    "risk.answers[0]": "Oui, je le prendrais.",
+    "risk.answers[1]": "Non, je ne le prendrais pas."
+  },
+  "expected": {
+    "form": {
+      "age": 31,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 32000.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 30000.0,
+          "annual_growth": 0.015,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 12000.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": 20,
+      "future_children": [
+        {
+          "arrival_year": 1,
+          "dependent_years": 20
+        }
+      ],
+      "childcare_cost": 6000.0,
+      "expenses_follow_income": false,
+      "current_expenses": 24000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "livret_a",
+        "value": 15000.0,
+        "contributions": 14000.0,
+        "years_held": 7.0
+      }
+    ],
+    "projects": [],
+    "available_savings": 0.0,
+    "loans": [],
+    "properties": [],
+    "work_changes": [
+      {
+        "name": "Congé parental",
+        "earner": 1,
+        "start_year": 1,
+        "years": 2,
+        "worked_share": 0.5
+      },
+      {
+        "name": "Temps partiel",
+        "earner": 0,
+        "start_year": 3,
+        "years": 3,
+        "worked_share": 0.8
+      }
+    ],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        true,
+        false
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

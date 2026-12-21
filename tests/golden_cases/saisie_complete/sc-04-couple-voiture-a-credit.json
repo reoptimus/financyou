@@ -1,0 +1,121 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-20",
+  "id": "sc-04-couple-voiture-a-credit",
+  "summary": "Couple locataire avec un enfant : achat d'une voiture à crédit dans 3 ans, crédit à la consommation en cours, livret A. Questionnaire : non, non, non.",
+  "messages": [
+    "Bonjour, j'ai 38 ans, je suis mariée et nous déclarons ensemble. Retraite visée à 64 ans.",
+    "Je gagne 40 000 € net imposable par an, mon mari 30 000 € par an. Pour nous deux, environ 1 % de hausse par an au-delà de l'inflation.",
+    "Nous louons 1 200 € par mois charges comprises. Notre fils a 5 ans et restera à charge jusqu'à 20 ans. Hors loyer et crédit, nous dépensons 2 500 € par mois, sans que ça suive nos revenus.",
+    "Nous avons un livret A de 8 000 €, 8 000 € versés au total, ouvert il y a 10 ans, et 3 000 € disponibles pour nos projets.",
+    "Dans 3 ans, nous achèterons une voiture de 20 000 €, entièrement à crédit sur 4 ans à 5 %. Nous remboursons déjà un crédit à la consommation de 180 € par mois à 6 %, pendant encore 3 ans."
+  ],
+  "must_ask": [
+    "properties",
+    "work_changes",
+    "risk.answers[0]",
+    "risk.answers[1]",
+    "risk.answers[2]"
+  ],
+  "answers": {
+    "properties": "Pas d'investissement locatif.",
+    "work_changes": "Pas de temps partiel ni de congé prévu.",
+    "risk.answers[0]": "Non, je ne le prendrais pas.",
+    "risk.answers[1]": "Non plus.",
+    "risk.answers[2]": "Non, toujours pas."
+  },
+  "expected": {
+    "form": {
+      "age": 38,
+      "retirement_age": 64,
+      "death_age": null,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 40000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        },
+        {
+          "taxable_income": 30000.0,
+          "annual_growth": 0.01,
+          "retirement_year": null,
+          "replacement_rate": null
+        }
+      ],
+      "rent": 14400.0,
+      "home": {
+        "owner": false,
+        "value": null,
+        "loan": null
+      },
+      "dependent_years": [
+        15
+      ],
+      "children_ages": [
+        5
+      ],
+      "children_end_age": 20,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 30000.0,
+      "retirement_expenses_ratio": null
+    },
+    "holdings": [
+      {
+        "placement": "livret_a",
+        "value": 8000.0,
+        "contributions": 8000.0,
+        "years_held": 10.0
+      }
+    ],
+    "projects": [
+      {
+        "name": "Voiture",
+        "start_year": 3,
+        "initial_payment": 0.0,
+        "annual_payment": 5640.236652069251,
+        "duration_years": 4,
+        "resale": 0.0,
+        "fixed_annual_payment": true,
+        "funding_priority": null,
+        "template": "loan",
+        "answers": {
+          "start": 3.0,
+          "principal": 20000.0,
+          "rate": 5.0,
+          "years": 4.0
+        }
+      }
+    ],
+    "available_savings": 3000.0,
+    "loans": [
+      {
+        "name": "Crédit à la consommation",
+        "annual_payment": 2160.0,
+        "rate": 0.06,
+        "years_left": 3
+      }
+    ],
+    "properties": [],
+    "work_changes": [],
+    "rental_regime": "micro_foncier",
+    "risk": {
+      "answers": [
+        false,
+        false,
+        false
+      ],
+      "manual": null,
+      "retirement_profile": null
+    }
+  }
+}

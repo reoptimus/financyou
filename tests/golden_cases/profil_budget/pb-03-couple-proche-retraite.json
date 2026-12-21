@@ -1,0 +1,58 @@
+{
+  "format": "financyou-cas-d-or/1",
+  "status": "validated",
+  "validated_by": "seb (reoptimus), 2026-12-14",
+  "id": "pb-03-couple-proche-retraite",
+  "summary": "Couple proche de la retraite, projection au-delà de la retraite. Pièges : années avant la retraite de chacun (et non âges), taux de remplacement en fraction, dépenses à la retraite.",
+  "messages": [
+    "J'ai 58 ans, ma compagne 60 ; nous sommes pacsés et déclarons ensemble.",
+    "Je pars à la retraite à 62 ans, elle dans deux ans. Je voudrais projeter jusqu'à mes 90 ans.",
+    "Je touche 42 000 € net imposable par an, elle 28 000 €. Nos revenus n'augmenteront plus d'ici la retraite.",
+    "D'après info-retraite, ma pension fera environ 55 % de mon dernier revenu, la sienne 60 %.",
+    "Nous sommes propriétaires de notre appartement, sans crédit, estimé à 300 000 €. Pas d'enfant à charge.",
+    "Nos dépenses courantes sont de 30 000 € par an. À la retraite, nous pensons dépenser 20 % de moins."
+  ],
+  "must_ask": [],
+  "answers": {},
+  "expected": {
+    "form": {
+      "age": 58,
+      "retirement_age": 62,
+      "death_age": 90,
+      "death_age_random": false,
+      "couple": true,
+      "max_equity": null,
+      "min_bond": null
+    },
+    "budget": {
+      "earners": [
+        {
+          "taxable_income": 42000.0,
+          "annual_growth": 0.0,
+          "retirement_year": 4,
+          "replacement_rate": 0.55
+        },
+        {
+          "taxable_income": 28000.0,
+          "annual_growth": 0.0,
+          "retirement_year": 2,
+          "replacement_rate": 0.6
+        }
+      ],
+      "rent": 0.0,
+      "home": {
+        "owner": true,
+        "value": 300000.0,
+        "loan": null
+      },
+      "dependent_years": [],
+      "children_ages": [],
+      "children_end_age": null,
+      "future_children": [],
+      "childcare_cost": null,
+      "expenses_follow_income": false,
+      "current_expenses": 30000.0,
+      "retirement_expenses_ratio": 0.8
+    }
+  }
+}
