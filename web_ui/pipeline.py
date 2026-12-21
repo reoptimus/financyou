@@ -34,7 +34,7 @@ from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
 )
-from investment_calculator.modules.family_view import FamilyView
+from investment_calculator.modules.family_view import FamilyView, uncovered_by_year
 from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
@@ -910,6 +910,7 @@ def run_projection(
     macro_scenario: MacroScenario | None = None,
     scenario_years: int | None = None,
     care_home_until_end: bool = False,
+    shortfall_years: bool = False,
     scenario_inflows: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """
@@ -947,10 +948,12 @@ def run_projection(
 
     ``care_home_until_end`` prolonge chaque séjour en maison de retraite de son
     âge d'entrée jusqu'à la fin de la projection, l'âge du décès (vue partagée,
-    ADR 0009). ``scenario_inflows`` (index
-    ``scenario_id``, colonnes ``year`` et ``amount`` en euros d'aujourd'hui)
-    ajoute dans chaque scénario un apport à sa propre date, placé jusqu'à
-    l'horizon (:func:`plan_tranches`).
+    ADR 0009). ``scenario_inflows`` (index ``scenario_id``, colonnes ``year``
+    et ``amount`` en euros d'aujourd'hui) ajoute dans chaque scénario des
+    sommes reçues (positives) ou payées (négatives) à leur propre date
+    (:func:`plan_tranches`). ``shortfall_years`` ajoute
+    ``results['shortfall_by_year']`` : le reste à charge du foyer, par scénario
+    et par année, en euros d'aujourd'hui (:func:`uncovered_by_year`).
 
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
@@ -1170,6 +1173,17 @@ def run_projection(
         # Le gain de l'optimisation se mesure au dernier âge, pas à l'âge tiré.
         results['transmission_before_heirs'] = None
         results['death_draw_gaps'] = RANDOM_GAPS
+    if shortfall_years:
+        # Ce que ni les placements ni l'immobilier ne couvrent, année par année :
+        # le reste à charge qu'un proche paierait (ADR 0009).
+        ids = plan['scenario_ids']
+        homes = (None if budget is None else real_estate_paths(
+            budget, scenario_results['scenarios'], horizon, inflation,
+            scenario_results.get('valuation')))
+        results['shortfall_by_year'] = uncovered_by_year(
+            plan['value_paths'], todays['price_index'],
+            None if homes is None else homes.loc[ids].to_numpy(),
+        )
     return results
 
 
@@ -1197,7 +1211,8 @@ def sharing_form(form: Mapping[str, Any]) -> dict[str, Any]:
     Profil de la projection qui produit une vue partagée (ADR 0009) : la
     projection va jusqu'à l'âge de décès fixé par :func:`death_age_window`
     (médiane plus ``DEATH_AGE_SIGMAS`` écart type), le même dans tous les
-    scénarios. À passer à :func:`run_projection` avec ``care_home_until_end``.
+    scénarios. À passer à :func:`run_projection` avec ``care_home_until_end`` et
+    ``shortfall_years``.
 
     Raises:
         ValueError: la table de l'Insee ne couvre pas l'âge saisi.
@@ -1211,27 +1226,30 @@ def shared_view(results: Mapping[str, Any], *, age: int, couple: bool,
                 today: date) -> FamilyView:
     """
     Vue partagée d'une projection calculée sur la durée commune, jusqu'à l'âge
-    de décès de :func:`sharing_form`.
+    de décès de :func:`sharing_form`, avec ``shortfall_years`` : ce que les
+    enfants recevraient (s'il y en a) et le reste à charge année par année.
 
     Raises:
-        ValueError: projection sans enfant, ou calculée sur une autre durée.
+        ValueError: projection calculée sur une autre durée, ou sans le reste
+            à charge par année.
     """
-    if results.get('transmission') is None:
-        raise ValueError(
-            "Rien à partager : la vue montre ce que vos enfants recevraient. Indiquez "
-            "vos enfants au Budget, puis relancez."
-        )
     metadata = results['scenarios']['metadata']
     if metadata.get('generated_horizon') != FAMILY_SCENARIO_YEARS:
         raise ValueError(
             f"Projection calculée sur {metadata.get('generated_horizon')} ans de scénarios "
             f"au lieu de {FAMILY_SCENARIO_YEARS} : relancez-la sur la durée commune."
         )
+    if results.get('shortfall_by_year') is None:
+        raise ValueError("Vue sans reste à charge par année : relancez la projection avec "
+                         "shortfall_years=True.")
     plan = results['plan']
+    horizon = int(plan['horizon'])
+    by_year = np.zeros((len(plan['scenario_ids']), FAMILY_SCENARIO_YEARS + 1))
+    by_year[:, :horizon + 1] = results['shortfall_by_year']
     return FamilyView.from_transmission(
-        transmission=results['transmission'], scenario_ids=plan['scenario_ids'],
-        transmission_year=int(plan['horizon']), metadata=metadata,
-        created_on=today, author_age=int(age), end_age=int(age) + int(plan['horizon']),
+        transmission=results.get('transmission'), scenario_ids=plan['scenario_ids'],
+        transmission_year=horizon, metadata=metadata, shortfall_by_year=by_year,
+        created_on=today, author_age=int(age), end_age=int(age) + horizon,
         scenario_years=FAMILY_SCENARIO_YEARS,
         tax_regime_id=load_placement_catalog(results['catalog']).regime.id,
         couple=bool(couple),
@@ -1255,29 +1273,51 @@ def check_view(view: FamilyView, *, num_scenarios: int, catalog_id: str,
     )
 
 
-def inheritance_inflows(view: FamilyView, horizon: int) -> tuple[pd.DataFrame, dict[str, Any]]:
+def family_flows(view: FamilyView, horizon: int, *,
+                 from_parents: bool) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
-    Héritage attendu, scénario par scénario (ADR 0009) : dans chaque scénario,
-    ce que reçoit un enfant, l'année du décès tiré dans ce scénario.
+    Ce qu'une vue associée apporte à la projection d'un proche (ADR 0009),
+    scénario par scénario : l'héritage, si la vue est celle de ses parents,
+    reçu l'année de la transmission ; et le reste à charge de l'auteur de la
+    vue, payé l'année où il apparaît, quel que soit le lien.
 
     Returns:
-        Les apports (index ``scenario_id``, colonnes ``year`` et ``amount`` en
-        euros d'aujourd'hui) pour :func:`run_projection`, et pour l'affichage :
-        ``within`` (part des scénarios où l'héritage arrive pendant la
-        projection), ``median_amount`` (montant médian quand il arrive),
-        ``first_year``, ``median_year`` et ``last_year``.
+        Les sommes (index ``scenario_id``, colonnes ``year`` et ``amount`` en
+        euros d'aujourd'hui, positives reçues, négatives payées) pour
+        :func:`run_projection` ; et pour l'affichage : ``inheritance`` (``None``
+        si la vue n'est pas celle des parents, sinon ``within``,
+        ``median_amount``, ``median_year``) et ``cost`` (``share`` des
+        scénarios où un reste à charge est payé pendant la projection,
+        ``median_total`` parmi eux, ``first_year`` médiane, ``beyond`` part des
+        scénarios où une partie tombe après la fin de la projection).
     """
-    years = np.asarray(view.transmission_years, dtype=int)
-    amounts = np.where(years >= 0, np.asarray(view.net_per_child, dtype=float), 0.0)
-    table = pd.DataFrame({'year': years, 'amount': amounts},
-                         index=pd.Index(view.scenario_ids, name='scenario_id'))
-    received = years >= 0
-    within = received & (years <= horizon) & (amounts > 0)
-    info: dict[str, Any] = {
-        'within': float(within.mean()),
-        'median_amount': float(np.median(amounts[within])) if within.any() else 0.0,
-        'first_year': int(years[received].min()) if received.any() else None,
-        'median_year': int(np.median(years[received])) if received.any() else None,
-        'last_year': int(years[received].max()) if received.any() else None,
+    ids = pd.Index(view.scenario_ids, name='scenario_id')
+    parts = []
+    inheritance = None
+    if from_parents:
+        years = np.asarray(view.transmission_years, dtype=int)
+        amounts = np.where(years >= 0, np.asarray(view.net_per_child, dtype=float), 0.0)
+        parts.append(pd.DataFrame({'year': years, 'amount': amounts}, index=ids))
+        received = years >= 0
+        within = received & (years <= horizon) & (amounts > 0)
+        inheritance = {
+            'within': float(within.mean()),
+            'median_amount': float(np.median(amounts[within])) if within.any() else 0.0,
+            'median_year': int(np.median(years[received])) if received.any() else None,
+        }
+    by_year = np.asarray(view.shortfall_by_year, dtype=float)
+    rows, cols = np.nonzero(by_year)
+    parts.append(pd.DataFrame({'year': cols, 'amount': -by_year[rows, cols]},
+                              index=ids[rows]))
+    inside = by_year[:, :horizon + 1].sum(axis=1)
+    paid = inside > 0
+    first = [int(np.flatnonzero(row)[0]) for row in by_year[paid, :horizon + 1]]
+    cost = {
+        'share': float(paid.mean()),
+        'median_total': float(np.median(inside[paid])) if paid.any() else 0.0,
+        'first_year': int(np.median(first)) if first else None,
+        'beyond': float((by_year[:, horizon + 1:].sum(axis=1) > 0).mean()),
     }
-    return table, info
+    table = pd.concat(parts)
+    table.index.name = 'scenario_id'
+    return table, {'inheritance': inheritance, 'cost': cost}

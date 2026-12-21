@@ -126,8 +126,9 @@ class TranchePlanSimulation:
     # enveloppe -> versements par date, [années + 1]).
     withdrawn_premiums: list[tuple[int, dict[str, np.ndarray]]] = field(
         repr=False, default_factory=list)
-    # Apports propres à chaque scénario (héritage, ADR 0009) : année -> euros
-    # courants, [scénarios] ; placés de leur année à l'horizon.
+    # Sommes propres à chaque scénario (ADR 0009) : année -> euros courants,
+    # [scénarios] ; reçues (héritage) placées, payées (reste à charge d'un
+    # proche) prélevées, de leur année à l'horizon.
     inflows: dict[int, np.ndarray] = field(repr=False, default_factory=dict)
 
     def statistics(self) -> dict[str, object]:
@@ -238,11 +239,14 @@ def simulate_tranche_plan(
             (:func:`tranche_metrics.tranche_waterfall`), jamais à une projection.
             Les tranches gardées jusqu'à l'horizon suivent la clé ``None`` de
             ``weights_by_withdrawal`` si elle existe (ADR 0007).
-        scenario_inflows: année -> apport en euros courants de chaque scénario
-            (ordre de GSE+), placé de cette année à l'horizon selon la
-            répartition de la durée restante, comme le surplus d'un retrait
-            (ADR 0009). La durée ``horizon − année`` doit figurer dans
-            ``weights_by_horizon`` ; un apport de l'horizon n'est pas placé.
+        scenario_inflows: année -> somme en euros courants de chaque scénario
+            (ordre de GSE+) : reçue si positive, placée de cette année à
+            l'horizon selon la répartition de la durée restante ; payée si
+            négative, prélevée de la même façon sans frais d'entrée ; comme le
+            surplus ou le déficit d'un retrait (ADR 0009). La durée
+            ``horizon − année`` doit figurer dans ``weights_by_horizon`` ; une
+            somme de l'horizon n'est ni placée ni prélevée : elle s'ajoute au
+            liquide.
 
     Raises:
         ValueError: aucune tranche, horizons différents, durée sans répartition,

@@ -61,8 +61,8 @@ from web_ui.pipeline import (
     build_property,
     check_view,
     dependent_years_from_ages,
+    family_flows,
     future_children,
-    inheritance_inflows,
     resampling_batches,
     run_projection,
     shared_view,
@@ -1325,7 +1325,8 @@ def display_results(results):
             st.markdown(unit_explanation(plan, age=age))
     st.markdown(f'<div class="fy-facts">{facts_html(results)}</div>', unsafe_allow_html=True)
     if results.get('family_link') is not None:
-        st.info(family_inflow_text(results['family_link'], age=age))
+        st.info(family_inflow_text(results['family_link'], age=age,
+                                   from_parents=results['family_link']['from_parents']))
     with st.container(horizontal=True):
         if not is_stale(results):
             st.download_button("Télécharger le bilan (PDF)", data=report_bytes(results),
@@ -1430,8 +1431,9 @@ def display_transmission(heirs, *, age, horizon, couple, before=None, draw=None)
 
 def render_family_link():
     """
-    Associer la vue partagée d'un proche (ADR 0009) : la lire, et choisir de
-    compter ou non l'héritage attendu dans le calcul.
+    Associer la vue partagée d'un proche (ADR 0009) : la lire, dire de qui elle
+    vient, et choisir de compter ou non dans le calcul l'héritage attendu et le
+    reste à charge de ce proche.
     """
     link = st.session_state.family_link
     title = ("Famille : vue d'un proche associée" if link is not None
@@ -1441,8 +1443,9 @@ def render_family_link():
             st.caption(
                 "Un parent, un conjoint ou un enfant peut partager un résumé de sa "
                 "projection : un fichier de vue, préparé sous ses résultats. Associé ici, "
-                "il montre ce que vous pourriez recevoir et, si vous le choisissez, "
-                "l'entre dans votre calcul. Le fichier n'est pas gardé dans votre saisie."
+                "il montre ce que vous pourriez recevoir ou avoir à payer pour lui et, si "
+                "vous le choisissez, l'entre dans votre calcul. Le fichier n'est pas gardé "
+                "dans votre saisie."
             )
             uploaded = st.file_uploader("Fichier de vue (.json)", type="json",
                                         key="family_upload")
@@ -1457,6 +1460,8 @@ def render_family_link():
                 st.session_state.family_link = {
                     'view': view, 'json': uploaded.getvalue().decode('utf-8'),
                     'counted': False,
+                    # Supposée : la vue d'une personne plus âgée vient des parents.
+                    'from_parents': view.author_age > int(st.session_state.form['age']),
                 }
                 st.rerun()
             return
@@ -1464,13 +1469,26 @@ def render_family_link():
         age = int(st.session_state.form['age'])
         st.markdown("\n".join(f"- {line}"
                               for line in family_view_summary(view, recipient_age=age)))
+        relations = {True: "Mes parents", False: "Mon enfant"}
+        from_parents = st.radio(
+            "Cette vue est celle de", list(relations), format_func=relations.get,
+            index=0 if link['from_parents'] else 1, horizontal=True,
+            key="family_relation",
+            help="La vue de vos parents vous apporte leur héritage et leur reste à "
+                 "charge ; celle de votre enfant, seulement son reste à charge.",
+        )
+        if from_parents != link['from_parents']:
+            st.session_state.family_link = {**link, 'from_parents': from_parents}
+            st.rerun()
         counted = st.toggle(
-            "Compter l'héritage dans mon calcul",
+            "Compter cette vue dans mon calcul" + (" (héritage et reste à charge)"
+                                                   if from_parents else " (reste à charge)"),
             link['counted'], key="family_counted",
-            help="L'héritage arrive l'année de la transmission. Son montant suit les "
-                 "marchés de chaque scénario ; il est placé jusqu'à la fin de votre "
-                 "projection. Vos scénarios sont alors ceux de la vue : mêmes marchés, "
-                 "même inflation que la projection de votre proche. Vos placements "
+            help="L'héritage arrive l'année de la transmission ; le reste à charge, "
+                 "chaque année où il apparaît, prélevé sur vos placements. Les montants "
+                 "suivent les marchés de chaque scénario. Vos scénarios sont alors ceux "
+                 "de la vue : mêmes marchés, même inflation que la projection de votre "
+                 "proche. Vos placements "
                  "d'aujourd'hui et le financement de vos projets n'en dépendent pas.",
         )
         if counted != link['counted']:
@@ -1488,14 +1506,12 @@ def render_share_view(form, results):
     Préparer la vue partagée de sa propre projection (ADR 0009) : aperçu,
     consentement, puis fichier à transmettre.
     """
-    budget = results['inputs']['budget']
-    if not (budget.get('children_ages') or budget.get('future_children')):
-        return  # la vue montre ce que les enfants recevraient
     with st.expander("Famille : partager ma projection avec un proche"):
         st.caption(
             "Le fichier de vue contient, pour chacun des scénarios, ce que chaque enfant "
-            "recevrait au décès et l'année de la transmission, ainsi que votre âge et "
-            "l'âge de fin de votre projection. Ni votre saisie, ni vos revenus, ni vos "
+            "recevrait au décès et l'année de la transmission, votre reste à charge "
+            "année par année (ce que votre patrimoine ne couvrirait pas), ainsi que votre "
+            "âge et l'âge de fin de votre projection. Ni votre saisie, ni vos revenus, ni vos "
             "placements n'y figurent. Il vaut pour l'année en cours. Pour rester prudent, "
             "le décès y est fixé à l'âge médian de la table de l'Insee plus un écart type "
             "(celui du dernier survivant pour un couple) ; un séjour en maison de retraite "
@@ -1518,7 +1534,8 @@ def render_share_view(form, results):
                                          inputs['retirement_profile'],
                                          scenario_inflows=inflows,
                                          scenario_years=FAMILY_SCENARIO_YEARS,
-                                         care_home_until_end=True)
+                                         care_home_until_end=True,
+                                         shortfall_years=True)
                         view = shared_view(shared, age=int(form['age']),
                                            couple=bool(form['couple']), today=date.today())
                 except (ValueError, NotImplementedError) as error:
@@ -2358,6 +2375,7 @@ def inputs_fingerprint():
     if link is not None and link['counted']:
         # Une vue comptée entre dans le calcul : la retirer rend le résultat périmé.
         settings['family_view'] = link['json']
+        settings['family_from_parents'] = link['from_parents']
     return dump_inputs(st.session_state) + json.dumps(settings, sort_keys=True)
 
 
@@ -2388,9 +2406,9 @@ def run_analysis(form):
 
 def family_inflow(form):
     """
-    Héritage attendu d'une vue associée et comptée (ADR 0009) : l'apport de chaque
-    scénario à sa propre date, la durée commune des scénarios et ce qu'en dira
-    l'écran. Sans vue comptée : aucun apport, scénarios de la seule projection.
+    Sommes d'une vue associée et comptée (ADR 0009) : héritage reçu et reste à
+    charge payé, scénario par scénario, la durée commune des scénarios et ce qu'en
+    dira l'écran. Sans vue comptée : rien, scénarios de la seule projection.
     """
     link = st.session_state.get('family_link')
     if link is None or not link['counted']:
@@ -2405,12 +2423,14 @@ def family_inflow(form):
     check_view(view, num_scenarios=st.session_state.num_scenarios,
                catalog_id=st.session_state.catalog_id, today=date.today())
     end = form.get('death_age') or form['retirement_age']
-    inflows, info = inheritance_inflows(view, int(end) - int(form['age']))
-    return inflows, FAMILY_SCENARIO_YEARS, info
+    flows, info = family_flows(view, int(end) - int(form['age']),
+                               from_parents=link['from_parents'])
+    return flows, FAMILY_SCENARIO_YEARS, {**info, 'from_parents': link['from_parents']}
 
 
 def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None,
-            scenario_inflows=None, scenario_years=None, care_home_until_end=False):
+            scenario_inflows=None, scenario_years=None, care_home_until_end=False,
+            shortfall_years=False):
     """
     La projection d'un profil, d'un budget et d'une aversion, avec le reste de la
     saisie ; ``scenario_inflows`` (héritage attendu, scénario par scénario),
@@ -2435,6 +2455,7 @@ def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario
         macro_scenario=macro_scenario,
         scenario_years=scenario_years,
         care_home_until_end=care_home_until_end,
+        shortfall_years=shortfall_years,
         scenario_inflows=scenario_inflows,
     )
 

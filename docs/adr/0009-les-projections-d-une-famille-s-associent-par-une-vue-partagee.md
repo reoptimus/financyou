@@ -128,3 +128,33 @@ produite.
 - Le reste à charge se partage à parts égales entre les enfants à l'écran ; en
   droit, l'obligation alimentaire de chacun est fixée par un juge selon ses
   ressources. Il est montré au proche, pas retiré de sa projection.
+
+## Avenant 2 (2026-12-21) — le reste à charge passe d'une génération à l'autre
+
+Demande de Sébastien Gallet : dans une projection parent–enfant, le reste à
+charge des parents passe à l'enfant, et inversement, clairement identifié ;
+il est présenté en total, sans partage entre enfants.
+
+- La vue porte le reste à charge de son auteur année par année et scénario
+  par scénario (`FamilyView.shortfall_by_year`, `uncovered_by_year`) : la
+  hausse sur l'année de ce que ni ses placements ni son immobilier ne
+  couvrent, en euros d'aujourd'hui. Une projection sans enfant peut aussi
+  partager sa vue : elle ne porte alors que ce reste à charge.
+- Celui qui associe la vue dit de qui elle vient. La vue de ses parents lui
+  apporte leur héritage et leur reste à charge ; celle de son enfant,
+  seulement le reste à charge. Il paie ce reste à charge en entier, l'année où
+  il apparaît, prélevé sur ses placements dans chaque scénario
+  (`plan_tranches(scenario_inflows=…)` avec des montants négatifs), sous la
+  ligne « Reste à charge d'un proche payé » de la cascade et un texte « Reste
+  à charge de vos parents » ou « de votre enfant ».
+- Le partage entre frères et sœurs selon les moyens de chacun demande de
+  calculer tous les enfants ensemble : reporté.
+
+Limite trouvée à la mesure : le contrôle « capital négatif » de la projection
+ignore l'épargne déjà placée. Pour les parents d'exemple (180 000 €
+d'assurance-vie, maison de 380 000 €), il refuse la projection dès 2 200 € par
+mois d'Ehpad, alors que leur patrimoine couvre ce séjour dans tous les
+scénarios (à 2 100 € par mois : 389 000 € par enfant en médiane, aucun reste à
+charge). Tant que ce contrôle n'est pas corrigé, un reste à charge réel des
+parents n'atteint presque jamais une vue : il n'apparaît que dans des
+scénarios de marché défavorables.

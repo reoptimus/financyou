@@ -232,3 +232,17 @@ def test_un_apport_a_l_horizon_reste_liquide() -> None:
     plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights,
                                  scenario_inflows={2: np.full(40, 500.0)})
     np.testing.assert_allclose(plan.net_terminal - alone.net_terminal, 500.0)
+
+
+def test_un_reste_a_charge_est_preleve_sur_le_capital_place() -> None:
+    # Livret A à 2 % sans impôt : 1 000 € payés à l'année 2 coûtent 1 000 × 1,02²
+    # à l'horizon 4, dans les seuls scénarios qui les paient.
+    gross = _gross()
+    tranches = split_into_tranches([10_000.0, 10_000.0, 10_000.0, 10_000.0, 10_000.0])
+    weights = _same_weights([*plan_horizons(tranches), 2], livret_a=1.0)
+    alone = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights)
+    amounts = np.where(np.arange(40) % 4 == 0, -1_000.0, 0.0)
+    plan = simulate_tranche_plan(gross, FR_2026, PROFILE, tranches, weights,
+                                 scenario_inflows={2: amounts})
+    np.testing.assert_allclose(plan.net_terminal - alone.net_terminal,
+                               amounts * 1.02 ** 2)

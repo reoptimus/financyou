@@ -147,13 +147,17 @@ def plan_tranches(
     ``results['heir_rates']`` les taux retenus.
 
     Avec ``scenario_inflows`` (index ``scenario_id``, colonnes ``year`` et
-    ``amount`` en euros d'aujourd'hui), chaque scénario reçoit un apport à sa
-    propre date, par exemple un héritage (ADR 0009). Revalorisé par l'indice
-    des prix du scénario, il est placé de sa date à l'horizon selon la
-    répartition de cette durée. La courbe de capital, commune à tous les
-    scénarios, ne le voit pas : il ne finance aucun projet et ne change pas la
-    répartition des tranches. ``results['inflows']`` donne, par scénario, sa
-    valeur en euros d'aujourd'hui à l'arrivée (0 s'il tombe hors du plan).
+    ``amount`` en euros d'aujourd'hui, autant de lignes par scénario que
+    voulu), chaque scénario reçoit ou paie des sommes qui lui sont propres
+    (ADR 0009) : un montant positif est reçu (héritage), un montant négatif
+    est payé (reste à charge d'un proche). Revalorisé par l'indice des prix du
+    scénario, un montant reçu est placé de sa date à l'horizon selon la
+    répartition de cette durée ; un montant payé est prélevé sur le capital
+    placé de la même façon, sans frais d'entrée. La courbe de capital, commune
+    à tous les scénarios, ne les voit pas : ils ne financent aucun projet et ne
+    changent pas la répartition des tranches. ``results['inflows']`` et
+    ``results['outflows']`` donnent, par scénario, la somme reçue et la somme
+    payée en euros d'aujourd'hui (hors du plan : non comptées).
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -210,7 +214,7 @@ def plan_tranches(
     )
     ids = list(dict.fromkeys(gross.sort_index().index.get_level_values(0)))
     index = price_index(scenarios, ids, horizon)
-    inflows, received = _scenario_inflows(scenario_inflows, ids, index, horizon)
+    inflows, received, paid = _scenario_inflows(scenario_inflows, ids, index, horizon)
     horizons = sorted(set(plan_horizons(tranches))
                       | {horizon - year for year in inflows if year < horizon})
     net = build_net_returns(gross, catalog, profile, horizons)
@@ -330,6 +334,7 @@ def plan_tranches(
                        *PURCHASING_POWER_GAPS],
         'excluded_placements': excluded,
         'inflows': received,
+        'outflows': paid,
         # Entrées de l'optimisation, pour tracer la frontière de chaque durée.
         'net_returns': net,
         'weight_constraints': constraints,
@@ -438,32 +443,39 @@ def _heir_weights(
 
 def _scenario_inflows(
     table: pd.DataFrame | None, ids: Sequence[str], index: np.ndarray, horizon: int,
-) -> tuple[dict[int, np.ndarray], np.ndarray]:
+) -> tuple[dict[int, np.ndarray], np.ndarray, np.ndarray]:
     """
-    Apports propres à chaque scénario, par année, en euros courants ; et leur
-    valeur en euros d'aujourd'hui par scénario (0 hors du plan).
+    Sommes propres à chaque scénario, par année, en euros courants (positives
+    reçues, négatives payées) ; et, par scénario, le total reçu et le total
+    payé en euros d'aujourd'hui (hors du plan : non comptés).
 
     Raises:
-        ValueError: colonnes manquantes, ou scénario du plan absent du tableau.
+        ValueError: colonnes manquantes, ou scénario du tableau absent du plan.
     """
     received = np.zeros(len(ids))
-    if table is None:
-        return {}, received
+    paid = np.zeros(len(ids))
+    if table is None or table.empty:
+        return {}, received, paid
     missing_columns = {"year", "amount"} - set(table.columns)
-    missing = [sid for sid in ids if sid not in table.index]
-    if missing_columns or missing:
+    unknown = sorted(set(table.index) - set(ids))
+    if missing_columns or unknown:
         raise ValueError(
-            f"Apports par scénario incomplets (colonnes manquantes {sorted(missing_columns)}, "
-            f"{len(missing)} scénario(s) absent(s)) : donnez une année et un montant pour "
-            "chaque scénario du plan, générés sur les mêmes scénarios."
+            f"Sommes par scénario incomplètes (colonnes manquantes {sorted(missing_columns)}, "
+            f"{len(unknown)} scénario(s) inconnu(s) du plan) : donnez une année et un "
+            "montant par ligne, pour des scénarios générés comme ceux du plan."
         )
-    rows = table.loc[list(ids)]
-    years = rows["year"].to_numpy(dtype=int)
-    amounts = rows["amount"].to_numpy(dtype=float)
-    inside = (years >= 0) & (years <= horizon) & (amounts > 0)
-    received[inside] = amounts[inside]
+    years = table["year"].to_numpy(dtype=int)
+    inside = (years >= 0) & (years <= horizon)
+    rows = table[inside]
+    grid = (rows.rename_axis("scenario_id").reset_index()
+            .pivot_table(index="scenario_id", columns="year", values="amount", aggfunc="sum")
+            .reindex(list(ids)).fillna(0.0))
     by_year: dict[int, np.ndarray] = {}
-    for year in sorted(set(years[inside].tolist())):
-        here = inside & (years == year)
-        by_year[int(year)] = np.where(here, amounts * index[:, int(year)], 0.0)
-    return by_year, received
+    for year in grid.columns:
+        amounts = grid[year].to_numpy(dtype=float)
+        if not amounts.any():
+            continue
+        received += np.clip(amounts, 0.0, None)
+        paid += np.clip(-amounts, 0.0, None)
+        by_year[int(year)] = amounts * index[:, int(year)]
+    return by_year, received, paid

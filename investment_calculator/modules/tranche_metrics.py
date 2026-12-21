@@ -37,7 +37,7 @@ class TrancheWaterfall:
     sur les scénarios, en euros.
 
     Les étapes s'additionnent exactement :
-    ``existing_savings + contributions + inflows - projects + market_gains - fees
+    ``existing_savings + contributions + inflows - outflows - projects + market_gains - fees
     - income_tax - exit_tax == net_wealth``. Chaque coût est l'écart entre deux
     projections des mêmes scénarios, l'une avec ce coût et l'autre sans ; il
     compte donc aussi ce que l'argent prélevé aurait rapporté jusqu'à l'horizon.
@@ -52,7 +52,8 @@ class TrancheWaterfall:
     income_tax: float
     exit_tax: float
     net_wealth: float
-    inflows: float = 0.0  # apports propres à chaque scénario (héritage), en moyenne
+    inflows: float = 0.0  # sommes reçues propres à chaque scénario (héritage), en moyenne
+    outflows: float = 0.0  # sommes payées propres à chaque scénario (reste à charge d'un proche)
 
     def as_steps(self) -> list[tuple[str, float]]:
         """Étapes de la cascade, sorties en négatif, pour un graphique."""
@@ -60,6 +61,7 @@ class TrancheWaterfall:
             ("Épargne existante", self.existing_savings),
             ("Versements", self.contributions),
             *([("Héritage reçu", self.inflows)] if self.inflows else []),
+            *([("Reste à charge d'un proche payé", -self.outflows)] if self.outflows else []),
             ("Projets payés", -self.projects),
             ("Gains des marchés", self.market_gains),
             ("Frais", -self.fees),
@@ -108,7 +110,8 @@ def tranche_waterfall(
                                      scenario_inflows=extra)
     actual = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own,
                                    scenario_inflows=extra)
-    inflows = float(sum(np.mean(a) for a in (extra or {}).values()))
+    inflows = float(sum(np.mean(np.clip(a, 0.0, None)) for a in (extra or {}).values()))
+    outflows = float(sum(np.mean(np.clip(-a, 0.0, None)) for a in (extra or {}).values()))
     existing = float(sum(h.value for h in holdings))
     projects = float(sum(w.amount for w in actual.withdrawals))
     raw_net = float(raw.net_terminal.mean())
@@ -119,12 +122,13 @@ def tranche_waterfall(
         existing_savings=existing,
         contributions=actual.contributions,
         projects=projects,
-        market_gains=raw_net - existing - actual.contributions - inflows + projects,
+        market_gains=raw_net - existing - actual.contributions - inflows + outflows + projects,
         fees=raw_net - fee_net,
         income_tax=fee_net - pre_exit_net,
         exit_tax=pre_exit_net - net,
         net_wealth=net,
         inflows=inflows,
+        outflows=outflows,
     )
 
 
@@ -156,7 +160,8 @@ def internal_rates_of_return(
     for k, terminal in enumerate(simulation.net_terminal):
         cash = flows.copy()
         for year, amounts in simulation.inflows.items():
-            # Un héritage reçu est un versement de plus dans ce scénario (ADR 0009).
+            # Un héritage reçu est un versement de plus dans ce scénario, un reste
+            # à charge payé un retrait (ADR 0009).
             cash[year] -= amounts[k]
         cash[horizon] += terminal
 

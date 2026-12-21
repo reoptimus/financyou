@@ -22,7 +22,7 @@ from web_ui.pipeline import (
     build_profile_config,
     build_projects,
     check_view,
-    inheritance_inflows,
+    family_flows,
     run_projection,
     shared_view,
     sharing_form,
@@ -96,7 +96,7 @@ def _run(inputs: dict, *, scenario_years: int | None = None, form: dict | None =
 
 def _shared(inputs: dict, *, scenario_years: int | None = FAMILY_SCENARIO_YEARS) -> dict:
     return _run(inputs, form=sharing_form(inputs['form']), scenario_years=scenario_years,
-                care_home_until_end=True)
+                care_home_until_end=True, shortfall_years=True)
 
 
 @pytest.fixture(scope="module")
@@ -141,9 +141,8 @@ def test_la_vue_porte_une_seule_date_de_transmission(parents_view) -> None:
     assert (parents_view.transmission_years == 98 - 66).all()
     assert parents_view.end_age == 98
     assert (parents_view.net_per_child >= 0).all()
-    assert (parents_view.shortfall >= 0).all()
-    # Pas de reste à charge là où les enfants reçoivent quelque chose.
-    assert (parents_view.shortfall[parents_view.net_per_child > 0] == 0).all()
+    assert parents_view.shortfall_by_year.shape == (SCENARIOS, FAMILY_SCENARIO_YEARS + 1)
+    assert (parents_view.shortfall_by_year[:, 98 - 66 + 1:] == 0).all()
     assert parents_view.scenario_years == FAMILY_SCENARIO_YEARS
     check_view(parents_view, num_scenarios=SCENARIOS, catalog_id='fr-2026', today=TODAY)
 
@@ -154,19 +153,29 @@ def test_une_projection_hors_duree_commune_ne_se_partage_pas() -> None:
                     today=TODAY)
 
 
-def test_une_projection_sans_enfant_n_a_rien_a_partager() -> None:
-    with pytest.raises(ValueError, match="Rien à partager"):
-        childless = {**PARENTS, 'budget': {**PARENTS['budget'], 'children_ages': [],
-                                           'dependent_years': []}}
-        shared_view(_shared(childless), age=66, couple=True, today=TODAY)
+# Le fils, avec une retraite saisie : il peut partager sa propre vue.
+CHILD_RETIRING = {**CHILD, 'budget': {**CHILD['budget'], 'earners': [
+    {**CHILD['budget']['earners'][0], 'retirement_year': 33, 'replacement_rate': 0.6}]}}
+
+
+def test_une_projection_sans_enfant_partage_son_reste_a_charge() -> None:
+    view = shared_view(_shared(CHILD_RETIRING), age=34, couple=False, today=TODAY)
+    assert view.children == 0 and not view.received.any()
+    assert (view.net_per_child == 0).all()
+    lines = family_view_summary(view)
+    assert lines[1] == "Pas d'enfant héritier dans cette projection : aucune transmission."
+    # Ses parents qui l'associent ne reçoivent rien de lui : seul son reste à charge compte.
+    flows, info = family_flows(view, 30, from_parents=False)
+    assert info['inheritance'] is None
+    assert (flows['amount'] <= 0).all()
 
 
 def test_l_heritage_arrive_l_annee_de_la_transmission(parents_view, child_alone) -> None:
     horizon = 67 - 34
-    inflows, info = inheritance_inflows(parents_view, horizon)
-    assert info['median_year'] == 32
+    inflows, info = family_flows(parents_view, horizon, from_parents=True)
+    assert info['inheritance']['median_year'] == 32
     received = parents_view.net_per_child > 0
-    assert info['within'] == pytest.approx(received.mean())
+    assert info['inheritance']['within'] == pytest.approx(received.mean())
     linked = _run(CHILD, scenario_years=FAMILY_SCENARIO_YEARS, scenario_inflows=inflows)
     alone_plan, plan = child_alone['plan'], linked['plan']
     # La courbe de capital et les placements d'aujourd'hui ne changent pas.
@@ -176,6 +185,7 @@ def test_l_heritage_arrive_l_annee_de_la_transmission(parents_view, child_alone)
     # Chaque scénario reçoit le montant de ses propres marchés.
     order = parents_view.aligned(plan['scenario_ids'])
     assert np.allclose(plan['inflows'], order.net_per_child)
+    assert np.allclose(plan['outflows'], order.shortfall_by_year[:, :horizon + 1].sum(axis=1))
     gain = (np.asarray(plan['todays_euros']['net_terminal'])
             - np.asarray(alone_plan['todays_euros']['net_terminal']))
     assert (gain[order.net_per_child > 0] > 0).all()
@@ -185,9 +195,9 @@ def test_l_heritage_arrive_l_annee_de_la_transmission(parents_view, child_alone)
 
 
 def test_un_heritage_apres_la_fin_de_la_projection_n_est_pas_compte(parents_view) -> None:
-    inflows, info = inheritance_inflows(parents_view, 30)
-    assert info['within'] == 0
-    assert family_inflow_text(info, age=34) == (
+    inflows, info = family_flows(parents_view, 30, from_parents=True)
+    assert info['inheritance']['within'] == 0
+    assert family_inflow_text(info, age=34, from_parents=True).startswith(
         "Héritage attendu non compté : il arriverait après la fin de votre projection "
         "(dans 32 ans, à vos 66 ans).")
     early = {**CHILD['form'], 'retirement_age': 64}
@@ -195,8 +205,40 @@ def test_un_heritage_apres_la_fin_de_la_projection_n_est_pas_compte(parents_view
     linked = _run(CHILD, form=early, scenario_years=FAMILY_SCENARIO_YEARS,
                   scenario_inflows=inflows)
     assert (linked['plan']['inflows'] == 0).all()
-    assert np.allclose(linked['plan']['todays_euros']['net_terminal'],
-                       alone['plan']['todays_euros']['net_terminal'])
+    paid = linked['plan']['outflows']
+    late = paid == 0
+    assert np.allclose(np.asarray(linked['plan']['todays_euros']['net_terminal'])[late],
+                       np.asarray(alone['plan']['todays_euros']['net_terminal'])[late])
+
+
+def test_le_reste_a_charge_des_parents_est_paye_par_l_enfant(parents_view, child_alone) -> None:
+    # Reste à charge fictif : 20 000 € par an de 25 à 27 ans d'ici, un scénario sur deux.
+    from dataclasses import replace
+
+    by_year = np.zeros_like(parents_view.shortfall_by_year)
+    paying = np.arange(SCENARIOS) % 2 == 0
+    by_year[paying, 25:28] = 20_000.0
+    view = replace(parents_view, shortfall_by_year=by_year)
+    flows, info = family_flows(view, 33, from_parents=True)
+    assert info['cost'] == {'share': 0.5, 'median_total': 60_000.0, 'first_year': 25,
+                            'beyond': 0.0}
+    linked = _run(CHILD, scenario_years=FAMILY_SCENARIO_YEARS, scenario_inflows=flows)
+    plan = linked['plan']
+    order = view.aligned(plan['scenario_ids'])
+    assert np.allclose(plan['outflows'], order.shortfall)
+    assert np.allclose(plan['capital'], child_alone['plan']['capital'])
+    waterfall = plan['waterfall']
+    assert ("Reste à charge d'un proche payé", -waterfall.outflows) in waterfall.as_steps()
+    # À héritage égal, un scénario qui paie finit plus bas que s'il ne payait pas.
+    without = _run(CHILD, scenario_years=FAMILY_SCENARIO_YEARS,
+                   scenario_inflows=family_flows(parents_view, 33, from_parents=True)[0])
+    loss = (np.asarray(without['plan']['todays_euros']['net_terminal'])
+            - np.asarray(plan['todays_euros']['net_terminal']))
+    pays = order.shortfall > 0
+    assert (loss[pays] > 0).all() and np.allclose(loss[~pays], 0.0)
+    text = family_inflow_text(info, age=34, from_parents=True)
+    assert ("Reste à charge de vos parents payé par vous dans 50% des scénarios, à partir "
+            "de vos 59 ans (médiane) : environ 60\u202f000\u202f€ d'aujourd'hui en tout") in text
 
 
 def test_les_textes_de_la_vue(parents_view) -> None:
@@ -208,29 +250,34 @@ def test_les_textes_de_la_vue(parents_view) -> None:
     assert lines[1].startswith("Transmission dans 32 ans, à vos 66 ans : environ ")
     assert "pour chacun des 2 enfants" in lines[1]
     assert middle > 0
-    text = family_inflow_text({'within': 0.95, 'median_amount': 500_000.0, 'first_year': 32,
-                               'median_year': 32, 'last_year': 32}, age=34)
+    info = {'inheritance': {'within': 0.95, 'median_amount': 500_000.0, 'median_year': 32},
+            'cost': {'share': 0.0, 'median_total': 0.0, 'first_year': None, 'beyond': 0.0}}
+    text = family_inflow_text(info, age=34, from_parents=True)
+    assert "Aucun reste à charge de vos parents pendant votre projection." in text
     assert text.startswith("Héritage attendu compté : il arrive dans 32 ans, à vos 66 ans, "
                            "environ 500\u202f000\u202f€ d'aujourd'hui (scénario médian)")
 
 
-def test_le_reste_a_charge_se_partage_entre_les_enfants() -> None:
+def test_le_reste_a_charge_est_presente_en_total() -> None:
     from dataclasses import replace
 
+    by_year = np.zeros((4, 93))
+    by_year[0, 20:23] = 20_000.0
+    by_year[1, 22:27] = 20_000.0
     view = FamilyView(
         created_on=TODAY, author_age=66, end_age=98, children=2, scenario_years=92,
         random_seed=42, market_assumptions_id='m', yield_curve_id=None,
         tax_regime_id='fr-2026', scenario_ids=('a', 'b', 'c', 'd'),
         transmission_years=np.full(4, 32), net_per_child=np.array([0, 0, 1e5, 2e5]),
         exhausted=np.array([True, True, False, False]), couple=True,
-        shortfall=np.array([60_000.0, 100_000.0, 0.0, 0.0]),
+        shortfall_by_year=by_year,
     )
-    line = family_view_summary(view)[2]
-    assert line == ("Reste à charge dans 50% des scénarios : les dépenses, maison de "
-                    "retraite comprise, dépassent le patrimoine. Environ 80\u202f000\u202f€ "
-                    "d'aujourd'hui en tout dans ces scénarios (médiane), soit "
-                    "40\u202f000\u202f€ par enfant à parts égales.")
-    covered = replace(view, shortfall=np.zeros(4))
+    assert family_view_summary(view)[2] == (
+        "Reste à charge dans 50% des scénarios : les dépenses, maison de retraite "
+        "comprise, dépassent le patrimoine ; il commence dans 21 ans (médiane). Environ "
+        "80\u202f000\u202f€ d'aujourd'hui en tout dans ces scénarios (médiane), payés par "
+        "le proche qui associe cette vue.")
+    covered = replace(view, shortfall_by_year=np.zeros((4, 93)))
     assert family_view_summary(covered)[2].startswith("Aucun reste à charge")
 
 
@@ -265,7 +312,7 @@ def test_l_ecran_partage_la_projection_des_parents() -> None:
 def test_l_ecran_compte_l_heritage_chez_l_enfant(parents_view) -> None:
     app = _app(CHILD)
     app.session_state['family_link'] = {'view': parents_view, 'json': parents_view.to_json(),
-                                        'counted': False}
+                                        'counted': False, 'from_parents': True}
     app.run()
     assert any("Transmission dans 32 ans, à vos 66 ans" in m.value for m in app.markdown)
     app.toggle(key="family_counted").set_value(True).run()
@@ -273,8 +320,13 @@ def test_l_ecran_compte_l_heritage_chez_l_enfant(parents_view) -> None:
     next(b for b in app.button if b.label == "Lancer la projection").click().run()
     assert not app.exception and not app.error
     info = app.session_state['results']['family_link']
-    assert info['within'] > 0 and info['median_year'] == 32
-    assert any(i.value.startswith("Héritage attendu compté") for i in app.info)
+    assert info['from_parents'] and info['inheritance']['median_year'] == 32
+    assert any(i.value.startswith("Héritage attendu compté") and "de vos parents" in i.value
+               for i in app.info)
+    # Dire que la vue est celle d'un enfant retire l'héritage du calcul.
+    app.radio(key="family_relation").set_value(False).run()
+    assert not app.session_state['family_link']['from_parents']
+    assert any("Votre saisie a changé" in w.value for w in app.warning)
     # Retirer la vue rend le résultat périmé.
     next(b for b in app.button if b.label == "Retirer cette vue").click().run()
     assert app.session_state['family_link'] is None

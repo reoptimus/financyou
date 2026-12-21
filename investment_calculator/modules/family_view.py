@@ -30,16 +30,21 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["FORMAT", "FamilyView", "KNOWN_GAPS", "prudent_inflow"]
+__all__ = ["FORMAT", "FamilyView", "KNOWN_GAPS", "prudent_inflow", "uncovered_by_year"]
 
 FORMAT = "financyou-vue/1"
 
 KNOWN_GAPS = (
     "Donations du vivant non modélisées : seule la transmission au décès figure "
     "dans la vue.",
-    "Reste à charge d'un parent partagé à parts égales entre les enfants : en droit, "
-    "la part de chacun (obligation alimentaire) est fixée par un juge selon ses "
-    "ressources. Il est montré au proche, pas retiré de sa projection.",
+    "Reste à charge présenté en total, payé en entier par le proche qui associe la "
+    "vue : il n'est pas partagé entre frères et sœurs ; en droit, la part de chacun "
+    "(obligation alimentaire) est fixée par un juge selon ses ressources.",
+    "Reste à charge d'une année : hausse sur l'année de ce que ni les placements ni "
+    "l'immobilier ne couvrent, en euros d'aujourd'hui ; le déficit déjà là porte les "
+    "rendements du plan, et une baisse puis une nouvelle hausse sont comptées deux fois.",
+    "Un proche qui paie un reste à charge au-delà de ses moyens voit son propre "
+    "capital s'épuiser ; ce déficit ne revient pas à l'auteur de la vue.",
 )
 
 
@@ -67,9 +72,10 @@ class FamilyView:
         known_gaps: lacunes de la projection d'origine et de la vue.
         couple: l'auteur vit en couple ; l'âge de décès est alors celui du
             dernier survivant.
-        shortfall: reste à charge du foyer de l'auteur par scénario, en euros
-            d'aujourd'hui (total du couple, à partager entre les enfants) : ce
-            que ni ses placements ni son immobilier ne couvrent au décès.
+        shortfall_by_year: reste à charge du foyer de l'auteur, par scénario
+            et par année (0 à ``scenario_years``), en euros d'aujourd'hui : ce
+            que ni ses placements ni son immobilier ne couvrent cette année-là
+            (:func:`uncovered_by_year`). Un proche qui associe la vue le paie.
     """
 
     created_on: date
@@ -87,13 +93,20 @@ class FamilyView:
     exhausted: np.ndarray = field(repr=False)
     known_gaps: tuple[str, ...] = ()
     couple: bool = False
-    shortfall: np.ndarray | None = field(default=None, repr=False)
+    shortfall_by_year: np.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         size = len(self.scenario_ids)
-        if self.shortfall is None:
-            object.__setattr__(self, "shortfall", np.zeros(size))
-        for name in ("transmission_years", "net_per_child", "exhausted", "shortfall"):
+        shape = (size, self.scenario_years + 1)
+        if self.shortfall_by_year is None:
+            object.__setattr__(self, "shortfall_by_year", np.zeros(shape))
+        by_year = np.asarray(self.shortfall_by_year, dtype=float)
+        if by_year.shape != shape or (by_year < 0).any():
+            raise ValueError(
+                f"Vue partagée : reste à charge de forme {by_year.shape} au lieu de {shape}, "
+                "ou négatif. Recréez la vue depuis la projection."
+            )
+        for name in ("transmission_years", "net_per_child", "exhausted"):
             values = np.asarray(getattr(self, name))
             if values.shape != (size,):
                 raise ValueError(
@@ -106,6 +119,11 @@ class FamilyView:
                 f"Vue partagée : années de transmission hors de -1 à {self.scenario_years}. "
                 "Recréez la vue depuis la projection."
             )
+
+    @property
+    def shortfall(self) -> np.ndarray:
+        """Reste à charge total de chaque scénario, en euros d'aujourd'hui."""
+        return np.asarray(self.shortfall_by_year, dtype=float).sum(axis=1)
 
     @property
     def received(self) -> np.ndarray:
@@ -165,11 +183,12 @@ class FamilyView:
             net_per_child=np.asarray(self.net_per_child)[order],
             exhausted=np.asarray(self.exhausted)[order],
             known_gaps=self.known_gaps, couple=self.couple,
-            shortfall=np.asarray(self.shortfall)[order],
+            shortfall_by_year=np.asarray(self.shortfall_by_year)[order],
         )
 
     def to_json(self) -> str:
         """La vue en JSON, avec son format."""
+        by_year = np.asarray(self.shortfall_by_year, dtype=float)
         payload = {
             "format": FORMAT,
             "created_on": self.created_on.isoformat(),
@@ -187,7 +206,9 @@ class FamilyView:
             "exhausted": [bool(v) for v in self.exhausted],
             "known_gaps": list(self.known_gaps),
             "couple": self.couple,
-            "shortfall": [round(float(v), 2) for v in np.asarray(self.shortfall)],
+            # Reste à charge creux : [scénario, année, montant] où il n'est pas nul.
+            "shortfall_flows": [[int(k), int(y), round(float(by_year[k, y]), 2)]
+                                for k, y in zip(*np.nonzero(by_year), strict=True)],
         }
         return json.dumps(payload, ensure_ascii=False)
 
@@ -230,9 +251,11 @@ class FamilyView:
                 exhausted=np.asarray(payload["exhausted"], dtype=bool),
                 known_gaps=tuple(str(g) for g in payload.get("known_gaps", ())),
                 couple=bool(payload.get("couple", False)),
-                shortfall=np.asarray(payload["shortfall"], dtype=float),
+                shortfall_by_year=_dense(payload.get("shortfall_flows", ()),
+                                         len(payload["scenario_ids"]),
+                                         int(payload["scenario_years"])),
             )
-        except KeyError as error:
+        except (KeyError, IndexError, TypeError) as error:
             raise ValueError(
                 f"Vue partagée incomplète : la rubrique {error} manque. Demandez une "
                 "nouvelle vue."
@@ -243,6 +266,7 @@ class FamilyView:
                           transmission_year: int | None = None,
                           death_years: np.ndarray | None = None,
                           outlived: np.ndarray | None = None,
+                          shortfall_by_year: np.ndarray | None = None,
                           metadata: Mapping[str, Any], **identity: Any) -> FamilyView:
         """
         Vue tirée d'une transmission calculée (ADR 0007).
@@ -264,7 +288,6 @@ class FamilyView:
         net = np.zeros(size)
         years = np.full(size, -1, dtype=int)
         exhausted = np.zeros(size, dtype=bool)
-        shortfall = np.zeros(size)
         if transmission_year is not None:
             inside = np.ones(size, dtype=bool)
             years[:] = int(transmission_year)
@@ -276,12 +299,12 @@ class FamilyView:
                 "Vue partagée sans date de transmission : donnez l'année du décès, ou "
                 "les années tirées et les scénarios où le décès suit la projection."
             )
-        if transmission is not None:
+        if transmission is None:
+            years[:] = -1  # sans enfant : rien n'est transmis
+        else:
             net[inside] = np.asarray(transmission.net_per_child, dtype=float)
             if transmission.exhausted is not None:
                 exhausted[inside] = np.asarray(transmission.exhausted, dtype=bool)
-            if transmission.shortfall is not None:
-                shortfall[inside] = np.asarray(transmission.shortfall, dtype=float)
         calibration = metadata.get("calibration_info") or {}
         return cls(
             random_seed=int(metadata["random_seed"]),
@@ -290,11 +313,44 @@ class FamilyView:
             children=0 if transmission is None else int(transmission.children),
             scenario_ids=tuple(scenario_ids),
             transmission_years=years, net_per_child=net, exhausted=exhausted,
-            shortfall=shortfall,
+            shortfall_by_year=shortfall_by_year,
             known_gaps=(*(() if transmission is None else transmission.known_gaps),
                         *KNOWN_GAPS),
             **identity,
         )
+
+
+def uncovered_by_year(value_paths: np.ndarray, price_index: np.ndarray,
+                      real_estate: np.ndarray | None = None) -> np.ndarray:
+    """
+    Reste à charge d'un foyer, année par année, en euros d'aujourd'hui.
+
+    Le déficit d'une année est ce que ni les placements (valeur avant impôt de
+    sortie, négative quand les dépenses les ont dépassés) ni l'immobilier ne
+    couvrent ; le reste à charge de l'année est sa hausse sur l'année, en euros
+    d'aujourd'hui. Un déficit reporté porte les rendements du plan d'une année
+    à l'autre (lacune déclarée dans :data:`KNOWN_GAPS`).
+
+    Args:
+        value_paths: valeur des placements, [scénarios, années + 1], euros de
+            l'époque.
+        price_index: indice des prix de chaque scénario, même forme.
+        real_estate: valeur nette de l'immobilier, même forme, ou ``None``.
+    """
+    values = np.asarray(value_paths, dtype=float)
+    if real_estate is not None:
+        values = values + np.asarray(real_estate, dtype=float)
+    deficit = np.maximum(-values, 0.0) / np.asarray(price_index, dtype=float)
+    previous = np.concatenate([np.zeros((deficit.shape[0], 1)), deficit[:, :-1]], axis=1)
+    return np.asarray(np.maximum(deficit - previous, 0.0), dtype=float)
+
+
+def _dense(flows: Any, size: int, years: int) -> np.ndarray:
+    """Reste à charge par scénario et par année, depuis sa forme creuse JSON."""
+    grid = np.zeros((size, years + 1))
+    for k, year, amount in flows:
+        grid[int(k), int(year)] = float(amount)
+    return grid
 
 
 def prudent_inflow(view: FamilyView, share: float) -> tuple[int, float]:
