@@ -37,7 +37,7 @@ class TrancheWaterfall:
     sur les scénarios, en euros.
 
     Les étapes s'additionnent exactement :
-    ``existing_savings + contributions - projects + market_gains - fees
+    ``existing_savings + contributions + inflows - projects + market_gains - fees
     - income_tax - exit_tax == net_wealth``. Chaque coût est l'écart entre deux
     projections des mêmes scénarios, l'une avec ce coût et l'autre sans ; il
     compte donc aussi ce que l'argent prélevé aurait rapporté jusqu'à l'horizon.
@@ -52,12 +52,14 @@ class TrancheWaterfall:
     income_tax: float
     exit_tax: float
     net_wealth: float
+    inflows: float = 0.0  # apports propres à chaque scénario (héritage), en moyenne
 
     def as_steps(self) -> list[tuple[str, float]]:
         """Étapes de la cascade, sorties en négatif, pour un graphique."""
         return [
             ("Épargne existante", self.existing_savings),
             ("Versements", self.contributions),
+            *([("Héritage reçu", self.inflows)] if self.inflows else []),
             ("Projets payés", -self.projects),
             ("Gains des marchés", self.market_gains),
             ("Frais", -self.fees),
@@ -75,6 +77,7 @@ def tranche_waterfall(
     weights_by_horizon: pd.DataFrame,
     holdings: tuple[Holding, ...] = (),
     weights_by_withdrawal: Mapping[int | None, pd.DataFrame] | None = None,
+    scenario_inflows: Mapping[int, np.ndarray] | None = None,
 ) -> TrancheWaterfall:
     """
     Décomposer le patrimoine net d'un plan par tranches.
@@ -87,19 +90,25 @@ def tranche_waterfall(
         gross: GSE+ (:func:`~investment_calculator.modules.placements.build_gross_placements`).
         gross_without_fees: le même GSE+, construit avec ``with_fees=False``.
         catalog, profile, tranches, weights_by_horizon, holdings,
-        weights_by_withdrawal: comme :func:`tranche_simulation.simulate_tranche_plan`.
+        weights_by_withdrawal, scenario_inflows: comme
+            :func:`tranche_simulation.simulate_tranche_plan`.
     """
     args = (catalog, profile, tranches, weights_by_horizon, holdings)
     own = weights_by_withdrawal
+    extra = scenario_inflows
     raw = simulate_tranche_plan(
         gross_without_fees, *args, weights_by_withdrawal=own, entry_fees=False,
-        annual_income_tax=False, exit_tax=False,
+        annual_income_tax=False, exit_tax=False, scenario_inflows=extra,
     )
     with_fees = simulate_tranche_plan(
-        gross, *args, weights_by_withdrawal=own, annual_income_tax=False, exit_tax=False
+        gross, *args, weights_by_withdrawal=own, annual_income_tax=False, exit_tax=False,
+        scenario_inflows=extra,
     )
-    pre_exit = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own, exit_tax=False)
-    actual = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own)
+    pre_exit = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own, exit_tax=False,
+                                     scenario_inflows=extra)
+    actual = simulate_tranche_plan(gross, *args, weights_by_withdrawal=own,
+                                   scenario_inflows=extra)
+    inflows = float(sum(np.mean(a) for a in (extra or {}).values()))
     existing = float(sum(h.value for h in holdings))
     projects = float(sum(w.amount for w in actual.withdrawals))
     raw_net = float(raw.net_terminal.mean())
@@ -110,11 +119,12 @@ def tranche_waterfall(
         existing_savings=existing,
         contributions=actual.contributions,
         projects=projects,
-        market_gains=raw_net - existing - actual.contributions + projects,
+        market_gains=raw_net - existing - actual.contributions - inflows + projects,
         fees=raw_net - fee_net,
         income_tax=fee_net - pre_exit_net,
         exit_tax=pre_exit_net - net,
         net_wealth=net,
+        inflows=inflows,
     )
 
 
@@ -145,6 +155,9 @@ def internal_rates_of_return(
     rates = np.full(len(simulation.net_terminal), np.nan)
     for k, terminal in enumerate(simulation.net_terminal):
         cash = flows.copy()
+        for year, amounts in simulation.inflows.items():
+            # Un héritage reçu est un versement de plus dans ce scénario (ADR 0009).
+            cash[year] -= amounts[k]
         cash[horizon] += terminal
 
         def npv(rate: float, cash: np.ndarray = cash) -> float:

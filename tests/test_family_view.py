@@ -118,6 +118,8 @@ def test_la_vue_se_relit_a_l_identique() -> None:
     np.testing.assert_allclose(again.net_per_child, view.net_per_child)
     np.testing.assert_array_equal(again.exhausted, view.exhausted)
     assert again.created_on == TODAY
+    assert not again.couple
+    assert FamilyView.from_json(_view(couple=True).to_json()).couple
 
 
 @pytest.mark.parametrize('text, match', [

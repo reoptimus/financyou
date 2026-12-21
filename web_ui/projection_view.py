@@ -302,10 +302,15 @@ def family_view_summary(view: Any, *, recipient_age: int | None = None) -> list[
         f"{rounded_euros(float(low))} et {rounded_euros(float(high))} dans 9 scénarios "
         "sur 10."
     )
-    year = int(np.median(np.asarray(view.transmission_years)[received]))
+    years = np.asarray(view.transmission_years)[received]
+    first, year, last = int(years.min()), int(np.median(years)), int(years.max())
     when = (f"dans {year} ans environ" if recipient_age is None
             else f"dans {year} ans environ, à vos {recipient_age + year} ans")
-    lines.append(f"Transmission {when} (année médiane).")
+    if first == last:
+        lines.append(f"Transmission {when}.")
+    else:
+        lines.append(f"Transmission {when} en médiane ; la date change d'un scénario à "
+                     f"l'autre, entre {first} et {last} ans d'ici.")
     if not received.all():
         lines.append(f"Dans {1 - received.mean():.0%} des scénarios, le décès survient "
                      "après la fin de cette projection : rien n'y est transmis.")
@@ -315,16 +320,22 @@ def family_view_summary(view: Any, *, recipient_age: int | None = None) -> list[
     return lines
 
 
-def family_inflow_text(info: Mapping[str, Any], *, age: int, share: float) -> str:
-    """Ce que le calcul a fait de l'héritage attendu (ADR 0009), en une phrase."""
-    amount = rounded_euros(float(info['amount']))
-    at = f"dans {info['year']} ans, à vos {age + int(info['year'])} ans"
-    times = round(share * 10)
-    if info['counted']:
-        return (f"Héritage attendu compté : {amount} d'aujourd'hui {at}, le montant reçu "
-                f"au moins {times} fois sur 10. Il entre dans votre épargne comme un apport.")
-    if info['amount'] <= 0:
-        return ("Héritage attendu non compté : dans plus d'un scénario sur 10, rien ne "
-                "serait reçu.")
-    return (f"Héritage attendu non compté : il arriverait {at}, après la fin de votre "
-            "projection.")
+def family_inflow_text(info: Mapping[str, Any], *, age: int) -> str:
+    """
+    Ce que le calcul a fait de l'héritage attendu (ADR 0009), en deux phrases :
+    dans chaque scénario, il arrive à sa propre date et y est placé.
+    """
+    if info['within'] <= 0:
+        return ("Héritage attendu non compté : dans aucun scénario il n'arrive avant la "
+                "fin de votre projection.")
+    first, middle = int(info['first_year']), int(info['median_year'])
+    text = (f"Héritage attendu compté scénario par scénario : il arrive à une date "
+            f"différente dans chacun, dans {middle} ans en médiane (à vos {age + middle} "
+            f"ans), au plus tôt dans {first} ans. Quand il arrive, environ "
+            f"{rounded_euros(float(info['median_amount']))} d'aujourd'hui (médiane), placés "
+            "jusqu'à la fin de votre projection.")
+    if info['within'] < 1:
+        text += (f" Dans {1 - info['within']:.0%} des scénarios il arrive trop tard, ou "
+                 "rien n'est transmis : il n'y compte pas.")
+    return text + (" Vos placements d'aujourd'hui et le financement de vos projets ne "
+                   "dépendent pas de cet héritage.")

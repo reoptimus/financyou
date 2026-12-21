@@ -126,6 +126,9 @@ class TranchePlanSimulation:
     # enveloppe -> versements par date, [années + 1]).
     withdrawn_premiums: list[tuple[int, dict[str, np.ndarray]]] = field(
         repr=False, default_factory=list)
+    # Apports propres à chaque scénario (héritage, ADR 0009) : année -> euros
+    # courants, [scénarios] ; placés de leur année à l'horizon.
+    inflows: dict[int, np.ndarray] = field(repr=False, default_factory=dict)
 
     def statistics(self) -> dict[str, object]:
         """Statistiques du patrimoine net à l'horizon et financement des retraits."""
@@ -213,6 +216,7 @@ def simulate_tranche_plan(
     entry_fees: bool = True,
     annual_income_tax: bool = True,
     exit_tax: bool = True,
+    scenario_inflows: Mapping[int, np.ndarray] | None = None,
 ) -> TranchePlanSimulation:
     """
     Projeter un plan par tranches jusqu'à son horizon.
@@ -234,6 +238,11 @@ def simulate_tranche_plan(
             (:func:`tranche_metrics.tranche_waterfall`), jamais à une projection.
             Les tranches gardées jusqu'à l'horizon suivent la clé ``None`` de
             ``weights_by_withdrawal`` si elle existe (ADR 0007).
+        scenario_inflows: année -> apport en euros courants de chaque scénario
+            (ordre de GSE+), placé de cette année à l'horizon selon la
+            répartition de la durée restante, comme le surplus d'un retrait
+            (ADR 0009). La durée ``horizon − année`` doit figurer dans
+            ``weights_by_horizon`` ; un apport de l'horizon n'est pas placé.
 
     Raises:
         ValueError: aucune tranche, horizons différents, durée sans répartition,
@@ -287,6 +296,17 @@ def simulate_tranche_plan(
             annual_income_tax, premiums,
         )
         paths[:, withdrawal.year:] += reinvested
+    inflows = {int(y): np.asarray(a, dtype=float) for y, a in (scenario_inflows or {}).items()}
+    for year, amounts in sorted(inflows.items()):
+        if year == horizon:
+            cash_at_horizon += amounts
+            continue
+        arrival = TrancheWithdrawal(year=year, amount=0.0, net_value=amounts,
+                                    tax=np.zeros_like(amounts))
+        paths[:, year:] += _reinvest(
+            gross, catalog, profile, final, arrival, weights_by_horizon[horizon - year],
+            horizon, entry_fees, annual_income_tax, premiums,
+        )
     net_terminal, _, income_tax, exit_taxes = _liquidate(final, catalog, profile, horizon, exit_tax)
     value_by_year, basis_by_year, withdrawn_premiums = _years_of(
         final, group_years, catalog, horizon)
@@ -305,7 +325,7 @@ def simulate_tranche_plan(
         terminal_basis={w: np.asarray(b.basis, dtype=float) for w, b in final.books.items()},
         premiums_by_year=premiums,
         value_by_year=value_by_year, basis_by_year=basis_by_year,
-        withdrawn_premiums=withdrawn_premiums,
+        withdrawn_premiums=withdrawn_premiums, inflows=inflows,
     )
 
 

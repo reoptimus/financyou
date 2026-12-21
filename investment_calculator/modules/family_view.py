@@ -64,6 +64,8 @@ class FamilyView:
             en euros d'aujourd'hui ; 0 là où ``transmission_years`` vaut -1.
         exhausted: scénarios où les placements sont épuisés au décès.
         known_gaps: lacunes de la projection d'origine et de la vue.
+        couple: l'auteur vit en couple ; l'âge de décès est alors celui du
+            dernier survivant.
     """
 
     created_on: date
@@ -80,6 +82,7 @@ class FamilyView:
     net_per_child: np.ndarray = field(repr=False)
     exhausted: np.ndarray = field(repr=False)
     known_gaps: tuple[str, ...] = ()
+    couple: bool = False
 
     def __post_init__(self) -> None:
         size = len(self.scenario_ids)
@@ -154,7 +157,7 @@ class FamilyView:
             transmission_years=np.asarray(self.transmission_years)[order],
             net_per_child=np.asarray(self.net_per_child)[order],
             exhausted=np.asarray(self.exhausted)[order],
-            known_gaps=self.known_gaps,
+            known_gaps=self.known_gaps, couple=self.couple,
         )
 
     def to_json(self) -> str:
@@ -175,6 +178,7 @@ class FamilyView:
             "net_per_child": [round(float(v), 2) for v in self.net_per_child],
             "exhausted": [bool(v) for v in self.exhausted],
             "known_gaps": list(self.known_gaps),
+            "couple": self.couple,
         }
         return json.dumps(payload, ensure_ascii=False)
 
@@ -216,6 +220,7 @@ class FamilyView:
                 net_per_child=np.asarray(payload["net_per_child"], dtype=float),
                 exhausted=np.asarray(payload["exhausted"], dtype=bool),
                 known_gaps=tuple(str(g) for g in payload.get("known_gaps", ())),
+                couple=bool(payload.get("couple", False)),
             )
         except KeyError as error:
             raise ValueError(
@@ -241,7 +246,7 @@ class FamilyView:
                 scénarios ``~outlived``).
             metadata: ``metadata`` des scénarios générés (hypothèses, graine,
                 durée générée).
-            identity: ``created_on``, ``author_age``, ``end_age``,
+            identity: ``created_on``, ``author_age``, ``end_age``, ``couple``,
                 ``scenario_years`` (durée générée, commune aux projections
                 associées), ``tax_regime_id``.
         """

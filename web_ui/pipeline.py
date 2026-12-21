@@ -34,7 +34,7 @@ from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
 )
-from investment_calculator.modules.family_view import FamilyView, prudent_inflow
+from investment_calculator.modules.family_view import FamilyView
 from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
@@ -57,7 +57,11 @@ from investment_calculator.modules.household_tax import (
     load_care_home_reduction,
     marginal_rate,
 )
-from investment_calculator.modules.longevity import RANDOM_GAPS, draw_death_ages
+from investment_calculator.modules.longevity import (
+    RANDOM_GAPS,
+    death_age_window,
+    draw_death_ages,
+)
 from investment_calculator.modules.placement_plan import profile_holdings
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
@@ -905,6 +909,8 @@ def run_projection(
     budget: Mapping[str, Any] | None = None,
     macro_scenario: MacroScenario | None = None,
     scenario_years: int | None = None,
+    death_window: tuple[int, int] | None = None,
+    scenario_inflows: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """
     Projeter le profil sur les placements du catalogue choisi, par le plan par
@@ -938,6 +944,12 @@ def run_projection(
     projections générées sur la même durée partagent leurs scénarios, ce qui
     permet de les associer scénario par scénario (projections d'une famille).
     Sans lui, rien ne change.
+
+    ``death_window`` (âges inclus) restreint l'âge de décès tiré au hasard à
+    cette fenêtre (vue partagée, ADR 0009). ``scenario_inflows`` (index
+    ``scenario_id``, colonnes ``year`` et ``amount`` en euros d'aujourd'hui)
+    ajoute dans chaque scénario un apport à sa propre date, placé jusqu'à
+    l'horizon (:func:`plan_tranches`).
 
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
@@ -1101,7 +1113,7 @@ def run_projection(
         marginal_income_tax_rate=marginal, n_batches=n_batches,
         glide_path=load_glide_path() if retirement_profile else None,
         risk_profile=retirement_profile, todays_euros_inflation=real,
-        heirs=setup,
+        heirs=setup, scenario_inflows=scenario_inflows,
     )
     results['plan'] = plan
     results['resampling_batches'] = n_batches
@@ -1143,7 +1155,7 @@ def run_projection(
         # patrimoine de cette année-là ; ce que le plan aurait dépensé ensuite
         # leur revient. Une vie plus longue que le plan ne transmet rien ici.
         ids = plan['scenario_ids']
-        ages = draw_death_ages(setup.age, couple=couple, size=len(ids))
+        ages = draw_death_ages(setup.age, couple=couple, size=len(ids), window=death_window)
         draw = transmission_at_death_years(
             state_at=plan['state_at'], death_years=ages - setup.age,
             price_index=todays['price_index'], existing_premiums=setup.existing_premiums,
@@ -1173,24 +1185,41 @@ FAMILY_SCENARIO_YEARS = MAX_PROJECTION_AGE - MIN_AGE
 projection que l'application accepte, quel que soit l'âge du proche (ADR 0009). La
 génération sur 92 ans prend moins d'une seconde."""
 
-PRUDENT_SHARE = 0.9
-"""Héritage compté de façon prudente (choix de seb du 2026-12-21, ADR 0009) : le
-montant reçu au moins dans 9 scénarios sur 10, à l'année médiane de la transmission."""
+INHERITANCE_SPREAD_SIGMAS = 2.0
+"""Date de l'héritage (choix de seb du 2026-12-21, ADR 0009) : dans chaque scénario,
+décès de l'auteur de la vue tiré dans la table de l'Insee entre l'âge médian et l'âge
+médian plus deux écarts types, jamais avant la médiane."""
 
 
-def shared_view(results: Mapping[str, Any], *, age: int, today: date) -> FamilyView:
+def sharing_form(form: Mapping[str, Any]) -> tuple[dict[str, Any], tuple[int, int]]:
     """
-    Vue partagée d'une projection calculée sur la durée commune
-    (``run_projection(..., scenario_years=FAMILY_SCENARIO_YEARS)``).
+    Profil de la projection qui produit une vue partagée (ADR 0009) : l'âge de
+    décès est tiré dans chaque scénario, dans la fenêtre de :func:`death_age_window`,
+    et la projection va jusqu'au bout de cette fenêtre.
 
     Raises:
-        ValueError: projection sans transmission (âge de fin et enfants
-            requis), ou calculée sur une autre durée.
+        ValueError: la table de l'Insee ne couvre pas l'âge saisi.
     """
-    if results.get('transmission') is None and results.get('death_draw') is None:
+    window = death_age_window(int(form['age']), couple=bool(form.get('couple')),
+                              sigmas=INHERITANCE_SPREAD_SIGMAS)
+    return {**form, 'death_age': window[1], 'death_age_random': True}, window
+
+
+def shared_view(results: Mapping[str, Any], *, age: int, couple: bool,
+                today: date) -> FamilyView:
+    """
+    Vue partagée d'une projection calculée sur la durée commune, l'âge de décès
+    tiré dans chaque scénario (:func:`sharing_form`).
+
+    Raises:
+        ValueError: projection sans enfant, sans âge tiré, ou calculée sur une
+            autre durée.
+    """
+    draw = results.get('death_draw')
+    if draw is None or draw.transmission is None:
         raise ValueError(
             "Rien à partager : la vue montre ce que vos enfants recevraient. Indiquez "
-            "un âge « Projeter jusqu'à » au Profil et vos enfants au Budget, puis relancez."
+            "vos enfants au Budget, puis relancez."
         )
     metadata = results['scenarios']['metadata']
     if metadata.get('generated_horizon') != FAMILY_SCENARIO_YEARS:
@@ -1199,21 +1228,13 @@ def shared_view(results: Mapping[str, Any], *, age: int, today: date) -> FamilyV
             f"au lieu de {FAMILY_SCENARIO_YEARS} : relancez-la sur la durée commune."
         )
     plan = results['plan']
-    identity: dict[str, Any] = dict(
+    return FamilyView.from_transmission(
+        transmission=draw.transmission, scenario_ids=plan['scenario_ids'],
+        death_years=draw.death_years, outlived=draw.outlived, metadata=metadata,
         created_on=today, author_age=int(age), end_age=int(age) + int(plan['horizon']),
         scenario_years=FAMILY_SCENARIO_YEARS,
         tax_regime_id=load_placement_catalog(results['catalog']).regime.id,
-    )
-    draw = results.get('death_draw')
-    if draw is not None:
-        return FamilyView.from_transmission(
-            transmission=draw.transmission, scenario_ids=plan['scenario_ids'],
-            death_years=draw.death_years, outlived=draw.outlived, metadata=metadata,
-            **identity,
-        )
-    return FamilyView.from_transmission(
-        transmission=results['transmission'], scenario_ids=plan['scenario_ids'],
-        transmission_year=int(plan['horizon']), metadata=metadata, **identity,
+        couple=bool(couple),
     )
 
 
@@ -1234,18 +1255,29 @@ def check_view(view: FamilyView, *, num_scenarios: int, catalog_id: str,
     )
 
 
-def inheritance_inflow(view: FamilyView, horizon: int) -> tuple[Project | None, dict[str, Any]]:
+def inheritance_inflows(view: FamilyView, horizon: int) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
-    Héritage attendu compté comme un apport, de façon prudente (ADR 0009).
+    Héritage attendu, scénario par scénario (ADR 0009) : dans chaque scénario,
+    ce que reçoit un enfant, l'année du décès tiré dans ce scénario.
 
     Returns:
-        Le projet d'apport (montant négatif, en euros d'aujourd'hui), ``None``
-        s'il tombe après l'horizon de la projection ; et ``year``, ``amount``,
-        ``counted`` pour l'affichage.
+        Les apports (index ``scenario_id``, colonnes ``year`` et ``amount`` en
+        euros d'aujourd'hui) pour :func:`run_projection`, et pour l'affichage :
+        ``within`` (part des scénarios où l'héritage arrive pendant la
+        projection), ``median_amount`` (montant médian quand il arrive),
+        ``first_year``, ``median_year`` et ``last_year``.
     """
-    year, amount = prudent_inflow(view, PRUDENT_SHARE)
-    info: dict[str, Any] = {'year': year, 'amount': amount,
-                            'counted': 0 <= year <= horizon and amount > 0}
-    if not info['counted']:
-        return None, info
-    return Project("Héritage attendu (vue partagée)", year, -amount, 0.0, 0), info
+    years = np.asarray(view.transmission_years, dtype=int)
+    amounts = np.where(years >= 0, np.asarray(view.net_per_child, dtype=float), 0.0)
+    table = pd.DataFrame({'year': years, 'amount': amounts},
+                         index=pd.Index(view.scenario_ids, name='scenario_id'))
+    received = years >= 0
+    within = received & (years <= horizon) & (amounts > 0)
+    info: dict[str, Any] = {
+        'within': float(within.mean()),
+        'median_amount': float(np.median(amounts[within])) if within.any() else 0.0,
+        'first_year': int(years[received].min()) if received.any() else None,
+        'median_year': int(np.median(years[received])) if received.any() else None,
+        'last_year': int(years[received].max()) if received.any() else None,
+    }
+    return table, info
