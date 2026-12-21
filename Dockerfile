@@ -36,7 +36,10 @@ RUN pip install -r requirements.txt
 COPY pyproject.toml MANIFEST.in README.md LICENSE ./
 COPY investment_calculator/ ./investment_calculator/
 COPY time_series_slicer/ ./time_series_slicer/
-RUN pip install --no-deps .
+COPY financyou_assistant/ ./financyou_assistant/
+# L'extra « assistant » ajoute les SDK des fournisseurs de LLM (bornes dans
+# pyproject.toml) ; les autres dépendances sont déjà installées.
+RUN pip install --no-deps . && pip install ".[assistant]"
 
 # ============================ Etage 2 : execution ==========================
 FROM python:3.12-slim AS runtime
