@@ -1221,6 +1221,50 @@ def persistent_inflation(
     return rates
 
 
+def truncate_scenarios(results: dict, horizon: int) -> dict:
+    """
+    Scénarios générés sur une durée plus longue, ramenés aux ``horizon``
+    premières années.
+
+    Le générateur tire les chocs de chaque scénario sur toute la durée
+    demandée : deux projections de durées différentes n'ont donc pas les mêmes
+    scénarios, même graine. Pour associer deux projections scénario par
+    scénario (projections d'une famille), on génère une fois sur la durée la
+    plus longue, puis chacune garde ses propres années : le scénario k de l'une
+    est alors le scénario k de l'autre, années communes identiques.
+
+    Les diagnostics et le modèle de taux restent ceux de la génération longue ;
+    ``metadata['generated_horizon']`` garde sa durée.
+
+    Raises:
+        ValueError: ``horizon`` hors de 1 à la durée générée.
+    """
+    generated = int(results['scenarios']['time_period'].max())
+    if not 1 <= horizon <= generated:
+        raise ValueError(
+            f"Durée de {horizon} an(s) demandée sur des scénarios de {generated} ans : "
+            "générez les scénarios sur une durée au moins égale à la projection."
+        )
+    scenarios = results['scenarios']
+    truncated = dict(results)
+    truncated['scenarios'] = scenarios[scenarios['time_period'] <= horizon].reset_index(
+        drop=True)
+    deflators = results.get('deflators')
+    if isinstance(deflators, pd.DataFrame):
+        keep = [c for c in deflators.columns
+                if not c.startswith('t_') or int(c[2:]) <= horizon]
+        truncated['deflators'] = deflators[keep]
+    valuation = results.get('valuation')
+    if valuation:
+        truncated['valuation'] = {
+            key: value[:, :horizon + 1] if isinstance(value, np.ndarray) else value
+            for key, value in valuation.items()
+        }
+    truncated['metadata'] = {**(results.get('metadata') or {}),
+                             'generated_horizon': generated}
+    return truncated
+
+
 def generate_scenarios(config: dict, random_seed: int | None = None) -> dict:
     """
     Generate economic scenarios (convenience function).

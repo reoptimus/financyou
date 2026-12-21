@@ -69,6 +69,7 @@ __all__ = [
     "optimize_by_horizon",
     "optimize_horizon",
     "optimize_horizon_resampled",
+    "optimize_horizon_with_background",
     "placement_constraints",
 ]
 
@@ -347,6 +348,58 @@ def optimize_horizon(
         allocation.expected_return, allocation.volatility,
     )
     return allocation
+
+
+def optimize_horizon_with_background(
+    net: NetReturns,
+    horizon: int,
+    constraints: WeightConstraints,
+    *,
+    risk_aversion: float,
+    background: np.ndarray,
+) -> HorizonAllocation:
+    """
+    Allocation moyenne-variance à l'horizon H en présence d'une richesse de
+    fond aléatoire, par exemple un héritage attendu d'un parent.
+
+    ``background`` donne, pour chaque scénario de ``net`` (même ordre), la
+    richesse de fond à l'horizon rapportée au montant placé, en rendement
+    cumulé. L'objectif de :func:`optimize_horizon` porte sur le rendement
+    cumulé ``G = H·r(w)`` : ``E[G] − (λ/2) Var(G)`` (ADR 0004). Avec la richesse
+    de fond ``b``, la variance devient ``Var(G + b)`` ; divisé par H, l'objectif
+    est ``w·μ − (λH/2) w'Σw − λ w'c``, où ``c`` est la covariance entre le
+    rendement annualisé de chaque placement et ``b``. Sans lien entre ``b`` et
+    les marchés (``c = 0``), l'allocation est celle de :func:`optimize_horizon`.
+
+    Raises:
+        ValueError: ``background`` n'a pas un élément par scénario.
+        OptimizationError: le solveur n'aboutit pas.
+    """
+    annualized = net.annualized(horizon)
+    b = np.asarray(background, dtype=float)
+    if b.shape != (len(annualized),):
+        raise ValueError(
+            f"Richesse de fond de forme {b.shape} pour {len(annualized)} scénarios : "
+            "donnez une valeur par scénario, dans l'ordre de net.scenario_ids."
+        )
+    returns = annualized.to_numpy()
+    mu = returns.mean(axis=0)
+    cov = np.cov(returns, rowvar=False)
+    c = ((returns - mu) * (b - b.mean())[:, None]).sum(axis=0) / (len(b) - 1)
+    lam = float(risk_aversion)
+
+    def objective(w: np.ndarray) -> float:
+        return -(float(w @ mu) - 0.5 * lam * horizon * float(w @ cov @ w) - lam * float(w @ c))
+
+    label = f"mean_variance avec richesse de fond (H={horizon})"
+    weights = _solve(objective, constraints, label)
+    return HorizonAllocation(
+        horizon=horizon,
+        objective="mean_variance",
+        weights=pd.Series(weights, index=net.placement_ids),
+        expected_return=float(weights @ mu),
+        volatility=float(np.sqrt(max(float(weights @ cov @ weights), 0.0))),
+    )
 
 
 def _required_param(value: float | None, name: str, objective: str) -> float:
