@@ -24,8 +24,12 @@ valeur par défaut (T16). Cas central choisi par seb le 2026-12-13 :
   au premier décès (abattement du premier parent), le survivant garde
   l'autre moitié, transmise au second décès (abattement du second parent).
 
-Le nombre d'enfants est une donnée de l'appelant, sans valeur par défaut :
-aucune source par CSP n'est encore chargée (voir :data:`KNOWN_GAPS`).
+Le nombre d'enfants se tire par :func:`draw_children` dans l'enquête Famille
+et logements 2011 (Insee, France portrait social 2013) : par génération de
+1931 à 1960 (annexe 1), par CSP pour la génération 1961-1965 (annexe 3), choix
+de seb du 2026-12-14. L'âge des enfants au décès se déduit de l'âge moyen des
+mères à la naissance de leurs enfants, par génération (:func:`heir_age`,
+Insee Focus n° 25).
 """
 
 from __future__ import annotations
@@ -34,8 +38,10 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from investment_calculator.modules import agent_profiles as ap
 from investment_calculator.modules.estate_tax import (
@@ -49,8 +55,9 @@ from investment_calculator.modules.estate_tax import (
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "death_ages", "draw_death_age",
-           "estate_transfers"]
+__all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distribution",
+           "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
+           "mean_age_at_birth"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -74,9 +81,33 @@ KNOWN_GAPS = [
     "réversion, perte d'une pension, dépenses d'une personne seule).",
     "Seuils et barème appliqués aux montants en euros constants, comme si la loi suivait "
     "les prix (convention de transmission.py).",
-    "Nombre d'enfants fourni par l'appelant, le même pour les deux parents ; ni petits-enfants, "
-    "ni donation, ni testament.",
+    "Nombre d'enfants : enfants nés vivants ou adoptés déclarés en 2011 (Famille et logements, "
+    "ménages ordinaires, métropole), les mêmes pour les deux parents, tous supposés vivants "
+    "et héritiers ; ni petits-enfants, ni donation, ni testament. Table des femmes pour un "
+    "couple ou un sexe inconnu. Générations nées avant 1931 : celle de 1931-1935. Classe "
+    "« 4 ou plus » : les deux entiers qui encadrent sa moyenne déduite (4-5, ou 5-6 pour les "
+    "femmes de 1931-1935), en proportions qui redonnent la moyenne publiée.",
+    "Âge des enfants : tous nés à l'âge moyen des mères de la génération de la personne de "
+    "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
+    "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
+    "compris (la série des pères s'arrête à la génération 1953).",
+    "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux), "
+    "barème absent du régime ; elle n'est pas calculée.",
 ]
+
+CHILDREN_FILE = ap.DATA_DIR / "enfants_efl2011.csv"
+
+# CSP du générateur -> catégorie sociale de l'annexe 3 (choix de modélisation).
+CHILDREN_CSP = {
+    "agriculteur": "agriculteur", "artisan_commercant": "artisan_commercant",
+    "cadre": "cadre", "profession_liberale": "cadre",
+    "profession_intermediaire": "profession_intermediaire", "employe": "employe",
+    "ouvrier": "ouvrier",
+}
+
+FIRST_GENERATION, CSP_GENERATION, LAST_GENERATION = 1931, 1961, 1965
+
+PARENT_AGE_FILE = ap.DATA_DIR / "age_parents_naissance_if25.csv"
 
 
 @dataclass(frozen=True)
@@ -128,6 +159,96 @@ def death_ages(former_csp: str, sexes: Sequence[str], age: int,
     return tuple(draw_death_age(former_csp, sex, age, rng) for sex in sexes)
 
 
+@lru_cache(maxsize=4)
+def _children_table(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path)
+
+
+def children_distribution(former_csp: str, birth_year: int, sex: str = "F", *,
+                          path: Path = CHILDREN_FILE) -> np.ndarray:
+    """
+    Probabilité d'avoir 0, 1, 2… enfants (indice = nombre d'enfants) pour une personne née en
+    ``birth_year``, d'ancienne CSP ``former_csp``.
+
+    Générations 1931 à 1960 : annexe 1 (toutes CSP) ; 1961 à 1965 : annexe 3
+    (par CSP) ; avant 1931 : génération 1931-1935. La classe « 4 ou plus » est
+    partagée entre les deux entiers qui encadrent sa moyenne, déduite de la
+    moyenne publiée (4 et 5 enfants pour toutes les lignes sauf femmes 1931-1935 :
+    5 et 6).
+
+    Raises:
+        NotImplementedError: génération née après 1965, hors de l'enquête.
+        KeyError: CSP sans catégorie dans l'annexe 3 (génération 1961-1965).
+    """
+    if birth_year > LAST_GENERATION:
+        raise NotImplementedError(
+            f"Génération {birth_year} : l'enquête Famille et logements 2011 s'arrête aux "
+            f"générations {LAST_GENERATION} (vie féconde non achevée après). Fournissez une "
+            "source de descendance pour les générations plus jeunes."
+        )
+    sex = "F" if sex == "?" else sex
+    df = _children_table(path)
+    year = max(birth_year, FIRST_GENERATION)
+    start = FIRST_GENERATION + 5 * ((year - FIRST_GENERATION) // 5)
+    generation = f"{start}-{start + 4}"
+    if year >= CSP_GENERATION:
+        if former_csp not in CHILDREN_CSP:
+            raise KeyError(f"CSP {former_csp!r} sans catégorie dans l'annexe 3 : CSP couvertes "
+                           f"{sorted(CHILDREN_CSP)}.")
+        rows = df[(df["table"] == "annexe3") & (df["group"] == CHILDREN_CSP[former_csp])]
+    else:
+        rows = df[(df["table"] == "annexe1") & (df["group"] == "ensemble")]
+    row = rows[(rows["sex"] == sex) & (rows["generation"] == generation)].iloc[0]
+    p = row[["p0", "p1", "p2", "p3", "p4plus"]].to_numpy(dtype=float)
+    p = p / p.sum()  # arrondis publiés : sommes de 99,9 à 100,1 %
+    # Moyenne de la classe « 4 ou plus » déduite de la moyenne publiée.
+    m4 = (row["mean"] - p[1] - 2 * p[2] - 3 * p[3]) / p[4]
+    if not 4 <= m4 < 8:
+        raise ValueError(f"Moyenne de la classe « 4 ou plus » {m4:.2f} hors de [4, 8[ : "
+                         f"vérifiez la ligne {generation} de {path.name}.")
+    k = int(m4)
+    probs = np.zeros(k + 2)
+    probs[:4] = p[:4]
+    probs[k] += p[4] * (k + 1 - m4)
+    probs[k + 1] += p[4] * (m4 - k)
+    return probs
+
+
+def draw_children(former_csp: str, birth_year: int, rng: np.random.Generator,
+                  sex: str = "F") -> int:
+    """Nombre d'enfants tiré dans :func:`children_distribution`."""
+    probs = children_distribution(former_csp, birth_year, sex)
+    return int(rng.choice(len(probs), p=probs))
+
+
+@lru_cache(maxsize=4)
+def _mother_ages(path: Path) -> pd.Series:
+    return pd.read_csv(path).set_index("generation")["mean_age_mothers"].dropna()
+
+
+def mean_age_at_birth(birth_year: int, *, path: Path = PARENT_AGE_FILE) -> float:
+    """
+    Âge moyen des mères de la génération ``birth_year`` à la naissance de leurs
+    enfants (Insee Focus n° 25, figure 2, générations 1900 à 1963).
+
+    Raises:
+        NotImplementedError: génération hors de la série publiée.
+    """
+    ages = _mother_ages(path)
+    if birth_year not in ages.index:
+        raise NotImplementedError(
+            f"Génération {birth_year} hors de la série de l'Insee Focus n° 25 "
+            f"({ages.index.min()}-{ages.index.max()}) : fournissez une source pour cette "
+            "génération."
+        )
+    return float(ages.loc[birth_year])
+
+
+def heir_age(parent_birth_year: int, deceased_age: int) -> float:
+    """Âge des enfants au décès d'un parent né en ``parent_birth_year``."""
+    return deceased_age - mean_age_at_birth(parent_birth_year)
+
+
 def _transfer(year: int, deceased_age: int, estate: float, children: int,
               rules: InheritanceRules) -> EstateTransfer:
     estate = max(estate, 0.0)
@@ -158,6 +279,15 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
         NotImplementedError: ``spouse_takes_all`` avec un régime où le conjoint
             n'est pas exonéré.
     """
+    if children < 1:
+        raise NotImplementedError(
+            "Âge des enfants : tous nés à l'âge moyen des mères de la génération de la personne de "
+    "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
+    "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
+    "compris (la série des pères s'arrête à la génération 1953).",
+    "Foyer sans enfant : la succession part hors ligne directe, dont le barème "
+            "n'est pas dans le régime. Écartez ce foyer ou ajoutez ce barème (à valider)."
+        )
     if not 1 <= len(ages_at_death) <= 2:
         raise ValueError(f"{len(ages_at_death)} adulte(s) : un foyer en compte un ou deux.")
     deaths = sorted(ages_at_death)

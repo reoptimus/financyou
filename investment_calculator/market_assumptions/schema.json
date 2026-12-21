@@ -4,7 +4,7 @@
   "title": "Hypothèses de marché et de comportement FinancYou",
   "description": "Décrit des hypothèses de MARCHÉ et de COMPORTEMENT (rendement, répartition, comportement de réalisation), PAS de la fiscalité. Voir docs/adr/0001-le-regime-fiscal-est-une-donnee-d-entree.md, section « ce qui n'est pas de la fiscalité ». Le moteur fiscal (investment_calculator/modules/tax_engine.py) ne doit contenir aucune de ces valeurs en dur ; il charge ce document.",
   "type": "object",
-  "required": ["schema_version", "id", "status", "equity", "real_estate", "house_price", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations"],
+  "required": ["schema_version", "id", "status", "equity", "real_estate", "house_price", "capital_gains_behavior", "household_income_approximation", "risk_premia", "rates", "bond", "inflation", "gdp_growth", "correlations", "shock_correlations"],
   "additionalProperties": false,
 
   "properties": {
@@ -244,7 +244,13 @@
       "description": "Extraction fidèle des anciens littéraux, jamais confrontée à une source de marché.",
       "properties": {
         "mean": { "type": "number" },
-        "volatility": { "type": "number", "exclusiveMinimum": 0 }
+        "volatility": { "type": "number", "exclusiveMinimum": 0 },
+        "persistence": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1,
+          "description": "Autocorrélation annuelle φ de l'inflation (chemin stochastique) : processus AR(1) de moyenne mean et d'écart-type stationnaire volatility. 0 = tirages indépendants."
+        }
       }
     },
 
@@ -274,6 +280,40 @@
             "maxItems": 2
           },
           "value": { "type": "number", "minimum": -1, "maximum": 1 }
+        }
+      }
+    },
+
+    "shock_correlations": {
+      "type": "object",
+      "description": "Corrélations des chocs du chemin stochastique (GSE risque-neutre). Les couples taux court / immobilier et taux court / taux immobilier n'y figurent pas : ils sont lus dans real_estate.dynamics.rate_correlation (ImmoHW_V2.R applique le même rho aux deux), une seule source par valeur. Les facteurs suivent l'ordre du générateur, le taux court en premier.",
+      "required": ["factors", "pairs"],
+      "additionalProperties": false,
+      "properties": {
+        "factors": {
+          "type": "array",
+          "items": { "enum": ["short_rate", "inflation", "real_estate", "equity", "real_estate_rate"] },
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pair", "value", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "pair": {
+                "type": "array",
+                "items": { "enum": ["short_rate", "inflation", "real_estate", "equity", "real_estate_rate"] },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "value": { "type": "number", "minimum": -1, "maximum": 1 },
+              "source": { "type": "string", "minLength": 1 }
+            }
+          }
         }
       }
     },
@@ -312,7 +352,21 @@
       "additionalProperties": false,
       "properties": {
         "equity": { "$ref": "#/$defs/riskPremium" },
-        "real_estate": { "$ref": "#/$defs/riskPremium" }
+        "real_estate": { "$ref": "#/$defs/riskPremium" },
+        "term": {
+          "$ref": "#/$defs/riskPremium",
+          "description": "Prime de terme MONDE RÉEL des obligations, exprimée comme prime de rendement du zéro-coupon 10 ans (rendement moins moyenne des taux courts attendus), pas comme rendement excédentaire. Le générateur en déduit le prix de marché du risque de taux de Hull-White (λ taux) et l'applique au fonds obligataire. Absente : aucune prime de terme."
+        }
+      }
+    },
+    "rental_lease": {
+      "type": "object",
+      "required": ["duration_years", "source"],
+      "additionalProperties": false,
+      "description": "Bail d'habitation d'un bien loué nu (bien loué à loyer fixe, RN-IMO, évolution E2) : durée sur laquelle le loyer saisi est fixé avant relocation au rendement de marché du bien.",
+      "properties": {
+        "duration_years": {"type": "integer", "minimum": 1},
+        "source": {"type": "string"}
       }
     }
   },

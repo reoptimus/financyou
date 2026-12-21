@@ -17,6 +17,7 @@ explicitement.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -201,3 +202,49 @@ def test_real_estate_expected_return_est_le_taux_sans_risque_plus_la_prime():
     assumptions = load_market_assumptions()
     expected = assumptions.risk_free_rate_mean + assumptions.real_estate_risk_premium
     assert assumptions.real_estate_expected_return == pytest.approx(expected)
+
+
+def test_inflation_volatility_recalculee_sur_l_ipc_insee() -> None:
+    """σ de l'inflation : écart-type des taux annuels de l'IPC Insee 2000-2025."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    csv = root / "market_data" / "insee" / "ipc_001759970_annuel.csv"
+    cpi = pd.read_csv(csv).set_index("year")["cpi_annual_mean"]
+    measured = float(cpi.pct_change().loc[2000:2025].std(ddof=1))
+    assert load_market_assumptions().inflation_volatility == pytest.approx(round(measured, 4))
+
+
+def test_persistance_de_l_inflation_recalculee_sur_l_ipc_insee() -> None:
+    """φ de l'inflation : autocorrélation d'ordre 1 des taux annuels de l'IPC Insee 2000-2025."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    csv = root / "market_data" / "insee" / "ipc_001759970_annuel.csv"
+    cpi = pd.read_csv(csv).set_index("year")["cpi_annual_mean"]
+    measured = float(cpi.pct_change().loc[2000:2025].autocorr(1))
+    assert load_market_assumptions().inflation_persistence == pytest.approx(round(measured, 2))
+
+
+def test_dividende_recalcule_sur_cac40_et_cac40_gr() -> None:
+    """Rendement du dividende : écart moyen CAC 40 GR / CAC 40 sur 1988-2015."""
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    closes = pd.read_csv(root / "market_data" / "euronext" / "cac40_cloture_fin_annee.csv",
+                         index_col="year")
+    returns = closes[["cac40_close", "cac40_gr_close"]].pct_change().loc[1988:2015]
+    measured = float(((1 + returns["cac40_gr_close"]) / (1 + returns["cac40_close"]) - 1).mean())
+    assert load_market_assumptions().dividend_yield == pytest.approx(round(measured, 4))
+
+
+def test_volatilite_actions_recalculee_sur_le_cac40() -> None:
+    """σ des actions : écart-type des log-rendements annuels du CAC 40, 1988-2025."""
+    import numpy as np
+    import pandas as pd
+
+    root = Path(__file__).resolve().parents[1]
+    closes = pd.read_csv(root / "market_data" / "euronext" / "cac40_cloture_fin_annee.csv",
+                         index_col="year")
+    measured = float(np.log(closes["cac40_close"]).diff().loc[1988:2025].std(ddof=1))
+    assert load_market_assumptions().equity_volatility == pytest.approx(round(measured, 3))

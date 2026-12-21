@@ -292,12 +292,33 @@ def _validate_semantics(document: dict[str, Any], origin: Path) -> None:
             problems.append(f"enveloppe {wrapper['id']!r} déclarée deux fois")
         seen_wrappers.add(wrapper["id"])
         rules = wrapper.get("withdrawal_rules") or []
-        if "investment_income_reduced" not in social and any(
-            r.get("social_rate") == "reduced" for r in rules
-        ):
+        social_specs = [r.get("social_rate") for r in rules] + [
+            (r.get("gain_part") or {}).get("social_rate") for r in rules
+        ]
+        if "investment_income_reduced" not in social and "reduced" in social_specs:
             problems.append(
                 f"enveloppe {wrapper['id']!r} : une règle renvoie au taux social « reduced », "
                 "mais social_contributions.investment_income_reduced est absent"
+            )
+        for rule in rules:
+            split = rule.get("taxable_base") == "contributions_and_gain"
+            if split != ("gain_part" in rule):
+                problems.append(
+                    f"enveloppe {wrapper['id']!r}, règle {rule.get('label', '?')!r} : "
+                    "gain_part et taxable_base contributions_and_gain vont ensemble ; "
+                    "donnez les deux, ou aucun"
+                )
+            if rule.get("income_tax_allowance") == "pension" and not income_tax.get(
+                "pension_allowance"
+            ):
+                problems.append(
+                    f"enveloppe {wrapper['id']!r}, règle {rule.get('label', '?')!r} : "
+                    "income_tax_allowance « pension » sans income_tax.pension_allowance ; "
+                    "décrivez l'abattement des pensions ou retirez le renvoi"
+                )
+            problems.extend(
+                f"enveloppe {wrapper['id']!r}, règle {rule.get('label', '?')!r} : {msg}"
+                for msg in _check_age_shares(rule.get("social_base_share_by_age"))
             )
         if rules and any(r.get("when") for r in rules) and rules[-1].get("when"):
             problems.append(
@@ -308,6 +329,33 @@ def _validate_semantics(document: dict[str, Any], origin: Path) -> None:
     if problems:
         details = "\n".join(f"  - {p}" for p in problems)
         raise RegimeValidationError(f"Le régime {origin} est incohérent :\n{details}")
+
+
+def _check_age_shares(schedule: list[dict[str, Any]] | None) -> list[str]:
+    """Tranches d'âge d'une fraction sociale : seuils croissants, dernière tranche ouverte."""
+    if not schedule:
+        return []
+    problems: list[str] = []
+    if "below_age" in schedule[-1]:
+        problems.append(
+            "social_base_share_by_age : la dernière tranche ne doit pas porter below_age, "
+            "pour couvrir tous les âges au-delà"
+        )
+    previous = None
+    for band in schedule[:-1]:
+        limit = band.get("below_age")
+        if limit is None:
+            problems.append(
+                "social_base_share_by_age : seule la dernière tranche peut omettre below_age"
+            )
+            continue
+        if previous is not None and limit <= previous:
+            problems.append(
+                f"social_base_share_by_age : below_age doit croître strictement "
+                f"({limit} après {previous})"
+            )
+        previous = limit
+    return problems
 
 
 def _iter_bracket_sets(document: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -768,6 +816,68 @@ class TaxRegime:
                 return 0.0
             return self.income_tax_due(taxable_amount, shares=shares) / taxable_amount
         raise TaxRegimeError(f"Renvoi de taux inconnu : {spec!r}")
+
+    def pension_allowance(
+        self, pensions: float, *, require_validation: bool = True
+    ) -> float:
+        """
+        Abattement sur les pensions d'un foyer à un seul pensionné.
+
+        Paramètres lus dans ``income_tax.pension_allowance``.
+
+        Il vaut ``rate × pensions``, au moins le minimum par pensionné sans
+        dépasser la pension elle-même, au plus le maximum par foyer.
+
+        Args:
+            pensions: pensions brutes de l'année, en euros.
+            require_validation: refuser un abattement que personne n'a validé
+                (``validation.validated_by``). Les cas d'or passent ``False`` :
+                ils vérifient l'arithmétique du régime, pas son autorité.
+
+        Raises:
+            TaxRegimeError: le régime ne décrit pas l'abattement, ou il n'est pas validé.
+        """
+        section = self.document["income_tax"].get("pension_allowance")
+        if not section:
+            raise TaxRegimeError(
+                f"Le régime {self.id} ne décrit pas l'abattement sur les pensions "
+                "(income_tax.pension_allowance) : ajoutez-le pour imposer une rente "
+                "comme une pension."
+            )
+        if require_validation and not (section.get("validation") or {}).get("validated_by"):
+            raise TaxRegimeError(
+                f"L'abattement sur les pensions du régime {self.id} n'est pas validé : "
+                "une personne doit relire ses montants et ses sources, puis renseigner "
+                "income_tax.pension_allowance.validation.validated_by."
+            )
+        if pensions <= 0:
+            return 0.0
+        floor = min(pensions, float(section["minimum_per_pensioner"]))
+        allowance = max(pensions * float(section["rate"]), floor)
+        return min(allowance, float(section["maximum_per_household"]))
+
+    @staticmethod
+    def social_base_share(rule: dict[str, Any], *, age: float | None) -> float:
+        """
+        Fraction d'un retrait soumise aux prélèvements sociaux (``social_base_share_by_age``).
+
+        Sans barème d'âge, tout le retrait est soumis (1,0).
+
+        Raises:
+            TaxRegimeError: la règle dépend de l'âge et ``age`` n'est pas fourni.
+        """
+        schedule = rule.get("social_base_share_by_age")
+        if not schedule:
+            return 1.0
+        if age is None:
+            raise TaxRegimeError(
+                f"La règle {rule.get('label', '?')!r} fixe la part soumise aux prélèvements "
+                "sociaux selon l'âge au premier versement : passez cet âge."
+            )
+        for band in schedule:
+            if "below_age" not in band or age < float(band["below_age"]):
+                return float(band["share"])
+        return float(schedule[-1]["share"])
 
     def resolve_social_rate(self, rule: dict[str, Any]) -> float:
         """Convertir le champ ``social_rate`` d'une règle en taux effectif."""

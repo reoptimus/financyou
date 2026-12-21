@@ -20,18 +20,22 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from investment_calculator.modules.bequest_value import BequestValuation
+from investment_calculator.modules.heir_returns import build_heir_returns
 from investment_calculator.modules.net_returns import NetReturns, TaxProfile, build_net_returns
 from investment_calculator.modules.placement_optimizer import (
     optimize_horizon,
     placement_constraints,
 )
+from investment_calculator.modules.placements import UcLinkedBonus
+from investment_calculator.modules.transmission import LIFE_INSURANCE_WRAPPER
 from investment_calculator.placement_catalog import PlacementCatalog
 from investment_calculator.tax_regime import TaxRegime
 
@@ -40,7 +44,8 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "KNOWN_GAPS", "ReformEffect", "aggregate_by_scenario", "aggregate_fiscal_cost",
     "bootstrap_fiscal_cost", "counterfactual_catalog", "draw_existing_pea",
-    "load_pea_contributions", "optimal_allocation", "reform_effect",
+    "load_pea_contributions", "optimal_allocation", "optimal_allocation_uc_bonus",
+    "reform_effect",
     "scale_dependent_wrappers", "within_base_limits", "wrapper_weights",
 ]
 
@@ -246,9 +251,19 @@ _SCALE_FINE_STEP = 0.01
 
 def _solve(net: NetReturns, catalog: PlacementCatalog, horizon: int, total: float,
            risk_aversion: float, existing: Mapping[str, float] | None,
-           fixed_share: tuple[str, float] | None = None) -> tuple[pd.Series, float]:
+           fixed_share: tuple[str, float] | None = None,
+           uc_floor: UcLinkedBonus | None = None) -> tuple[pd.Series, float]:
     constraints = placement_constraints(catalog, net.placement_ids, total_contributions=total,
                                         n_periods=horizon, existing_contributions=existing)
+    if uc_floor is not None:
+        # s × fonds € − (1 − s) × UC ≤ 0 : les UC font au moins s des versements au contrat.
+        s = uc_floor.min_uc_share
+        row = np.array([s if pid == uc_floor.fund_id else
+                        -(1.0 - s) if pid in uc_floor.uc_ids else 0.0
+                        for pid in net.placement_ids])
+        constraints = replace(constraints,
+                              a_ub=np.vstack([constraints.a_ub.reshape(-1, len(row)), row]),
+                              b_ub=np.concatenate([constraints.b_ub, [0.0]]))
     if fixed_share is not None:
         wrapper, share = fixed_share
         row = np.array([float(catalog.placement(pid)["wrapper"] == wrapper)
@@ -300,24 +315,48 @@ def _at_share(profile: TaxProfile, wrapper: str, share: float, total: float) -> 
     return replace(profile, wrapper_amounts={**profile.wrapper_amounts, wrapper: amount})
 
 
+def _bequest_builder(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
+                     horizon: int, bequest: BequestValuation | None,
+                     ) -> Callable[[TaxProfile], NetReturns]:
+    """
+    Constructeur de GSE++ pour un profil : rachat seul, ou, avec ``bequest``,
+    moyenne pondérée du rachat et de la transmission (:mod:`bequest_value`). Les
+    multiples des enfants ne dépendent pas du montant placé : ils sont calculés
+    une fois.
+    """
+    if bequest is None:
+        return lambda p: build_net_returns(gross, catalog, p, [horizon])
+    heirs = build_heir_returns(gross, catalog, profile, [horizon], bequest.rates,
+                               first_late_horizon=None)
+
+    def build(p: TaxProfile) -> NetReturns:
+        amount = p.wrapper_amounts.get(LIFE_INSURANCE_WRAPPER, p.invested_amount)
+        return bequest.blend(build_net_returns(gross, catalog, p, [horizon]), heirs, catalog,
+                             amount)
+    return build
+
+
 def _optimum(gross: pd.DataFrame, catalog: PlacementCatalog, profile: TaxProfile,
              horizon: int, total: float, risk_aversion: float,
              existing: Mapping[str, float] | None,
-             at_wrapper_scale: bool) -> tuple[pd.Series, float, NetReturns]:
+             at_wrapper_scale: bool,
+             bequest: BequestValuation | None = None,
+             uc_floor: UcLinkedBonus | None = None) -> tuple[pd.Series, float, NetReturns]:
     """Poids, équivalent certain et GSE++ sur lequel l'optimum a été évalué."""
     wrapper = _scaled_wrapper(gross, catalog) if at_wrapper_scale else None
+    valued = _bequest_builder(gross, catalog, profile, horizon, bequest)
     if wrapper is None:
-        net = build_net_returns(gross, catalog, profile, [horizon])
-        return (*_solve(net, catalog, horizon, total, risk_aversion, existing), net)
+        net = valued(profile)
+        return (*_solve(net, catalog, horizon, total, risk_aversion, existing,
+                        uc_floor=uc_floor), net)
     results: dict[float, tuple[pd.Series, float, NetReturns]] = {}
 
     def at(share: float) -> None:
         share = round(min(max(share, 0.0), 1.0), 6)
         if share not in results:
-            net = build_net_returns(gross, catalog, _at_share(profile, wrapper, share, total),
-                                    [horizon])
+            net = valued(_at_share(profile, wrapper, share, total))
             results[share] = (*_solve(net, catalog, horizon, total, risk_aversion, existing,
-                                      fixed_share=(wrapper, share)), net)
+                                      fixed_share=(wrapper, share), uc_floor=uc_floor), net)
 
     def best() -> float:
         return max(results, key=lambda k: results[k][1])
@@ -334,19 +373,54 @@ def optimal_allocation(gross: pd.DataFrame, catalog: PlacementCatalog, profile: 
                        horizon: int, total: float, risk_aversion: float, *,
                        at_wrapper_scale: bool = False,
                        existing_contributions: Mapping[str, float] | None = None,
+                       bequest: BequestValuation | None = None,
+                       uc_floor: UcLinkedBonus | None = None,
                        ) -> tuple[pd.Series, float, float]:
     """
     Optimum moyenne-variance d'un agent : poids, équivalent certain annualisé,
     impôt espéré sur l'horizon (euros). Voir :func:`reform_effect` pour
-    ``at_wrapper_scale`` et ``existing_contributions``.
+    ``at_wrapper_scale``, ``existing_contributions`` et ``bequest``.
+    ``uc_floor`` impose la part minimale d'UC de la bonification
+    (:func:`optimal_allocation_uc_bonus`).
 
     Raises:
         NotImplementedError: ``at_wrapper_scale`` avec plus d'une enveloppe dont
             l'impôt dépend du montant placé.
     """
     weights, ce, net = _optimum(gross, catalog, profile, horizon, total, risk_aversion,
-                                existing_contributions, at_wrapper_scale)
+                                existing_contributions, at_wrapper_scale, bequest, uc_floor)
     return weights, ce, float(_tax_by_scenario(net, weights, total).mean())
+
+
+def optimal_allocation_uc_bonus(without_bonus: pd.DataFrame, with_bonus: pd.DataFrame,
+                                catalog: PlacementCatalog, rule: UcLinkedBonus,
+                                profile: TaxProfile, horizon: int, total: float,
+                                risk_aversion: float, **kwargs: object,
+                                ) -> tuple[pd.Series, float, float, bool]:
+    """
+    Optimum d'un agent quand le fonds en euros réserve une bonification aux
+    contrats qui détiennent assez d'UC : le meilleur, en équivalent certain, de
+    deux optima à mêmes scénarios,
+
+    - sans bonification, sur ``without_bonus`` (GSE+ construit avec
+      ``uc_bonus=rule, bonus_active=False``), sans contrainte d'UC ;
+    - avec bonification, sur ``with_bonus`` (``bonus_active=True``), les UC
+      faisant au moins ``rule.min_uc_share`` des versements au contrat.
+
+    ``kwargs`` est transmis à :func:`optimal_allocation`.
+
+    Returns:
+        Poids, équivalent certain, impôt espéré, et ``True`` si l'optimum
+        retenu prend la bonification.
+    """
+    w0, ce0, tax0 = optimal_allocation(without_bonus, catalog, profile, horizon, total,
+                                       risk_aversion, **kwargs)  # type: ignore[arg-type]
+    w1, ce1, tax1 = optimal_allocation(with_bonus, catalog, profile, horizon, total,
+                                       risk_aversion, uc_floor=rule,
+                                       **kwargs)  # type: ignore[arg-type]
+    if ce1 > ce0:
+        return w1, ce1, tax1, True
+    return w0, ce0, tax0, False
 
 
 def within_base_limits(weights: pd.Series, base: PlacementCatalog,
@@ -391,7 +465,8 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
                   profile: TaxProfile, *, horizon: int, total_contributions: float,
                   risk_aversion: float,
                   existing_contributions: Mapping[str, float] | None = None,
-                  at_wrapper_scale: bool = False) -> ReformEffect:
+                  at_wrapper_scale: bool = False,
+                  bequest: BequestValuation | None = None) -> ReformEffect:
     """
     Optimum moyenne-variance (λ = ``risk_aversion``, ADR 0004) d'un agent sous
     les deux régimes, à mêmes scénarios (``gross``, GSE+) et mêmes versements.
@@ -413,6 +488,11 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
     L'impôt de l'allocation statique (:func:`within_base_limits`) est évalué à
     la part que cette allocation donne à l'enveloppe.
 
+    Avec ``bequest`` (:class:`bequest_value.BequestValuation`), chaque placement
+    vaut la moyenne, pondérée par la mortalité, de son rachat et de ce qu'il
+    laisse aux enfants ; l'impôt compte alors les droits au décès. Sans lui,
+    tout est racheté à l'horizon (comportement inchangé).
+
     Raises:
         ValueError: versement existant négatif.
     """
@@ -422,18 +502,18 @@ def reform_effect(gross: pd.DataFrame, base: PlacementCatalog, reform: Placement
                              "positif ou nul.")
     total = total_contributions
     w_base, ce_base, net_base = _optimum(gross, base, profile, horizon, total, risk_aversion,
-                                         existing_contributions, at_wrapper_scale)
+                                         existing_contributions, at_wrapper_scale, bequest)
     w_reform, ce_reform, net_reform = _optimum(gross, reform, profile, horizon, total,
                                                risk_aversion, existing_contributions,
-                                               at_wrapper_scale)
+                                               at_wrapper_scale, bequest)
     static = within_base_limits(w_reform, base, total,
                                 existing_contributions=existing_contributions)
     net_static = net_base
     wrapper = _scaled_wrapper(gross, base) if at_wrapper_scale else None
     if wrapper is not None:
         share = float(wrapper_weights(base, static).get(wrapper, 0.0))
-        net_static = build_net_returns(gross, base, _at_share(profile, wrapper, share, total),
-                                       [horizon])
+        net_static = _bequest_builder(gross, base, profile, horizon, bequest)(
+            _at_share(profile, wrapper, share, total))
     return ReformEffect(horizon=horizon, total_contributions=total,
                         weights_base=w_base, weights_reform=w_reform,
                         certainty_equivalent_base=ce_base,

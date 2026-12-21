@@ -31,6 +31,7 @@ from investment_calculator.tax_regime import (
     RegimeNotFoundError,
     RegimeValidationError,
     TaxRegime,
+    TaxRegimeError,
     apply_brackets,
     list_regimes,
     load_regime,
@@ -237,7 +238,9 @@ def test_lfss_2026_le_taux_social_suit_la_categorie_de_revenu():
     assert fr.reduced_social_rate == pytest.approx(0.172)
     assert fr.social_rate_for("dividends") == pytest.approx(0.186)
     assert fr.social_rate_for("rental_income") == pytest.approx(0.172)
-    taux = {w: {fr.resolve_social_rate(r) for r in fr.wrapper(w)["withdrawal_rules"]}
+    # Le taux social d'un retrait scindé (PER en capital) est celui de sa part de gain.
+    taux = {w: {fr.resolve_social_rate(r.get("gain_part", r))
+                for r in fr.wrapper(w)["withdrawal_rules"]}
             for w in ("cto", "pea", "per", "assurance_vie", "immobilier_direct", "livret_a")}
     assert taux == {"cto": {0.186}, "pea": {0.186}, "per": {0.186},
                     "assurance_vie": {0.172}, "immobilier_direct": {0.172}, "livret_a": {0.0}}
@@ -531,3 +534,67 @@ def test_taxconfigpreset_a_disparu():
         "et GSE++ (ADR 0002)."
     )
 
+
+def test_per_sortie_en_capital_prelevements_sociaux_sur_le_seul_gain():
+    """
+    Service-public F36526 : à la sortie en capital d'un PER (versements déduits),
+    la part de versements va au barème sans prélèvements sociaux ; la part de gain
+    au prélèvement forfaitaire et aux prélèvements sociaux.
+    """
+    fr = load_regime("FR", 2026, allow_draft=True)
+    rule = fr.select_withdrawal_rule("per", exit_form="lump_sum")
+    assert rule["taxable_base"] == "contributions_and_gain"
+    assert fr.resolve_social_rate(rule) == 0.0
+    assert rule["income_tax_rate"] == "progressive"
+    assert fr.resolve_social_rate(rule["gain_part"]) == pytest.approx(0.186)
+    assert fr.resolve_income_tax_rate(rule["gain_part"], taxable_amount=1.0) == pytest.approx(0.128)
+
+
+def test_un_retrait_scinde_sans_gain_part_est_refuse(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Retrait", "income_tax_rate": 0.1, "social_rate": "none",
+         "taxable_base": "contributions_and_gain"}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="gain_part et taxable_base"):
+        load_regime("ZZ", 2026, allow_draft=True)
+
+
+def test_per_sortie_en_rente_abattement_des_pensions_et_fraction_selon_l_age():
+    """
+    Service-public F36526 : la rente d'un PER (versements déduits) est imposée comme
+    une pension, et les prélèvements sociaux ne portent que sur une fraction fixée
+    par l'âge au premier versement.
+    """
+    fr = load_regime("FR", 2026, allow_draft=True)
+    rule = fr.select_withdrawal_rule("per", exit_form="annuity")
+    assert rule["income_tax_allowance"] == "pension"
+    assert fr.resolve_social_rate(rule) == pytest.approx(0.186)
+    parts = [fr.social_base_share(rule, age=a) for a in (40, 55, 65, 75)]
+    assert parts == pytest.approx([0.70, 0.50, 0.40, 0.30])
+    with pytest.raises(TaxRegimeError, match="âge"):
+        fr.social_base_share(rule, age=None)
+
+
+def test_une_fraction_sociale_sans_tranche_ouverte_est_refusee(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Rente", "income_tax_rate": 0.1, "social_rate": "standard",
+         "social_base_share_by_age": [{"below_age": 60, "share": 0.5},
+                                      {"below_age": 50, "share": 0.3}]}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="dernière tranche"):
+        load_regime("ZZ", 2026, allow_draft=True)
+
+
+def test_un_renvoi_a_l_abattement_des_pensions_absent_est_refuse(tmp_path, monkeypatch):
+    document = json.loads(json.dumps(_REGIME_JOUET))
+    document["wrappers"][0]["withdrawal_rules"] = [
+        {"label": "Rente", "income_tax_rate": 0.1, "social_rate": "standard",
+         "income_tax_allowance": "pension"}
+    ]
+    _ecrire_jouet(tmp_path, monkeypatch, document)
+    with pytest.raises(RegimeValidationError, match="pension_allowance"):
+        load_regime("ZZ", 2026, allow_draft=True)

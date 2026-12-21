@@ -66,3 +66,35 @@ def test_un_autre_horizon_dit_que_les_scenarios_sont_retires() -> None:
     assert not app.exception
     captions = " ".join(c.value for c in app.caption)
     assert "tirés à nouveau" in captions and "graine fixe" not in captions
+
+
+def test_les_scenarios_macro_sont_des_hypotheses_et_si() -> None:
+    """Phase C : chaque scénario macro est une hypothèse « Et si… » qui garde la saisie."""
+    from investment_calculator.macro_scenarios import load_macro_scenarios
+    from web_ui.app_enhanced import macro_scenario_of
+
+    for scenario in load_macro_scenarios():
+        key = f"macro:{scenario.id}"
+        assert key in WHAT_IFS
+        assert macro_scenario_of(key) is scenario
+        form, budget, aversion, profile = apply_what_if(key, FORM, BUDGET, 5.0, 'prudent')
+        assert (form, budget, aversion, profile) == (FORM, BUDGET, 5.0, 'prudent')
+    assert macro_scenario_of('spend_less') is None
+
+
+def test_un_scenario_macro_change_la_projection() -> None:
+    """Krach boursier, même saisie et mêmes tirages : la projection change."""
+    from investment_calculator.macro_scenarios import load_macro_scenarios
+    from tests.test_web_pipeline import _profile
+    from web_ui.pipeline import run_projection
+
+    crash = next(s for s in load_macro_scenarios() if s.id == 'krach_actions')
+    config = _profile()
+    kwargs = dict(num_scenarios=100, catalog_id='fr-2026', risk_aversion=1.0)
+    base = run_projection(config, **kwargs)
+    other = run_projection(config, macro_scenario=crash, **kwargs)
+    assert other['scenarios']['metadata']['calibration_info']['macro_scenario'] == 'krach_actions'
+    # Avec le retour sur 10 ans, la médiane finale peut revenir au central :
+    # on vérifie que la trajectoire change, pas le sens de l'écart final.
+    assert not base['scenarios']['scenarios']['stock_return'].equals(
+        other['scenarios']['scenarios']['stock_return'])

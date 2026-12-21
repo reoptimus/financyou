@@ -258,9 +258,11 @@ class TestSimpleScenarioGeneration:
         # Check required columns
         required_cols = ['scenario_id', 'time_period', 'interest_rate',
                         'stock_return', 'bond_return', 'real_estate_return',
-                        'inflation', 'gdp_growth']
+                        'inflation']
         for col in required_cols:
             assert col in scenarios_df.columns
+        # Retirée (chantier GSE) : poids écrits en dur, lue par aucun module.
+        assert 'gdp_growth' not in scenarios_df.columns
 
     def test_simple_scenarios_ids(self):
         """Test scenario ID formatting."""
@@ -405,7 +407,7 @@ class TestStochasticScenarioGeneration:
 
         required_cols = ['scenario_id', 'time_period', 'interest_rate',
                         'stock_return', 'bond_return', 'real_estate_return',
-                        'inflation', 'gdp_growth']
+                        'inflation']
         for col in required_cols:
             assert col in scenarios_df.columns
 
@@ -523,10 +525,10 @@ class TestStochasticScenarioGeneration:
             'use_stochastic': True,
             'currency': 'EUR',
         }
-        filtered = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
-        kept = scenario_generator.ScenarioGenerator(random_seed=42).generate(
-            {**config, 'filter_explosive_rates': False}
+        filtered = scenario_generator.ScenarioGenerator(random_seed=42).generate(
+            {**config, 'filter_explosive_rates': True}
         )
+        kept = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
 
         info = kept['metadata']['calibration_info']
         assert info['filter_explosive_rates'] is False
@@ -558,6 +560,47 @@ class TestStochasticScenarioGeneration:
 
         assert first['interest_rate'].std() == pytest.approx(0.0, abs=1e-12)
         assert first['bond_return'].std() > 0.01
+
+    def test_stochastic_taux_long_10_ans_prime_de_terme_comprise(self):
+        """
+        Le taux long publié (long_rate_10y) est, en première période, le taux
+        zéro-coupon 10 ans de la courbe initiale plus la prime de terme 10 ans
+        des hypothèses de marché : il est connu au début de la période, donc le
+        même dans tous les scénarios. Il varie ensuite avec le taux court.
+        Avant, le fonds en euros ne pouvait réinvestir qu'au taux court, sans
+        prime de terme, alors que le fonds obligataire du compte-titres la
+        touchait.
+        """
+        from investment_calculator.market_assumptions import load_market_assumptions
+        from investment_calculator.yield_curve import load_yield_curve
+
+        gen = scenario_generator.ScenarioGenerator(random_seed=42)
+        scenarios_df = gen.generate({
+            'num_scenarios': 200, 'time_horizon': 30, 'timestep': 1.0,
+            'use_stochastic': True, 'currency': 'EUR', 'filter_explosive_rates': False,
+            'yield_curve_id': 'eiopa-fr-2026-09',
+        })['scenarios']
+        p0 = load_yield_curve('eiopa-fr-2026-09', dt=1.0).get_bond_prices(n_steps=11)
+        expected = np.expm1(
+            -np.log(p0[10]) / 10 + load_market_assumptions().term_premium_10y
+        )
+
+        first = scenarios_df[scenarios_df['time_period'] == 1.0]['long_rate_10y']
+        assert first.std() == pytest.approx(0.0, abs=1e-12)
+        assert first.iloc[0] == pytest.approx(expected, abs=1e-10)
+        last = scenarios_df[scenarios_df['time_period'] == 30.0]['long_rate_10y']
+        assert last.std() > 0.005
+        assert scenarios_df['long_rate_10y'].notna().all()
+
+    def test_simple_taux_long_est_le_taux_court_plus_la_prime_de_terme(self):
+        """Sans courbe, le mode simple publie aussi long_rate_10y, sans tirage en plus."""
+        from investment_calculator.market_assumptions import load_market_assumptions
+
+        gen = scenario_generator.ScenarioGenerator(random_seed=42)
+        df = gen.generate({'num_scenarios': 20, 'time_horizon': 5, 'timestep': 1.0,
+                           'use_stochastic': False})['scenarios']
+        premium = load_market_assumptions().term_premium_10y
+        np.testing.assert_allclose(df['long_rate_10y'], df['interest_rate'] + premium)
 
     def test_stochastic_martingale_test_structure(self):
         """La sortie du test de martingalité porte un sous-résultat par composant."""
@@ -627,7 +670,85 @@ class TestStochasticScenarioGeneration:
         Régression : la régénération des chemins hors bornes exigeait qu'une
         seule tentative fournisse tous les remplacements. Avec la calibration
         sur swaptions, 14 % des chemins sortent de [-5 %, 10 %] sur 30 ans au
-        pas annuel, et aucune tentative n'y parvenait (RuntimeError).
+        pas annuel, et aucune tentative n'y parvenait (RuntimeError). Le
+        filtre n'est plus le défaut (il biaise la mesure risque-neutre) mais
+        reste disponible.
+        """
+        config = {
+            'num_scenarios': 1000,
+            'time_horizon': 30,
+            'timestep': 1.0,
+            'use_stochastic': True,
+            'currency': 'EUR',
+            'filter_explosive_rates': True,
+            # La correction de martingale décale les taux : la borne testée
+            # ici est celle du seul filtre.
+            'martingale_correction': False,
+        }
+        results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
+        info = results['metadata']['calibration_info']
+        assert info['rate_paths_out_of_bounds'] > 0
+        assert results['scenarios']['scenario_id'].nunique() == 1000
+        rates = results['scenarios']['interest_rate']
+        assert rates.max() <= 0.10 + 1e-9
+
+    @pytest.mark.parametrize('filter_explosive_rates', [False, True])
+    def test_garde_de_martingale_au_pas_de_l_application(self, filter_explosive_rates):
+        """
+        Garde du socle risque-neutre (chantier GSE, PR A1), au pas annuel de
+        l'application : taux, actions et immobilier déflatés restent des
+        martingales, à 4 erreurs types près dès que l'écart dépasse 0,5 %.
+
+        Le filtre des taux explosifs retire les chemins hors [-5 %, 10 %] et
+        les remplace : il tronque la loi des taux et biaise tout le GSE. Sur
+        20 000 scénarios (graine 42, courbe EIOPA 2018), E[D(30)] / P(0, 30)
+        vaut 1,059 avec le filtre (0,992 sans), l'indice actions déflaté 0,966
+        (1,003 sans), l'indice immobilier 1,041 (0,994 sans). Le filtre n'est
+        donc plus appliqué par défaut ; ce test échoue s'il le redevient.
+
+        20 000 scénarios : à 1 000, l'erreur type immobilière à 30 ans est de
+        2 % et ne permet pas de séparer un biais de quelques pour cent du
+        bruit. La réduction de variance (PR A4) ramènera ce test à 1 000.
+        """
+        config = {
+            'num_scenarios': 20_000,
+            'time_horizon': 30,
+            'timestep': 1.0,
+            'use_stochastic': True,
+            'currency': 'EUR',
+        }
+        if filter_explosive_rates:
+            config['filter_explosive_rates'] = True
+        results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
+        martingale = results['diagnostics']['martingale_test']
+
+        if filter_explosive_rates:
+            failing = [name for name in ('rates', 'equity', 'real_estate')
+                       if not martingale[name]['passes']]
+            assert failing == ['rates', 'equity', 'real_estate'], (
+                f"Le filtre devrait biaiser les trois composants ; échouent : {failing}"
+            )
+            return
+        for name in ('rates', 'equity', 'real_estate'):
+            component = martingale[name]
+            assert component['passes'], (
+                f"{name} : la valeur déflatée s'écarte de sa cible de "
+                f"{component['max_relative_deviation']:.2%} au pire point "
+                f"({component['max_standard_errors']:.1f} erreurs types) : "
+                "le GSE n'est plus risque-neutre au pas annuel."
+            )
+
+    def test_correction_de_martingale_a_1000_scenarios(self):
+        """
+        Chantier GSE, PR A4 (choix de seb du 2026-12-15) : à 1 000 scénarios,
+        la valeur déflatée moyenne des taux, des actions et de l'immobilier
+        est exacte à chaque date après correction. Avant, sur 30 graines, elle
+        s'écartait de sa cible de 3,6 % en moyenne pour les actions (jusqu'à
+        12,5 %) et de 3,1 % pour l'immobilier (jusqu'à 7,4 %).
+
+        La correction ne retire que du bruit : à la graine 42, chaque facteur
+        reste dans le bruit d'échantillonnage du modèle brut, et le test de
+        martingale brut (diagnostics['martingale_test']) n'est pas touché.
         """
         config = {
             'num_scenarios': 1000,
@@ -636,12 +757,31 @@ class TestStochasticScenarioGeneration:
             'use_stochastic': True,
             'currency': 'EUR',
         }
-        results = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
-        info = results['metadata']['calibration_info']
-        assert info['rate_paths_out_of_bounds'] > 0
-        assert results['scenarios']['scenario_id'].nunique() == 1000
-        rates = results['scenarios']['interest_rate']
-        assert rates.max() <= 0.10 + 1e-9
+        corrected = scenario_generator.ScenarioGenerator(random_seed=42).generate(config)
+        raw = scenario_generator.ScenarioGenerator(random_seed=42).generate(
+            {**config, 'martingale_correction': False}
+        )
+        diagnostics = corrected['diagnostics']
+        for name in ('rates', 'equity', 'real_estate'):
+            assert diagnostics['martingale_test_corrected'][name][
+                'max_relative_deviation'] < 1e-10, name
+            assert not diagnostics['martingale_correction'][name]['beyond_noise'], name
+            # Le diagnostic du modèle brut est le même, corrigé ou non.
+            assert diagnostics['martingale_test'][name]['max_relative_deviation'] == (
+                raw['diagnostics']['martingale_test'][name]['max_relative_deviation']
+            )
+        # Sans correction, les scénarios sont ceux du modèle brut.
+        assert not raw['diagnostics']['martingale_correction']['applied']
+        assert raw['diagnostics']['martingale_test_corrected']['equity'][
+            'max_relative_deviation'] > 0.01
+
+        # Même facteur date par date pour tous les scénarios : la forme de la
+        # distribution des rendements monde réel est inchangée.
+        for column in ('stock_return', 'real_estate_return'):
+            ratio = (
+                (1 + corrected['scenarios'][column]) / (1 + raw['scenarios'][column])
+            ).to_numpy().reshape(1000, -1)
+            np.testing.assert_allclose(ratio, ratio[:1].repeat(1000, axis=0), rtol=1e-9)
 
     def test_martingale_equity_est_risque_neutre(self):
         """
@@ -660,7 +800,10 @@ class TestStochasticScenarioGeneration:
         avant d'écrire ce test). Le seuil ci-dessous (1 %) est calibré sur la
         graine fixe utilisée par ce test précisément, pas sur n'importe
         quelle graine : ce n'est pas un objectif de précision universel comme
-        celui du test de taux.
+        celui du test de taux. La volatilité est donc fixée ici à 18 %, la
+        valeur de ce calibrage : la propriété testée (le drift) ne dépend pas
+        de σ, alors que le bruit Monte-Carlo, lui, en dépend (1,007 % à
+        σ = 21,1 %, la valeur par défaut depuis le 2026-12-15).
         """
         gen = scenario_generator.ScenarioGenerator(random_seed=42)
         config = {
@@ -669,14 +812,20 @@ class TestStochasticScenarioGeneration:
             'timestep': 0.25,
             'use_stochastic': True,
             'currency': 'EUR',
+            'economic_params': {'equity_volatility': 0.18},
         }
 
         results = gen.generate(config)
         equity = results['diagnostics']['martingale_test']['equity']
 
-        assert equity['max_relative_deviation'] < 0.01, (
+        # Seuil fixe de 1 % remplacé (PR A2) par le verdict en erreurs types :
+        # la nouvelle matrice des chocs change les tirages, et la graine 42
+        # donne 1,26 % pour 3,1 erreurs types, soit du bruit. Le seuil de 1 %
+        # n'était calé que sur les tirages précédents (voir plus haut).
+        assert equity['passes'], (
             f"D(t)*Index_actions(t) s'écarte de 1 de {equity['max_relative_deviation']:.4%} "
-            f"au pire point : l'indice actions n'est pas risque-neutre."
+            f"au pire point ({equity['max_standard_errors']:.1f} erreurs types) : "
+            f"l'indice actions n'est pas risque-neutre."
         )
 
     def test_martingale_immobilier_est_risque_neutre(self):
@@ -995,7 +1144,7 @@ class TestDataQuality:
         scenarios_df = results['scenarios']
 
         numeric_cols = ['interest_rate', 'stock_return', 'bond_return',
-                       'real_estate_return', 'inflation', 'gdp_growth']
+                       'real_estate_return', 'inflation']
 
         for col in numeric_cols:
             assert not np.isinf(scenarios_df[col]).any()
@@ -1197,3 +1346,142 @@ def test_correlation_taux_immobilier_lue_dans_les_hypotheses(monkeypatch):
     shocks = result['shocks']
     empirical = np.corrcoef(shocks[i].ravel(), shocks[j].ravel())[0, 1]
     assert abs(empirical - rho) < 0.03
+
+
+def test_matrice_des_chocs_armel_planchet(monkeypatch):
+    """
+    Chantier GSE, PR A2 (choix de seb du 2026-12-15) : la matrice des chocs
+    vient des hypothèses de marché, plus des valeurs d'Ahlgrim et al. codées
+    dans CorrelatedRandomGenerator. Taux / actions −53,7 % et actions /
+    immobilier 11,2 % (Armel et Planchet 2018, tableau 5) ; avant : 0,15 et 0,50.
+    Les corrélations empiriques des chocs tirés retrouvent la matrice, et le
+    facteur « taux long », que rien ne lisait, disparaît.
+    """
+    from investment_calculator.stochastic_models import CorrelatedRandomGenerator
+
+    used = []
+    original_generate = CorrelatedRandomGenerator.generate
+
+    def spy(self, *args, **kwargs):
+        result = original_generate(self, *args, **kwargs)
+        used.append(result)
+        return result
+
+    monkeypatch.setattr(CorrelatedRandomGenerator, 'generate', spy)
+    results = scenario_generator.ScenarioGenerator(random_seed=7).generate({
+        'num_scenarios': 4_000, 'time_horizon': 10, 'timestep': 1.0,
+        'use_stochastic': True, 'currency': 'EUR',
+    })
+    (drawn,) = used
+    names = drawn['asset_names']
+    assert names == ['short_rate', 'inflation', 'real_estate', 'equity', 'real_estate_rate']
+    matrix = drawn['correlation_matrix']
+    expected = {
+        ('short_rate', 'equity'): -0.537,
+        ('real_estate', 'equity'): 0.112,
+        ('short_rate', 'real_estate'): -0.039,
+        ('short_rate', 'inflation'): 0.566,
+        ('inflation', 'equity'): -0.330,
+        ('inflation', 'real_estate'): -0.158,
+        # Choc propre de r2 (ImmoHW_V2.R) : même rho que le prix, 0 ailleurs.
+        ('short_rate', 'real_estate_rate'): -0.039,
+        ('inflation', 'real_estate_rate'): 0.0,
+        ('real_estate', 'real_estate_rate'): 0.0,
+        ('equity', 'real_estate_rate'): 0.0,
+    }
+    shocks = drawn['shocks'][:, :, 1:].reshape(len(names), -1)
+    empirical = np.corrcoef(shocks)
+    for (a, b), value in expected.items():
+        i, j = names.index(a), names.index(b)
+        assert matrix[i, j] == value
+        assert empirical[i, j] == pytest.approx(value, abs=0.03), (a, b)
+    # La dérive immobilière risque-neutre suit la nouvelle covariance.
+    assert results['diagnostics']['martingale_test']['real_estate']['passes']
+
+
+def test_matrice_des_chocs_refuse_une_matrice_impossible():
+    """Une matrice non définie positive est refusée avec un message qui dit quoi corriger."""
+    import copy
+
+    from investment_calculator.market_assumptions import (
+        MarketAssumptions,
+        load_market_assumptions,
+    )
+
+    document = copy.deepcopy(load_market_assumptions().document)
+    for entry in document['shock_correlations']['pairs']:
+        if set(entry['pair']) == {'short_rate', 'equity'}:
+            entry['value'] = -0.99
+        if set(entry['pair']) == {'short_rate', 'inflation'}:
+            entry['value'] = 0.99
+        if set(entry['pair']) == {'inflation', 'equity'}:
+            entry['value'] = 0.99
+    broken = MarketAssumptions(document=document, source=load_market_assumptions().source)
+    with pytest.raises(ValueError, match='définie positive'):
+        broken.shock_correlation_matrix()
+
+
+def test_inflation_persistante():
+    """
+    Chantier GSE, PR A5 : l'inflation du chemin stochastique suit un AR(1)
+    (φ = 0,47, IPC Insee 2000-2025) au lieu de tirages indépendants. Avant, son
+    autocorrélation simulée était nulle ; la dispersion de l'indice des prix
+    cumulé était donc sous-estimée (known_gap de la PR #188).
+    """
+    results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
+        'num_scenarios': 2000, 'time_horizon': 30, 'timestep': 1.0,
+        'use_stochastic': True, 'currency': 'EUR',
+    })
+    inflation = results['scenarios'].pivot(
+        index='scenario_id', columns='time_period', values='inflation').to_numpy()
+    late = inflation[:, 10:]
+    centred = late - late.mean()
+    autocorr = float((centred[:, 1:] * centred[:, :-1]).mean() / centred.var())
+    assert autocorr == pytest.approx(0.47, abs=0.03)
+    assert late.std() == pytest.approx(0.0122, rel=0.05)
+    assert late.mean() == pytest.approx(0.02, abs=0.001)
+
+
+def test_inflation_sans_persistance_redonne_les_tirages_independants():
+    """φ = 0 : mêmes valeurs que l'ancienne formule mean + σ · ε."""
+    rng = np.random.default_rng(0)
+    shocks = rng.standard_normal((50, 12))
+    rates = scenario_generator.persistent_inflation(
+        shocks, mean=0.02, stationary_volatility=0.0122, annual_persistence=0.0, dt=1.0)
+    np.testing.assert_allclose(rates[:, 1:], 0.02 + 0.0122 * shocks[:, 1:], rtol=1e-12)
+    with pytest.raises(ValueError, match='inflation.persistence'):
+        scenario_generator.persistent_inflation(
+            shocks, mean=0.02, stationary_volatility=0.0122, annual_persistence=1.0, dt=1.0)
+
+
+def test_prime_de_terme_monde_reel_du_fonds_obligataire(monkeypatch):
+    """
+    PR B1 : la prime de terme des hypothèses (0,33 % à 10 ans, BIS WP 574)
+    donne un λ taux publié dans les métadonnées. Elle relève le rendement du
+    fonds obligataire par rapport au même tirage sans prime, sans toucher aux
+    taux courts, aux actions ni à l'immobilier.
+    """
+    from investment_calculator.market_assumptions import MarketAssumptions
+
+    config = {
+        'num_scenarios': 200,
+        'time_horizon': 10,
+        'timestep': 1.0,
+        'use_stochastic': True,
+        'currency': 'EUR',
+    }
+    with_premium = scenario_generator.ScenarioGenerator(random_seed=42).generate(dict(config))
+    info = with_premium['metadata']['calibration_info']
+    assert info['term_premium_10y'] == pytest.approx(0.0033)
+    assert info['rate_market_price_of_risk'] > 0
+
+    monkeypatch.setattr(MarketAssumptions, 'term_premium_10y', property(lambda self: 0.0))
+    without = scenario_generator.ScenarioGenerator(random_seed=42).generate(dict(config))
+    assert without['metadata']['calibration_info']['rate_market_price_of_risk'] == 0.0
+
+    a, b = with_premium['scenarios'], without['scenarios']
+    excess = a['bond_return'] - b['bond_return']
+    # Fonds 8 ans : entre σλB(1 an) et σλB(8 ans), soit environ 0,07 % à 0,53 %.
+    assert 0.0005 < excess.mean() < 0.006
+    for column in ('interest_rate', 'stock_return', 'real_estate_return', 'inflation'):
+        pd.testing.assert_series_equal(a[column], b[column])

@@ -13,8 +13,10 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
 
 Règle du premier décès (T16) : seb a choisi le 2026-12-13 « le survivant garde
 tout » (spouse_takes_all) comme cas central ; « half_to_children » reste
-affichée en robustesse. Le nombre d'enfants n'a pas encore de source : le
-script le fait varier de 1 à 3 au lieu d'en choisir un.
+affichée en robustesse. Le nombre d'enfants est tiré par génération (et par
+CSP pour 1961-1965) dans l'enquête Famille et logements 2011 ; les foyers
+sans enfant sont comptés mais leur succession, hors ligne directe, n'est pas
+calculée.
 
 Usage : python examples/run_bequests.py [--n 500]
 """
@@ -35,7 +37,7 @@ from investment_calculator.modules.household_budget import household_budget
 from investment_calculator.modules.retirement import load_retirement_rules
 from investment_calculator.tax_regime import load_regime
 
-CHILDREN = (1, 2, 3)
+REFERENCE_YEAR = 2026
 
 
 def main() -> None:
@@ -51,7 +53,7 @@ def main() -> None:
         r = bc.lifecycle_preferences(csp).return_rate
         for _ in range(args.n):
             d = ar.draw_retiree_detailed(csp, rng, regime, scale, retirement=rules,
-                                         reference_year=2026, income_growth=0.0)
+                                         reference_year=REFERENCE_YEAR, income_growth=0.0)
             h = d.household
             horizon = ab.LAST_AGE - h.age
             budget = household_budget(regime, h.earners, horizon=horizon,
@@ -62,28 +64,37 @@ def main() -> None:
             for t, s in enumerate(budget["free_savings"].to_numpy()[:horizon]):
                 wealth[t + 1] = (wealth[t] + s) * (1 + r)
             deaths = ab.death_ages(d.former_csp, d.sexes, h.age, rng)
+            sex = d.sexes[0] if h.adults == 1 else "F"
+            children = ab.draw_children(d.former_csp, REFERENCE_YEAR - h.age, rng, sex)
             rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
             for rule in rules_grid:
-                for children in CHILDREN:
-                    transfers = ab.estate_transfers(
-                        wealth, deaths, h.age, children=children, rules=inheritance,
-                        first_death_rule=None if rule == "seul" else rule)
-                    estate = sum(t.estate for t in transfers)
-                    duties = sum(t.duties for t in transfers)
-                    rows.append({"csp": csp, "rule": rule, "children": children,
-                                 "age": h.age, "last_death": max(deaths),
-                                 "wealth_0": h.net_wealth, "estate": estate,
-                                 "duties": duties, "pays": duties > 0})
+                row = {"csp": csp, "rule": rule, "children": children, "age": h.age,
+                       "last_death": max(deaths), "wealth_0": h.net_wealth}
+                if children == 0:
+                    rows.append({**row, "estate": np.nan, "duties": np.nan, "pays": np.nan})
+                    continue
+                transfers = ab.estate_transfers(
+                    wealth, deaths, h.age, children=children, rules=inheritance,
+                    first_death_rule=None if rule == "seul" else rule)
+                duties = sum(t.duties for t in transfers)
+                last = transfers[-1]
+                row["heir_age"] = ab.heir_age(REFERENCE_YEAR - h.age, last.deceased_age)
+                rows.append({**row, "estate": sum(t.estate for t in transfers),
+                             "duties": duties, "pays": float(duties > 0)})
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     print("Successions des foyers retraités (euros 2024 constants ; cas central des couples : "
-          "spouse_takes_all, choix de seb ; half_to_children en robustesse ; nombre "
-          "d'enfants sans source, en grille) :\n")
-    g = df.groupby(["csp", "rule", "children"])
+          "spouse_takes_all, choix de seb ; half_to_children en robustesse ; enfants tirés "
+          "dans Famille et logements 2011 ; colonnes de succession sur les foyers avec "
+          "enfants) :\n")
+    g = df.groupby(["csp", "rule"])
     out = pd.DataFrame({
         "foyers": g.size(),
+        "part_sans_enfant": g["children"].apply(lambda c: (c == 0).mean()),
+        "enfants_moyen": g["children"].mean(),
         "age_median": g["age"].median(),
         "dernier_deces_median": g["last_death"].median(),
+        "age_heritiers_median": g["heir_age"].median(),
         "patrimoine_0_median": g["wealth_0"].median(),
         "transmis_median": g["estate"].median(),
         "transmis_moyen": g["estate"].mean(),

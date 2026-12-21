@@ -145,7 +145,8 @@ class HullWhiteModel:
         lim_low: float = -0.05,
         max_retries: int = 50,
         use_antithetic: bool = True,
-        filter_explosive: bool = True,
+        filter_explosive: bool = False,
+        shock_shift: np.ndarray | None = None,
     ) -> dict[str, Any]:
         """
         Generate interest rate scenarios using Hull-White model.
@@ -160,10 +161,15 @@ class HullWhiteModel:
             max_retries: Maximum percentage of scenarios to retry if filtered (0-50)
             use_antithetic: Whether to use antithetic variates for variance reduction
             filter_explosive: retirer et régénérer les chemins qui sortent de
-                [lim_low, lim_high]. Ce tri tronque la distribution des taux et
-                casse les paires antithétiques ; ``False`` garde tous les chemins
+                [lim_low, lim_high]. Ce tri tronque la distribution des taux,
+                casse les paires antithétiques et biaise la mesure risque-neutre
+                (E[D(30)] surévalué de 14 % au pas annuel, courbe EIOPA 2018) :
+                il est désactivé par défaut. ``False`` garde tous les chemins
                 (le modèle est gaussien, un taux négatif n'est pas aberrant) et
                 se contente de compter ceux qui sortent des bornes.
+            shock_shift: décalage de la moyenne du choc normé de chaque date,
+                (n_steps,), colonne i = choc qui mène à t_i (scénario macro,
+                chantier GSE phase C). ``None`` : chocs centrés.
 
         Returns:
             Dictionary containing:
@@ -196,6 +202,8 @@ class HullWhiteModel:
                 shocks = np.concatenate([shocks_half, -shocks_half])
             else:
                 shocks = np.random.normal(0, 1, n_sim)
+            if shock_shift is not None:
+                shocks = shocks + shock_shift[i + 1]
 
             # Hull-White dynamics for r(t)
             # dr = [θ(t) - a*r(t)]dt + σ*dW
@@ -235,6 +243,11 @@ class HullWhiteModel:
             np.sum(self._out_of_bounds(Rt, np.log(1 + lim_high), np.log(1 + lim_low)))
         )
         if filter_explosive:
+            logger.warning(
+                "Filtre des taux explosifs actif : les chemins retirés biaisent la "
+                "mesure risque-neutre (E[D(t)] n'égale plus P(0, t)). Passez "
+                "filter_explosive=False pour une projection ou une valorisation."
+            )
             Rt, rt = self._filter_explosive_scenarios(
                 Rt, rt, lim_high, lim_low, max_retries, use_antithetic
             )
@@ -538,8 +551,66 @@ class HullWhiteModel:
         prices: np.ndarray = np.exp(log_prices)
         return prices
 
+    def zero_coupon_yields(self, rt: np.ndarray, maturity_steps: int) -> np.ndarray:
+        """
+        Taux zéro-coupon continu de maturité ``maturity_steps`` pas, à chaque date.
+
+        ``y(t_i) = -ln P(t_i, t_i + m·dt) / (m·dt)``, avec les prix de
+        :meth:`zero_coupon_prices` : ce sont des prix de marché, les mêmes sous
+        la probabilité risque-neutre et en monde réel.
+
+        Args:
+            rt: taux courts (n_scénarios × n_dates), sortie ``'rt'`` de
+                ``generate_scenarios``.
+            maturity_steps: maturité, en pas de temps (≥ 1).
+
+        Returns:
+            Taux continus annuels (n_scénarios × n_dates), colonne i = date t_i.
+        """
+        if maturity_steps < 1:
+            raise ValueError(
+                f"La maturité du taux long doit valoir au moins un pas, reçu "
+                f"{maturity_steps}. Donnez une maturité d'au moins dt = {self.dt} an."
+            )
+        n_scenarios, n_dates = rt.shape
+        yields = np.empty((n_scenarios, n_dates))
+        horizon = maturity_steps * self.dt
+        for i in range(n_dates):
+            prices = self.zero_coupon_prices(rt[:, i], i, maturity_steps)
+            yields[:, i] = -np.log(prices[:, -1]) / horizon
+        return yields
+
+    def rate_market_price_of_risk(self, term_premium: float, horizon: float = 10.0) -> float:
+        """
+        Prix de marché du risque de taux λ qui donne la prime de terme voulue.
+
+        Avec un λ constant sur le choc de taux (dW^Q = dW^P + λ dt), le taux
+        court attendu en monde réel est plus bas que sous Q de
+        σλ·B(s), B(s) = (1 - e^{-a s}) / a. La prime de terme du zéro-coupon
+        de maturité T, rendement moins moyenne des taux courts attendus, vaut
+        donc σλ·(1/T)∫₀ᵀ B(s) ds = σλ·(T - B(T)) / (a T). On inverse cette
+        relation.
+
+        Args:
+            term_premium: prime de terme du zéro-coupon de maturité ``horizon``
+                (fraction annuelle, 0,0033 = 0,33 %).
+            horizon: maturité, en années, à laquelle la prime est donnée.
+
+        Returns:
+            λ, sans unité (positif si la prime est positive).
+        """
+        if horizon <= 0:
+            raise ValueError(
+                f"La maturité de la prime de terme doit être positive, reçu {horizon}."
+            )
+        if self.a != 0:
+            mean_B = (horizon - self.K(horizon, self.a)) / (self.a * horizon)
+        else:
+            mean_B = horizon / 2
+        return float(term_premium / (self.sigma * mean_B))
+
     def bond_fund_returns(
-        self, rt: np.ndarray, maturity_steps: int
+        self, rt: np.ndarray, maturity_steps: int, rate_market_price_of_risk: float = 0.0
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Rendement d'un fonds obligataire à maturité constante, sans risque de crédit.
@@ -553,6 +624,13 @@ class HullWhiteModel:
             rt: taux courts (n_scénarios × n_steps), sortie ``'rt'`` de
                 ``generate_scenarios``.
             maturity_steps: maturité de l'obligation achetée, en pas de temps (≥ 1).
+            rate_market_price_of_risk: λ taux (voir ``rate_market_price_of_risk``).
+                0 donne le rendement risque-neutre. Sinon, chaque période porte
+                en plus l'espérance de rendement excédentaire que λ donne à
+                l'obligation détenue : σλ·dt·Σ w_k B(τ_k), w_k la part de la
+                valeur au pair portée par le flux de maturité τ_k. Les taux
+                courts, eux, ne sont pas décalés : avec un retour à la moyenne
+                quasi nul, σλ·B(s) s'accumulerait sur tout l'horizon.
 
         Returns:
             ``(total_returns, coupons)``, chacun (n_scénarios × n_steps), rendements
@@ -568,6 +646,9 @@ class HullWhiteModel:
         total_returns = np.zeros((n_scenarios, n_steps))
         coupons = np.zeros((n_scenarios, n_steps))
         m = maturity_steps
+        k = np.arange(1, m + 1)
+        B = (1 - np.exp(-self.a * k * self.dt)) / self.a if self.a != 0 else k * self.dt
+        sigma_lambda_dt = self.sigma * rate_market_price_of_risk * self.dt
         for i in range(1, n_steps):
             issue = self.zero_coupon_prices(rt[:, i - 1], i - 1, m)
             coupon = (1 - issue[:, -1]) / issue.sum(axis=1)
@@ -575,6 +656,11 @@ class HullWhiteModel:
             if m > 1:
                 later = self.zero_coupon_prices(rt[:, i], i, m - 1)
                 value = coupon + coupon * later.sum(axis=1) + later[:, -1]
+            if sigma_lambda_dt != 0.0:
+                # Poids des flux dans la valeur au pair (somme 1 à l'émission).
+                weights = coupon[:, None] * issue
+                weights[:, -1] += issue[:, -1]
+                value = value * np.exp(sigma_lambda_dt * (weights @ B))
             total_returns[:, i] = value - 1.0
             coupons[:, i] = coupon
         return total_returns, coupons

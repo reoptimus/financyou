@@ -33,6 +33,8 @@ import warnings
 
 import numpy as np
 
+from .risk_neutral import risk_neutral_log_mean
+
 
 class RealEstateModel:
     """
@@ -384,27 +386,16 @@ class RealEstateModel:
         Returns:
             Drift de chaque période, (n_steps - 1,), à passer à ``generate_returns``.
         """
-        if not np.isfinite(market_yield) or market_yield < 0:
-            raise ValueError(
-                f"Le rendement locatif de marché doit être un taux positif ou nul, "
-                f"reçu {market_yield} : le passer en taux annuel continu "
-                "(0,03 pour 3 %)."
-            )
-        if len(P0t) < n_steps:
-            raise ValueError(
-                f"La courbe zéro-coupon couvre {len(P0t)} pas, il en faut {n_steps} : "
-                "allonger la courbe ou réduire l'horizon."
-            )
         price, aux = self.log_index_loadings(n_steps)
         index_loadings = np.stack([np.zeros_like(price), price, aux], axis=-1)
         rate = np.stack(
             [rate_loadings, np.zeros_like(price), np.zeros_like(price)], axis=-1
         )
-        variance = np.einsum('tjk,jkl,tjl->t', index_loadings, shock_covariances, index_loadings)
-        covariance = np.einsum('tjk,jkl,tjl->t', index_loadings, shock_covariances, rate)
-        target_mean = -np.log(np.asarray(P0t[:n_steps], dtype=float)) - variance / 2 - covariance
-        if market_yield:
-            target_mean = target_mean - market_yield * self.dt * np.arange(n_steps)
+        # Formule RN-IMO commune à tous les indices (PR A3).
+        target_mean = risk_neutral_log_mean(
+            index_loadings, rate, shock_covariances, P0t,
+            dt=self.dt, market_yield=market_yield,
+        )
 
         # Espérance de r2 : même récurrence que _generate_auxiliary_rates, sans choc.
         kimmo = np.array([f0t[t] if t < len(f0t) else f0t[-1] for t in range(n_steps)])

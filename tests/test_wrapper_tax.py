@@ -6,12 +6,15 @@ abattement, seuil) lus dans le fichier, pas recopiés : un changement de
 millésime ne casse pas le test, une erreur de formule le casse.
 """
 
+import copy
+
 import numpy as np
 import pytest
 
-from investment_calculator.tax_regime import load_regime
+from investment_calculator.tax_regime import TaxRegime, TaxRegimeError, load_regime
 from investment_calculator.wrapper_tax import (
     RealEstateLot,
+    annuity_tax,
     liquidation_tax,
     real_estate_liquidation_tax,
 )
@@ -32,7 +35,29 @@ def test_cto_taxes_gain_at_flat_tax(regime):
     rate = regime.flat_tax_income_rate + regime.social_rate
     assert res.gain.tolist() == [50_000, 0]
     assert res.total_tax[0] == pytest.approx(50_000 * rate)
-    assert res.net_value.tolist() == pytest.approx([150_000 - 50_000 * rate, 80_000])
+    # Moins-value imputable (11 de l'article 150-0 D du CGI) : crédit au même taux.
+    assert res.total_tax[1] == pytest.approx(-20_000 * rate)
+    assert res.net_value.tolist() == pytest.approx([150_000 - 50_000 * rate,
+                                                     80_000 + 20_000 * rate])
+
+
+def test_moins_value_imputable_seulement_ou_le_regime_le_dit(regime):
+    # Audit des rendements négatifs (2026-12-17) : le crédit ne vaut que pour une
+    # enveloppe dont le régime porte capital_loss_carryforward_years.
+    assert regime.wrapper('cto')['capital_loss_carryforward_years'] == 10
+    for wrapper in ('pea', 'assurance_vie', 'livret_a'):
+        assert 'capital_loss_carryforward_years' not in regime.wrapper(wrapper)
+        res = liquidation_tax(regime, wrapper, contributions=100_000, final_value=80_000,
+                              holding_years=3)
+        assert res.total_tax[0] == 0.0
+        assert res.net_value[0] == 80_000
+
+
+def test_le_credit_rend_l_impot_du_cto_symetrique(regime):
+    # Gain et perte de même taille : impôt et crédit s'annulent en moyenne.
+    res = liquidation_tax(regime, 'cto', contributions=100.0, final_value=[90.0, 110.0],
+                          holding_years=1)
+    assert res.total_tax.sum() == pytest.approx(0.0)
 
 
 def test_pea_after_five_years_pays_only_social(regime):
@@ -116,7 +141,11 @@ def test_net_value_never_exceeds_final_value_and_tax_grows_with_gain(regime):
     for wrapper in ('cto', 'pea', 'assurance_vie', 'livret_a'):
         res = liquidation_tax(regime, wrapper, contributions=100_000, final_value=values,
                               holding_years=10)
-        assert (res.net_value <= values + 1e-9).all()
+        if wrapper == 'cto':
+            # Moins-value imputable : la valeur nette dépasse la valeur sous le prix de revient.
+            assert (res.net_value[values >= 100_000] <= values[values >= 100_000] + 1e-9).all()
+        else:
+            assert (res.net_value <= values + 1e-9).all()
         assert (np.diff(res.total_tax) >= -1e-9).all()
         assert (np.diff(res.net_value) >= -1e-9).all()
 
@@ -230,3 +259,87 @@ def test_rachats_etales_nombre_invalide(regime):
     with pytest.raises(ValueError, match="withdrawal_years"):
         liquidation_tax(regime, 'pea', contributions=1.0, final_value=2.0, holding_years=6,
                         withdrawal_years=0)
+
+
+# --------------------------------------------------------------------------- #
+# Sortie en rente du PER
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture(scope='module')
+def regime_rente_validee(regime):
+    """Le régime, avec l'abattement des pensions marqué validé (pour les tests seulement)."""
+    document = copy.deepcopy(regime.document)
+    document['income_tax']['pension_allowance']['validation'] = {
+        'validated_by': 'test', 'validated_on': '2026-12-18'
+    }
+    return TaxRegime(document=document, source=regime.source)
+
+
+def _allowance(regime):
+    return regime.document['income_tax']['pension_allowance']
+
+
+def test_rente_refusee_tant_que_l_abattement_n_est_pas_valide(regime):
+    document = copy.deepcopy(regime.document)
+    document['income_tax']['pension_allowance']['validation'] = {'validated_by': None}
+    non_valide = TaxRegime(document=document, source=regime.source)
+    with pytest.raises(TaxRegimeError, match='validated_by'):
+        annuity_tax(non_valide, 'per', 24_000, age_at_first_payment=64)
+
+
+def test_abattement_des_pensions_valide_dans_fr_2026(regime):
+    assert _allowance(regime)['validation']['validated_by'] == 'SebG'
+    res = annuity_tax(regime, 'per', 24_000, age_at_first_payment=64)
+    assert res.total_tax[0] == pytest.approx(2_885.60)
+
+
+def test_rente_imposee_comme_une_pension_et_prelevements_sur_une_fraction(regime_rente_validee):
+    """Service-public F36526 : abattement de 10 % ; PS sur 40 % de la rente entre 60 et 69 ans."""
+    r = regime_rente_validee
+    rule = r.select_withdrawal_rule('per', exit_form='annuity')
+    rente = 24_000.0
+    taxable = rente - rente * _allowance(r)['rate']
+    res = annuity_tax(r, 'per', rente, age_at_first_payment=64)
+    assert res.income_tax[0] == pytest.approx(r.income_tax_due(taxable))
+    assert res.social_tax[0] == pytest.approx(rente * 0.40 * r.resolve_social_rate(rule))
+    # Avant la correction : barème et prélèvements sur toute la rente, sans abattement.
+    ancien = r.income_tax_due(rente) + rente * r.resolve_social_rate(rule)
+    assert res.total_tax[0] < ancien
+
+
+@pytest.mark.parametrize('age,share', [(45, 0.70), (49.9, 0.70), (50, 0.50), (59, 0.50),
+                                       (60, 0.40), (69.9, 0.40), (70, 0.30), (85, 0.30)])
+def test_fraction_soumise_aux_prelevements_selon_l_age(regime_rente_validee, age, share):
+    r = regime_rente_validee
+    rule = r.select_withdrawal_rule('per', exit_form='annuity')
+    res = annuity_tax(r, 'per', 10_000, age_at_first_payment=age)
+    assert res.social_tax[0] == pytest.approx(10_000 * share * r.resolve_social_rate(rule))
+
+
+def test_abattement_minimum_et_plafond(regime_rente_validee):
+    r = regime_rente_validee
+    section = _allowance(r)
+    petite = section['minimum_per_pensioner'] / section['rate'] / 2
+    assert r.pension_allowance(petite) == pytest.approx(section['minimum_per_pensioner'])
+    assert r.pension_allowance(100.0) == pytest.approx(100.0)
+    assert r.pension_allowance(1e6) == pytest.approx(section['maximum_per_household'])
+    assert r.pension_allowance(0.0) == 0.0
+
+
+def test_impot_marginal_avec_d_autres_pensions_deja_au_plafond(regime_rente_validee):
+    """L'abattement est déjà épuisé par les autres pensions : la rente est imposée en entier."""
+    r = regime_rente_validee
+    cap = _allowance(r)['maximum_per_household']
+    autres, salaire, rente = 60_000.0, 5_000.0, 12_000.0
+    res = annuity_tax(r, 'per', [rente, 0.0], age_at_first_payment=63, other_pensions=autres,
+                      other_taxable_income=salaire, shares=2.0)
+    avant = salaire + autres - cap
+    attendu = r.income_tax_due(avant + rente, shares=2.0) - r.income_tax_due(avant, shares=2.0)
+    assert res.income_tax[0] == pytest.approx(attendu)
+    assert res.income_tax[1] == pytest.approx(0.0)
+    assert res.net_value[1] == pytest.approx(0.0)
+
+
+def test_rente_negative_refusee(regime_rente_validee):
+    with pytest.raises(ValueError, match='positifs'):
+        annuity_tax(regime_rente_validee, 'per', -1.0, age_at_first_payment=64)

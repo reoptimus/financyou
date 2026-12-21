@@ -60,7 +60,13 @@ def test_projection_par_placement() -> None:
     assert plan['statistics']['withdrawals'] == []
 
 
-def test_le_profil_retraite_releve_l_aversion_des_courtes_durees() -> None:
+def test_le_profil_retraite_releve_l_aversion_des_courtes_durees(monkeypatch) -> None:
+    # Scénarios du GSE simple (PR B3) : sur la courbe 2018 du GSE stochastique,
+    # rien n'est risqué à un an même avec une aversion de 0,5 (taux courts
+    # négatifs), et le plancher n'a rien à relever. Ce test porte sur le relèvement.
+    import web_ui.pipeline as pipeline
+
+    monkeypatch.setattr(pipeline, 'USE_STOCHASTIC_GSE', False)
     plan = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
                           risk_aversion=0.5, retirement_profile='prudent')['plan']
     floors = plan['risk_aversion_by_horizon']
@@ -260,10 +266,14 @@ def test_chaque_retrait_nomme_son_projet() -> None:
     results = _tranche_results()
     funding = results['funding']
     outflows = _indexed_outflows()
-    assert funding['year'].tolist() == [3, 7, 8, 9]
-    assert funding['reason'].tolist() == ['voiture', 'études', 'études', 'études']
+    # Retrait les seules années où la sortie revalorisée dépasse l'épargne de
+    # l'année (3 600 €) : l'année 9 (3 000 € d'aujourd'hui) en dépend.
+    years = [year for year, amount in sorted(outflows.items()) if amount > 3_600.0]
+    assert years[:3] == [3, 7, 8]
+    assert funding['year'].tolist() == years
+    assert funding['reason'].tolist() == ['voiture'] + ['études'] * (len(years) - 1)
     assert funding['amount'].tolist() == pytest.approx(
-        [outflows[year] - 3_600.0 for year in (3, 7, 8, 9)])
+        [outflows[year] - 3_600.0 for year in years])
     assert funding['funded_share'].between(0.0, 1.0).all()
 
 
@@ -362,6 +372,44 @@ def test_avec_les_depenses_saisies_l_epargne_en_decoule() -> None:
     assert first['free_savings'] == pytest.approx(
         first['salaries'] - first['income_tax'] - 9_000.0 - 35_000.0)
     assert first['free_savings'] != pytest.approx(3_600.0)
+
+
+def test_depenses_qui_suivent_revenus_et_patrimoine() -> None:
+    # Même foyer, mêmes dépenses de l'année 0 ; avec la règle C = a·Y + b·W, le
+    # patrimoine W est le capital de la courbe revalorisé à l'inflation.
+    from investment_calculator.modules.household_budget import WEALTH_DRIVEN_GAPS
+    from investment_calculator.modules.household_cash_flow import Project
+    config = build_profile_config({**FORM, 'retirement_age': 55, 'holdings': []})
+    project = Project("Voiture", start_year=6, initial_payment=20_000.0, annual_payment=0.0,
+                      duration_years=0)
+    budget = {**BUDGET, 'current_expenses': 35_000.0}
+    constant = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                              risk_aversion=5.0, couple=True, budget=budget,
+                              projects=[project], available_savings=30_000.0)
+    driven = run_projection(config, num_scenarios=10, catalog_id='fr-2026',
+                            risk_aversion=5.0, couple=True, projects=[project],
+                            budget={**budget, 'expenses_follow_wealth': True},
+                            available_savings=30_000.0)
+    table = driven['budget']['table']
+    assert table['expenses'].iloc[0] == pytest.approx(35_000.0)
+    assert table['free_savings'].iloc[0] == pytest.approx(
+        constant['budget']['table']['free_savings'].iloc[0])
+    # 30 000 € de capital, aucun logement : premier groupe d'Arrondel et al., b = 3,7 %.
+    assert driven['budget']['wealth_propensity'] == pytest.approx(0.037)
+    assert table['expense_wealth'].iloc[0] == pytest.approx(30_000.0)
+    # W suit l'épargne libre et le projet payé, au rythme de l'inflation.
+    inflation = load_market_assumptions().inflation_mean
+    outflow = np.zeros(len(table))
+    outflow[6] = 20_000.0 * (1 + inflation) ** 6
+    w = table['expense_wealth'].to_numpy()
+    np.testing.assert_allclose(
+        w[1:], w[:-1] * (1 + inflation) + table['free_savings'].to_numpy()[:-1] - outflow[:-1])
+    # La courbe du plan utilise bien l'épargne libre de la règle.
+    np.testing.assert_allclose(driven['capital_timeline']['capital'].diff().iloc[1:],
+                               (table['free_savings'] - outflow).iloc[1:])
+    assert set(WEALTH_DRIVEN_GAPS) <= set(driven['budget']['known_gaps'])
+    assert not set(WEALTH_DRIVEN_GAPS) & set(constant['budget']['known_gaps'])
+    assert constant['budget']['wealth_propensity'] is None
 
 
 def test_la_tranche_marginale_vient_du_budget() -> None:
@@ -752,3 +800,14 @@ def test_le_financement_affiche_l_exigence() -> None:
     [row] = funding.itertuples()
     assert row.required == 0.95
     assert row.reached is True and row.funded_share >= 0.95
+
+
+def test_l_application_projette_sur_le_gse_stochastique() -> None:
+    """PR B3 (ADR 0008) : l'application tire ses scénarios du GSE stochastique en euros."""
+    results = run_projection(_profile(), num_scenarios=50, catalog_id='fr-2026',
+                             risk_aversion=5.0)
+    info = results['scenarios']['metadata']['calibration_info']
+    assert info['method'] == 'stochastic'
+    assert info['currency'] == 'EUR'
+    assert info['yield_curve_id'] == 'eiopa-fr-2026-09'
+    assert 'valuation' in results['scenarios']

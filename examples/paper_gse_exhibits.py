@@ -42,7 +42,6 @@ CATALOG = "fr-2026"
 HORIZON = 30
 SERIES = (("interest_rate", "Taux court"), ("stock_return", "Rendement actions"),
           ("real_estate_return", "Rendement immobilier"), ("bond_return", "Fonds obligataire"))
-UNSOURCED_US = "non sourcé (moyenne américaine héritée)"
 
 
 def git_commit() -> str:
@@ -111,10 +110,12 @@ def inputs_rows(gen: dict, curve_status: str, n: int, seed: int) -> list[str]:
          f"{num(ma.real_estate_mean_reversion, 3)} ; {pct(ma.real_estate_instantaneous_volatility)}",
          "INSEE 010567059, 2000--2025"),
         ("Corrélation taux--immobilier", pct(ma.real_estate_rate_correlation, 1), "Armel et Planchet (2018)"),
-        ("Volatilité actions", pct(ma.equity_volatility, 1), UNSOURCED_US),
-        ("Rendement du dividende", pct(ma.dividend_yield, 1), "non sourcé"),
+        ("Prime de terme 10 ans", pct(ma.term_premium_10y, 2), "Hördahl, Sobrun et Turner (2016)"),
+        ("Volatilité actions", pct(ma.equity_volatility, 1), "CAC 40, 1988--2025"),
+        ("Rendement du dividende", pct(ma.dividend_yield, 1), "CAC 40 GR / CAC 40, 1988--2015"),
         ("Inflation, moyenne et volatilité", f"{pct(ma.inflation_mean, 1)} ; {pct(ma.inflation_volatility, 1)}",
-         UNSOURCED_US),
+         "cible BCE ; IPC Insee 2000--2025"),
+        ("Inflation, persistance AR(1)", num(ma.inflation_persistence, 2), "IPC Insee 2000--2025"),
         ("Maturité du fonds obligataire", f"{num(ma.bond_fund_maturity_years, 0)} ans", "hypothèse, non sourcée"),
         ("Taux de distribution SCPI", pct(ma.real_estate_fund_distribution_rate), "ASPIM/IEIF 2025"),
         ("Régime fiscal", catalog.regime.id, f"statut : {catalog.regime.status}"),

@@ -22,6 +22,7 @@ from plotly.colors import sample_colorscale
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from investment_calculator.macro_scenarios import load_macro_scenarios
 from investment_calculator.modules.heir_returns import KNOWN_GAPS as HEIR_RETURNS_GAPS
 from investment_calculator.modules.longevity import (
     COUPLE_GAP,
@@ -953,18 +954,30 @@ def page_budget():
              "et remboursements de crédits. Votre épargne en découle : revenus, moins "
              "impôt, loyer, crédits et dépenses.", format=EURO_FORMAT,
     )
-    follow = st.checkbox(
-        "Les dépenses suivent les revenus (sinon constantes)",
-        value=bool(saved.get('expenses_follow_income', False)), key="expenses_follow",
-        help="Votre niveau de vie, donc votre consommation, suivra-t-il l'évolution "
-             "de vos revenus ?",
+    modes = {
+        'constant': "Restent constantes (au rythme des prix)",
+        'income': "Suivent vos revenus",
+        'wealth': "Suivent vos revenus et votre patrimoine",
+    }
+    saved_mode = ('wealth' if saved.get('expenses_follow_wealth')
+                  else 'income' if saved.get('expenses_follow_income') else 'constant')
+    mode = st.radio(
+        "Vos dépenses, dans les années à venir", list(modes), index=list(modes).index(saved_mode),
+        format_func=modes.get, key="expenses_mode",
+        help="Constantes : votre train de vie d'aujourd'hui, revalorisé comme les prix. "
+             "Revenus : il suit vos salaires puis votre pension. Revenus et patrimoine : "
+             "règle des modèles de ménages (dépenses = une part du revenu disponible + "
+             "une part du patrimoine financier, de 0,6 % à 3,7 % par an selon votre "
+             "patrimoine, d'après la Banque de France) ; plus votre épargne s'accumule, "
+             "plus vous dépensez. Cette année, vos dépenses restent celles saisies.",
     )
+    follow = mode == 'income'
     retirement_share = st.number_input(
         "Dépenses à la retraite, en % des dépenses actuelles (facultatif)", 0.0, 200.0,
         _as_percent(saved.get('retirement_expenses_ratio')), 5.0, key="retirement_expenses",
         help="Vide : les dépenses restent celles d'aujourd'hui. Rempli : elles changent "
              "quand le dernier adulte part à la retraite (moins de transport, plus de "
-             "santé...). Ne se combine pas avec « les dépenses suivent les revenus ».",
+             "santé...). Seulement avec des dépenses constantes.",
     )
     submitted = st.button("Enregistrer le budget", type="primary", key="save_budget")
     if submitted:
@@ -975,9 +988,9 @@ def page_budget():
             st.error("Renseignez les dépenses courantes annuelles du foyer : votre épargne "
                      "en découle.")
             return
-        if retirement_share is not None and follow:
+        if retirement_share is not None and mode != 'constant':
             st.error("Dépenses à la retraite saisies alors que les dépenses suivent déjà "
-                     "les revenus : décochez l'un ou videz l'autre.")
+                     "vos revenus : choisissez des dépenses constantes ou videz ce champ.")
             return
         if retirement_share is not None and any(e['retirement_year'] is None
                                                 for e in earners):
@@ -1004,7 +1017,8 @@ def page_budget():
             'earners': earners, 'rent': rent, 'home': home, 'dependent_years': years,
             'children_ages': ages, 'children_end_age': end_age,
             'future_children': coming, 'childcare_cost': childcare,
-            'expenses_follow_income': follow, 'current_expenses': expenses,
+            'expenses_follow_income': follow, 'expenses_follow_wealth': mode == 'wealth',
+            'current_expenses': expenses,
             'retirement_expenses_ratio': _percent(retirement_share),
         }
         st.success("Budget enregistré.")
@@ -1628,7 +1642,9 @@ def display_expert(plan, risk_aversion):
             "Rendements nets de frais et d'impôts, annualisés sur la durée ; volatilité : "
             "écart-type de ce rendement entre les scénarios du calcul. Un placement seul "
             "peut se trouver au-dessus de la frontière : la frontière respecte les plafonds "
-            "des enveloppes, un placement seul les ignorerait."
+            "des enveloppes, un placement seul les ignorerait. Un placement à frais d'entrée "
+            "élevés (les SCPI, environ 8 %) a un rendement négatif sur une courte durée : "
+            "revendu tôt, il ne rembourse pas ses frais."
         )
         omitted = FRONTIER_POINTS - len(frontier)
         if omitted > 0:
@@ -2237,7 +2253,7 @@ def run_analysis(form):
         return None
 
 
-def project(form, budget, risk_aversion, retirement_profile=None):
+def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None):
     """La projection d'un profil, d'un budget et d'une aversion, avec le reste de la saisie."""
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
@@ -2253,6 +2269,7 @@ def project(form, budget, risk_aversion, retirement_profile=None):
         projects=build_projects(st.session_state.projects),
         available_savings=st.session_state.available_savings,
         budget=budget,
+        macro_scenario=macro_scenario,
     )
 
 
@@ -2264,6 +2281,19 @@ WHAT_IFS = {
     'more_risk': "Je prends plus de risque (aversion divisée par deux)",
     'no_glide': "Sans prudence liée à la retraite",
 }
+# Scénarios macro (chantier GSE, phase C) : même saisie, autre économie. Un
+# facteur est décalé, les autres suivent par la corrélation des chocs.
+MACRO_PREFIX = 'macro:'
+MACRO_SCENARIOS = {s.id: s for s in load_macro_scenarios()}
+WHAT_IFS.update({f"{MACRO_PREFIX}{s.id}": f"Économie : {s.label.lower()}"
+                 for s in MACRO_SCENARIOS.values()})
+
+
+def macro_scenario_of(what_if):
+    """Le scénario macro d'une hypothèse « Et si… », ``None`` si elle porte sur la saisie."""
+    if not what_if.startswith(MACRO_PREFIX):
+        return None
+    return MACRO_SCENARIOS[what_if.removeprefix(MACRO_PREFIX)]
 
 
 def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None):
@@ -2285,6 +2315,8 @@ def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None)
         risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
     elif what_if == 'no_glide':
         retirement_profile = None
+    elif macro_scenario_of(what_if) is not None:
+        pass  # La saisie ne change pas : c'est l'économie qui change.
     else:
         raise ValueError(f"Hypothèse inconnue : {what_if!r}. Choisissez parmi {list(WHAT_IFS)}.")
     return form, budget, risk_aversion, retirement_profile
@@ -2312,7 +2344,7 @@ def display_what_if(results):
             inputs.get('retirement_profile'))
         try:
             with st.spinner("Calcul de l'hypothèse en cours..."):
-                other = project(form, budget, aversion, profile)
+                other = project(form, budget, aversion, profile, macro_scenario_of(what_if))
         except (ValueError, NotImplementedError) as error:
             st.error(f"Calcul impossible avec cette hypothèse : {error}")
             return
@@ -2325,6 +2357,10 @@ def display_what_if(results):
     age = int(inputs['form']['age'])
     unit = display_unit()
     st.caption(f"Montants en {UNITS[unit].lower()}, comme le résultat principal.")
+    scenario = macro_scenario_of(what_if)
+    if scenario is not None:
+        st.caption(f"{scenario.label} : {scenario.effect} Les autres grandeurs suivent par "
+                   "les corrélations du modèle ; c'est un « et si », pas une prévision.")
     st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if], unit),
                 unsafe_allow_html=True)
     st.plotly_chart(what_if_chart(in_unit(results, unit)['wealth_bands'],

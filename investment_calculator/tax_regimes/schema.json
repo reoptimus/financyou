@@ -171,6 +171,7 @@
           "additionalProperties": false,
           "description": "Avantages fiscaux qui dépendent de l'âge des enfants à charge, en plus des parts du quotient familial.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "childcare_credit": {
               "type": "object",
               "additionalProperties": false,
@@ -219,6 +220,20 @@
             "rate": { "$ref": "#/$defs/rate" },
             "expense_cap_per_person": { "type": "number", "minimum": 0, "description": "Plafond annuel des dépenses retenues, par personne hébergée, aides déduites." },
             "refundable": { "type": "boolean", "description": "Restituée au-delà de l'impôt dû (crédit) ou non (réduction)." },
+            "reference": { "type": "string" }
+          }
+        },
+        "pension_allowance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["validation", "rate", "minimum_per_pensioner", "maximum_per_household"],
+          "description": "Abattement sur les pensions et retraites, appliqué avant le barème. Il vaut rate × pensions, au moins minimum_per_pensioner (sans dépasser la pension), au plus maximum_per_household pour l'ensemble du foyer. Lu par les règles de retrait qui portent income_tax_allowance « pension » (rente d'un PER). Validé à part : sans validated_by, le moteur refuse de le compter.",
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "rate": { "$ref": "#/$defs/rate" },
+            "minimum_per_pensioner": { "type": "number", "minimum": 0 },
+            "maximum_per_household": { "type": "number", "minimum": 0 },
+            "income_year": { "type": "integer", "description": "Année des revenus auxquels s'appliquent ces montants." },
             "reference": { "type": "string" }
           }
         },
@@ -425,6 +440,7 @@
           "required": ["land_share", "rates", "annual_cap", "cap_increase", "cap_increase_min_rent_share", "eligible_purchase_until", "deficit_on_global_income"],
           "description": "Déduction au titre de l'amortissement d'un logement loué nu à loyer encadré (statut du bailleur privé), au régime réel.",
           "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "reference": { "type": "string" },
             "land_share": { "$ref": "#/$defs/rate", "description": "Part forfaitaire du terrain, non amortissable, dans le prix net de frais." },
             "rates": {
@@ -479,6 +495,30 @@
             "validation": { "$ref": "#/properties/inheritance/properties/validation" },
             "wrappers": { "type": "array", "items": { "type": "string" }, "description": "Enveloppes dont les gains pas encore soumis aux prélèvements sociaux les supportent au décès." },
             "taxable_base": { "type": "string", "enum": ["gain_only"] },
+            "reference": { "type": "string" }
+          }
+        },
+        "other_heirs": {
+          "type": "object",
+          "description": "Droits de succession hors ligne directe, par lien de parenté avec le défunt (foyers sans enfant). Validés à part : sans validated_by, leur calcul est refusé.",
+          "required": ["validation", "relations"],
+          "additionalProperties": false,
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "relations": {
+              "type": "object",
+              "description": "Un barème par lien (siblings, nephews_nieces, non_relatives...).",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["allowance_per_heir", "brackets"],
+                "additionalProperties": false,
+                "properties": {
+                  "allowance_per_heir": { "type": "number", "minimum": 0, "description": "Abattement sur la part de chaque héritier." },
+                  "brackets": { "type": "array", "items": { "$ref": "#/$defs/bracket" }, "description": "Barème appliqué à la part taxable de chaque héritier." },
+                  "reference": { "type": "string" }
+                }
+              }
+            },
             "reference": { "type": "string" }
           }
         },
@@ -640,6 +680,11 @@
           "items": { "type": "string" },
           "description": "Classes d'actifs autorisées dans l'enveloppe. Contrainte transmise à l'optimiseur : un PEA ne peut pas détenir d'obligations d'État hors UE."
         },
+        "capital_loss_carryforward_years": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Nombre d'années pendant lesquelles une moins-value de sortie s'impute sur des plus-values de même nature (impôt et prélèvements sociaux). Absent : la moins-value est perdue, sans crédit."
+        },
         "growth_taxed_annually": {
           "type": "boolean",
           "description": "Vrai si les gains sont imposés chaque année, faux s'ils sont capitalisés en franchise jusqu'au retrait."
@@ -669,6 +714,24 @@
                 "description": "Taux social de la règle, ou renvoi : standard (social_contributions.investment_income), reduced (social_contributions.investment_income_reduced), none."
               },
               "penalty_rate": { "$ref": "#/$defs/rate" },
+              "income_tax_allowance": {
+                "enum": ["pension"],
+                "description": "Abattement propre à une catégorie de revenu, appliqué à l'assiette de l'impôt sur le revenu : pension renvoie à income_tax.pension_allowance (rente d'un PER imposée comme une pension)."
+              },
+              "social_base_share_by_age": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Fraction du retrait soumise aux prélèvements sociaux, selon l'âge au premier versement (rente viagère). Tranches par below_age strictement croissant ; la dernière, sans below_age, vaut pour tous les âges au-delà. Absent : tout le retrait est soumis.",
+                "items": {
+                  "type": "object",
+                  "required": ["share"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "below_age": { "type": "number", "minimum": 0, "description": "La tranche s'applique si l'âge au premier versement est strictement inférieur." },
+                    "share": { "$ref": "#/$defs/rate" }
+                  }
+                }
+              },
               "allowance": {
                 "type": "object",
                 "description": "Abattement appliqué à l'assiette avant imposition.",
@@ -681,8 +744,28 @@
                 }
               },
               "taxable_base": {
-                "enum": ["gain_only", "full_withdrawal", "proportional_gain"],
-                "description": "Sur quoi porte l'impôt : le seul gain, la totalité du retrait, ou la quote-part de gain contenue dans le retrait."
+                "enum": ["gain_only", "full_withdrawal", "proportional_gain", "contributions_and_gain"],
+                "description": "Sur quoi porte l'impôt : le seul gain, la totalité du retrait, la quote-part de gain contenue dans le retrait, ou le retrait scindé en deux parts (contributions_and_gain) : les taux de la règle frappent la part de versements, ceux de gain_part la part de gain."
+              },
+              "gain_part": {
+                "type": "object",
+                "required": ["income_tax_rate", "social_rate"],
+                "additionalProperties": false,
+                "description": "Taux applicables à la part de gain d'un retrait scindé (taxable_base contributions_and_gain). Exemple : sortie en capital d'un PER, versements au barème sans prélèvements sociaux, gains au prélèvement forfaitaire avec prélèvements sociaux.",
+                "properties": {
+                  "income_tax_rate": {
+                    "oneOf": [
+                      { "$ref": "#/$defs/rate" },
+                      { "enum": ["progressive", "flat_tax"] }
+                    ]
+                  },
+                  "social_rate": {
+                    "oneOf": [
+                      { "$ref": "#/$defs/rate" },
+                      { "enum": ["standard", "reduced", "none"] }
+                    ]
+                  }
+                }
               }
             }
           }

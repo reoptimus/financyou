@@ -20,8 +20,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from investment_calculator.macro_scenarios import MacroScenario
 from investment_calculator.market_assumptions import load_market_assumptions
 from investment_calculator.modules import scenario_generator, user_profile
+from investment_calculator.modules.benchmark_consumption import wealth_propensity_by_rank
 from investment_calculator.modules.capital_tranches import Tranche, split_into_tranches
 from investment_calculator.modules.consumption_units import (
     household_units,
@@ -35,8 +37,10 @@ from investment_calculator.modules.funding_risk import FundingRequirement
 from investment_calculator.modules.heir_returns import HeirsSetup
 from investment_calculator.modules.household_budget import KNOWN_GAPS as BUDGET_GAPS
 from investment_calculator.modules.household_budget import (
+    WEALTH_DRIVEN_GAPS,
     Earner,
     FutureChild,
+    WealthDrivenExpenses,
     WorkChange,
     household_budget,
 )
@@ -57,6 +61,7 @@ from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_G
 from investment_calculator.modules.rental_property import (
     RentalProperty,
     in_current_euros,
+    leased_property_values,
     property_flows,
     property_values,
 )
@@ -160,6 +165,7 @@ def build_budget(
     budget: Mapping[str, Any], *, catalog: PlacementCatalog, horizon: int,
     annual_savings_now: float | None = None, inflation: float = 0.0,
     care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
+    wealth_driven: WealthDrivenExpenses | None = None,
 ) -> pd.DataFrame:
     """
     Budget du foyer à partir de la saisie de la page Budget.
@@ -184,6 +190,9 @@ def build_budget(
 
     ``care_home_costs`` : frais d'Ehpad de chaque personne hébergée, en euros
     d'aujourd'hui (voir :func:`care_home_costs`), pour la réduction d'impôt.
+
+    ``wealth_driven`` : dépenses qui suivent revenus et patrimoine (voir
+    :func:`wealth_driven_rule`), quand ``budget['expenses_follow_wealth']``.
 
     Raises:
         ValueError: saisie refusée par :mod:`household_budget` ; le message dit
@@ -229,8 +238,52 @@ def build_budget(
         rental_regime=str(budget.get('rental_regime', 'micro_foncier')),
         inflation=inflation,
         care_home_costs=care_home_costs,
+        wealth_driven=wealth_driven,
     )
     return table
+
+
+def net_wealth_today(budget: Mapping[str, Any], financial_wealth: float) -> float:
+    """
+    Patrimoine net d'aujourd'hui, qui situe le foyer parmi les ménages.
+
+    Capital financier, plus la résidence principale (valeur moins capital
+    restant dû) et les biens loués achetés cette année (valeur moins somme
+    empruntée). Les achats à venir n'y sont pas.
+    """
+    total = float(financial_wealth)
+    home = budget.get('home')
+    if home and home.get('owner'):
+        total += float(home['value'])
+        loan = home_loan(home)
+        if loan is not None:
+            total -= float(loan_schedule(loan, 1)['outstanding'].iloc[0])
+    for row in budget.get('properties', []):
+        if int(row['purchase_year']) == 0:
+            total += float(row['market_value']) - (float(row['price'])
+                                                   - float(row['down_payment']))
+    return total
+
+
+def wealth_driven_rule(
+    budget: Mapping[str, Any], *, financial_wealth: float, projects: Sequence[Project],
+    horizon: int,
+) -> WealthDrivenExpenses:
+    """
+    Règle ``C = a·Y + b·W`` du papier pour les dépenses du budget.
+
+    b se lit au rang du patrimoine net d'aujourd'hui (:func:`net_wealth_today`)
+    parmi les ménages (Arrondel, Lamarche et Savignac 2015, tableau 4 A, choix
+    de seb du 2026-12-13). W part du capital financier (épargne disponible et
+    épargne déjà placée) et perd chaque année les sorties des projets.
+    """
+    outflows = np.zeros(horizon + 1)
+    for project in projects:
+        outflows += project_flows(project, horizon)
+    return WealthDrivenExpenses(
+        wealth_propensity=wealth_propensity_by_rank(net_wealth_today(budget, financial_wealth)),
+        initial_wealth=float(financial_wealth), wealth_outflows=tuple(outflows.tolist()),
+    )
 
 
 CARE_HOME_NOT_COUNTED = (
@@ -272,6 +325,7 @@ def _house_price_returns(scenarios: pd.DataFrame, horizon: int) -> np.ndarray:
 
 def property_equity_bands(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame:
     """
     Valeur nette des biens loués en début d'année : 5e centile, médiane et 95e
@@ -283,22 +337,34 @@ def property_equity_bands(
     saisi en euros d'aujourd'hui est acheté en euros de son année d'achat
     (:func:`in_current_euros`), comme dans le budget.
     """
-    return _bands(property_net_values(budget, scenarios, horizon, inflation))
+    return _bands(property_net_values(budget, scenarios, horizon, inflation, valuation))
 
 
 def property_net_values(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float = 0.0,
+    valuation: Mapping[str, Any] | None = None,
 ) -> np.ndarray:
     """
     Valeur nette des biens loués, ``[scénarios, années 0 à horizon]``, scénarios
     dans l'ordre de ``scenario_id`` : voir :func:`property_equity_bands`.
+
+    Avec ``valuation`` (scénarios du GSE stochastique, ``generate(...)['valuation']``),
+    un bien déjà détenu est valorisé selon RN-IMO, bail en cours et valeur libre
+    (:func:`leased_property_values`, PR B2) ; un achat futur garde l'indice de
+    prix des logements (lacune déclarée dans ``RENTAL_GAPS``).
     """
     returns = _house_price_returns(scenarios, horizon)
     equity = np.zeros((returns.shape[0], horizon + 1))
+    lease_years = None if valuation is None else load_market_assumptions().rental_lease_years
     for row in budget.get('properties', []):
         prop = in_current_euros(build_property(row), inflation)
         outstanding = property_flows(prop, horizon)['outstanding'].to_numpy()
-        equity += property_values(prop, returns) - outstanding
+        if valuation is not None and lease_years is not None and prop.purchase_year == 0:
+            values, _ = leased_property_values(prop, valuation, lease_years)
+            values = values[:, :horizon + 1]
+        else:
+            values = property_values(prop, returns)
+        equity += values - outstanding
     return equity
 
 
@@ -551,6 +617,7 @@ def home_net_values(
 
 def real_estate_paths(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame | None:
     """
     Valeur nette de la résidence principale (si le foyer en est propriétaire) et
@@ -562,7 +629,7 @@ def real_estate_paths(
     owner = bool(home and home.get('owner'))
     if not owner and not budget.get('properties'):
         return None
-    total = property_net_values(budget, scenarios, horizon, inflation)
+    total = property_net_values(budget, scenarios, horizon, inflation, valuation)
     if home and owner:
         total = total + home_net_values(home, scenarios, horizon)
     ids = np.sort(scenarios['scenario_id'].unique())
@@ -571,12 +638,13 @@ def real_estate_paths(
 
 def real_estate_at_horizon(
     budget: Mapping[str, Any], scenarios: pd.DataFrame, horizon: int, inflation: float,
+    valuation: Mapping[str, Any] | None = None,
 ) -> pd.Series | None:
     """
     Valeur nette à l'horizon de :func:`real_estate_paths`, indexée par
     ``scenario_id`` ; ``None`` sans aucun bien.
     """
-    paths = real_estate_paths(budget, scenarios, horizon, inflation)
+    paths = real_estate_paths(budget, scenarios, horizon, inflation, valuation)
     return None if paths is None else paths[horizon].rename('real_estate')
 
 
@@ -808,6 +876,20 @@ def resampling_batches(num_scenarios: int) -> int | None:
     return batches if batches >= 2 else None
 
 
+#: GSE de l'application (chantier GSE, PR B3, ADR 0008) : le GSE stochastique,
+#: risque-neutre (Hull-White, Black-Scholes, immobilier RN-IMO) passé en monde
+#: réel par les primes de risque. Le mode simple, aux pondérations écrites en
+#: dur, ne sert plus qu'aux tests rapides de la bibliothèque.
+USE_STOCHASTIC_GSE = True
+
+#: Courbe des taux de l'application (audit des rendements négatifs, choix de seb
+#: du 2026-12-17) : la courbe EIOPA du 30 septembre 2026. Sur celle d'avril 2018,
+#: défaut de la bibliothèque, le taux court part de −0,36 % et la plupart des
+#: placements avaient un rendement net négatif aux courtes durées. La volatilité
+#: Hull-White reste celle des swaptions de 2018 (lacune déclarée).
+APP_YIELD_CURVE_ID = "eiopa-fr-2026-09"
+
+
 def run_projection(
     profile_config: dict[str, Any],
     *,
@@ -819,6 +901,8 @@ def run_projection(
     projects: Sequence[Project] = (),
     available_savings: float | None = None,
     budget: Mapping[str, Any] | None = None,
+    macro_scenario: MacroScenario | None = None,
+    scenario_years: int | None = None,
 ) -> dict[str, Any]:
     """
     Projeter le profil sur les placements du catalogue choisi, par le plan par
@@ -846,6 +930,12 @@ def run_projection(
     optima de paquets de :data:`RESAMPLING_BATCH_SIZE` scénarios, voir
     :func:`resampling_batches`. Sans cela, sur quelques centaines de scénarios,
     deux placements proches se départagent au hasard d'une durée à l'autre.
+
+    Avec ``scenario_years`` (au moins l'horizon), les scénarios sont générés sur
+    cette durée puis ramenés à l'horizon (:func:`truncate_scenarios`) : deux
+    projections générées sur la même durée partagent leurs scénarios, ce qui
+    permet de les associer scénario par scénario (projections d'une famille).
+    Sans lui, rien ne change.
 
     Returns:
         ``scenarios``, ``profile``, ``catalog`` (identifiant), ``plan`` (sortie
@@ -878,12 +968,25 @@ def run_projection(
             "Projets saisis sans épargne disponible : indiquez l'épargne déjà "
             "disponible pour les financer (0 si aucune)."
         )
+    if scenario_years is not None and scenario_years < horizon:
+        raise ValueError(
+            f"Scénarios sur {scenario_years} ans pour une projection de {horizon} ans : "
+            "donnez une durée commune au moins égale à la plus longue des projections."
+        )
+    generated = horizon if scenario_years is None else int(scenario_years)
     scenario_results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
         'num_scenarios': num_scenarios,
-        'time_horizon': horizon,
+        'time_horizon': generated,
         'timestep': 1.0,
-        'use_stochastic': False,
+        'use_stochastic': USE_STOCHASTIC_GSE,
+        'currency': 'EUR',
+        'yield_curve_id': APP_YIELD_CURVE_ID if USE_STOCHASTIC_GSE else None,
+        # Scénario macro « Et si… » (chantier GSE, phase C) : mêmes tirages que
+        # le central, chocs décalés par conditionnement gaussien.
+        'macro_scenario': macro_scenario,
     })
+    if generated != horizon:
+        scenario_results = scenario_generator.truncate_scenarios(scenario_results, horizon)
     profile_results = user_profile.UserProfileManager().process(profile_config)
     catalog = load_placement_catalog(catalog_id)
     marginal = None if budget is None else budget_marginal_rate(budget, catalog=catalog)
@@ -898,6 +1001,7 @@ def run_projection(
         projects = [replace(p, duration_years=horizon - p.start_year)
                     if p.care_home and p.start_year < horizon else p for p in projects]
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
+    holdings = profile_holdings(profile_results['validated_profile'])
     results: dict[str, Any] = {
         'scenarios': scenario_results,
         'profile': profile_results,
@@ -909,19 +1013,29 @@ def run_projection(
         # budget exige alors ses dépenses courantes.
         has_schedule = bool(profile_config.get('contribution_schedule'))
         stays = care_home_costs(projects, horizon)
+        rule = None
+        if budget.get('expenses_follow_wealth'):
+            rule = wealth_driven_rule(
+                budget, projects=projects, horizon=horizon,
+                financial_wealth=(available_savings or 0.0) + sum(h.value for h in holdings),
+            )
         table = build_budget(budget, catalog=catalog, horizon=horizon,
                              annual_savings_now=float(flows[0]) if has_schedule else None,
-                             inflation=inflation, care_home_costs=stays)
+                             inflation=inflation, care_home_costs=stays, wealth_driven=rule)
         gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
-                + (RENTAL_GAPS if budget.get('properties') else []))
+                + (RENTAL_GAPS if budget.get('properties') else [])
+                + (WEALTH_DRIVEN_GAPS if rule is not None else []))
         if stays:
             counted = load_care_home_reduction(catalog.regime) is not None
             gaps = [*gaps, CARE_HOME_COUNTED if counted else CARE_HOME_NOT_COUNTED]
         budget_results: dict[str, Any] = {'table': table, 'known_gaps': gaps,
-                                          'indicators': budget_indicators(table)}
+                                          'indicators': budget_indicators(table),
+                                          'wealth_propensity': (None if rule is None
+                                                                else rule.wealth_propensity)}
         if budget.get('properties'):
             budget_results['property_equity'] = property_equity_bands(
-                budget, scenario_results['scenarios'], horizon, inflation
+                budget, scenario_results['scenarios'], horizon, inflation,
+                scenario_results.get('valuation'),
             )
         home = budget.get('home')
         if home and home.get('owner'):
@@ -956,7 +1070,6 @@ def run_projection(
                "d'aujourd'hui, sans autre rendement que l'inflation : un capital négatif "
                "signifie qu'il est épuisé avant l'âge de fin de projection.")
         )
-    holdings = profile_holdings(profile_results['validated_profile'])
     heirs = 0 if budget is None else len(budget_child_ages(budget))
     setup = None
     if personal.get('death_age') is not None and heirs:
@@ -970,11 +1083,12 @@ def run_projection(
             rules=load_inheritance_rules(catalog.regime),
             social=load_death_social_contributions(catalog.regime), existing_premiums=existing,
             real_estate=(None if budget is None else real_estate_at_horizon(
-                budget, scenario_results['scenarios'], horizon, inflation)),
+                budget, scenario_results['scenarios'], horizon, inflation,
+                scenario_results.get('valuation'))),
         )
     estate_paths = (None if setup is None or budget is None or not random_death
                     else real_estate_paths(budget, scenario_results['scenarios'], horizon,
-                                           inflation))
+                                           inflation, scenario_results.get('valuation')))
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(

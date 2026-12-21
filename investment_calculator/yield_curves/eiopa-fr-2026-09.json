@@ -6,8 +6,8 @@
   "country": { "code": "FR", "name": "France" },
   "currency": "EUR",
   "vintage_date": "2026-09-30",
-  "status": "draft",
-  "validation": { "validated_by": null, "validated_on": null },
+  "status": "validated",
+  "validation": { "validated_by": "SebG", "validated_on": "2026-12-18" },
   "source": {
     "kind": "csv",
     "path": "market_data/eiopa/EIOPA_RFR_20260930_spot_no_VA_FR.csv",
@@ -21,7 +21,7 @@
     }
   ],
   "known_gaps": [
-    "STATUT BROUILLON : le CSV est un extrait de la seule colonne France du classeur EIOPA (valeurs recopiées sans arrondi, écart maximal nul), fait pour ne pas versionner un classeur de 1,9 Mo. Aucune personne n'a encore relu la donnée contre la publication EIOPA ; validated_by reste vide jusque-là.",
+    "Le CSV est un extrait de la seule colonne France du classeur EIOPA (valeurs recopiées sans arrondi, écart maximal nul), fait pour ne pas versionner un classeur de 1,9 Mo. Validée par SebG le 2026-12-18, à sa demande, après la bascule de l'application sur cette courbe (PR #206).",
     "La feuille Main_Menu du classeur porte en cellule A1 la date 2026-09-30, cohérente avec les identifiants de courbe, mais son titre affiche « Risk-free curves as of 2021-11-15 » (de même la feuille README-Production Notes) : texte de gabarit non mis à jour, ou classeur d'une autre origine. À lever en recoupant avec la publication EIOPA.",
     "Paramètres EIOPA de la courbe : LLP 20 ans, convergence 40 ans, UFR 3,30 %, alpha 0,05, CRA 10 pb. Au-delà de 20 ans, la courbe est extrapolée vers l'UFR (Smith-Wilson) : ce n'est pas un taux de marché.",
     "La courbe France sans ajustement de volatilité est identique à la courbe euro sur ce millésime (pas d'ajustement pays dans la courbe de base)."

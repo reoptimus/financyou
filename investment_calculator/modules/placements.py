@@ -18,6 +18,7 @@ versement, pas sur une année de détention. Ils sont exposés à part
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -28,7 +29,8 @@ from investment_calculator.placement_catalog import PlacementCatalog
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "UnsourcedValueError", "asset_exposures", "build_gross_placements", "entry_fee_rates",
+    "UcLinkedBonus", "UnsourcedValueError", "asset_exposures", "build_gross_placements",
+    "entry_fee_rates", "load_uc_linked_bonus",
 ]
 
 INDEX_COLUMNS = ("scenario_id", "time_period")
@@ -42,6 +44,73 @@ _SERIES_EXPOSURE = {"stock_return": "equity", "bond_return": "bond"}
 
 class UnsourcedValueError(ValueError):
     """Un paramètre nécessaire au calcul vaut ``null`` dans le catalogue."""
+
+
+@dataclass(frozen=True)
+class UcLinkedBonus:
+    """
+    Bonification du fonds en euros réservée aux contrats qui détiennent assez
+    d'unités de compte (``support.uc_linked_bonus`` du catalogue).
+
+    Attributes:
+        fund_id: le fonds en euros concerné.
+        uc_ids: les unités de compte de la même enveloppe, qui comptent pour la
+            condition.
+        base_rate_offset: écart (négatif) entre le taux servi sans bonification
+            et le taux moyen sur lequel le fonds est calé.
+        bonus_rate: bonification ajoutée quand la condition est remplie.
+        min_uc_share: part minimale des UC dans les versements du contrat,
+            UC / (UC + fonds en euros).
+        bonus_years: années de projection pendant lesquelles la bonification
+            est servie (de la première à la ``bonus_years``-ième).
+    """
+
+    fund_id: str
+    uc_ids: tuple[str, ...]
+    base_rate_offset: float
+    bonus_rate: float
+    min_uc_share: float
+    bonus_years: int
+
+
+def load_uc_linked_bonus(catalog: PlacementCatalog, *,
+                         allow_unvalidated: bool = False) -> UcLinkedBonus:
+    """
+    La bonification liée aux UC du fonds en euros du catalogue.
+
+    Raises:
+        ValueError: aucun fonds n'en décrit, plusieurs en décrivent, ou ses
+            valeurs ne sont pas validées et ``allow_unvalidated`` est faux.
+    """
+    funds = [p for p in catalog.document["placements"]
+             if "uc_linked_bonus" in p["support"]]
+    if len(funds) != 1:
+        raise ValueError(
+            f"Le catalogue {catalog.id} décrit {len(funds)} bonification(s) liée(s) aux UC "
+            "(support.uc_linked_bonus) : il en faut exactement une pour cette variante."
+        )
+    fund = funds[0]
+    rule = fund["support"]["uc_linked_bonus"]
+    if not rule["validation"]["validated_by"] and not allow_unvalidated:
+        raise ValueError(
+            f"La bonification liée aux UC de {fund['id']} (catalogue {catalog.id}) n'est pas "
+            "validée : une valeur non validée ne doit pas atteindre un utilisateur. Faites "
+            "relire ses valeurs et ses sources, puis renseignez "
+            "uc_linked_bonus.validation.validated_by, ou passez allow_unvalidated=True "
+            "pour une étude qui le déclare."
+        )
+    uc_ids = tuple(str(p["id"]) for p in catalog.document["placements"]
+                   if p["wrapper"] == fund["wrapper"] and p["id"] != fund["id"])
+    if not uc_ids:
+        raise ValueError(
+            f"Aucune unité de compte dans l'enveloppe {fund['wrapper']!r} du catalogue "
+            f"{catalog.id} : la condition de la bonification ne peut pas être remplie."
+        )
+    return UcLinkedBonus(fund_id=str(fund["id"]), uc_ids=uc_ids,
+                         base_rate_offset=float(rule["base_rate_offset"]),
+                         bonus_rate=float(rule["bonus_rate"]),
+                         min_uc_share=float(rule["min_uc_share"]),
+                         bonus_years=int(rule["bonus_years"]))
 
 
 def _required(value: Any, placement_id: str, name: str) -> float:
@@ -141,7 +210,8 @@ def _smoothed_euro_fund(
 
 
 def _general_account_euro_fund(
-    placement: dict[str, Any], scenarios: pd.DataFrame, annual_fee: float
+    placement: dict[str, Any], scenarios: pd.DataFrame, annual_fee: float,
+    uc_bonus: tuple[UcLinkedBonus, bool] | None = None,
 ) -> np.ndarray:
     """
     Fonds en euros adossé à l'actif général de l'assureur, lissé par la
@@ -163,6 +233,11 @@ def _general_account_euro_fund(
 
     La provision est exprimée en fraction de l'encours, sans tenir compte de la
     croissance de l'encours d'une année sur l'autre.
+
+    Avec ``uc_bonus = (règle, active)``, le taux servi de l'étape 3 devient
+    ``max(s(t) + base_rate_offset, floor_rate)``, plus ``bonus_rate`` les
+    ``bonus_years`` premières années si ``active`` : la bonification redistribue
+    la participation entre assurés, la provision n'en est pas changée.
     """
     support = placement["support"]
     pid = placement["id"]
@@ -216,13 +291,21 @@ def _general_account_euro_fund(
         served[i] = max(available / divisor, floor)
         provision = max(available - served[i], 0.0)
 
+    if uc_bonus is not None:
+        rule, active = uc_bonus
+        served = np.maximum(served + rule.base_rate_offset, floor)
+        if active:
+            years = scenarios["time_period"].to_numpy(dtype=float)[order]
+            served = served + np.where(years <= rule.bonus_years, rule.bonus_rate, 0.0)
+
     result: np.ndarray = np.empty_like(served)
     result[order] = _after_fee(served, annual_fee + margin)
     return result
 
 
 def _support_returns(
-    placement: dict[str, Any], scenarios: pd.DataFrame, annual_fee: float
+    placement: dict[str, Any], scenarios: pd.DataFrame, annual_fee: float,
+    uc_bonus: tuple[UcLinkedBonus, bool] | None = None,
 ) -> np.ndarray:
     """Rendement annuel du support, net des frais annuels, pour chaque ligne des scénarios."""
     support = placement["support"]
@@ -248,7 +331,7 @@ def _support_returns(
         return _smoothed_euro_fund(placement, scenarios, annual_fee)
 
     if model == "euro_fund_general_account":
-        return _general_account_euro_fund(placement, scenarios, annual_fee)
+        return _general_account_euro_fund(placement, scenarios, annual_fee, uc_bonus)
 
     if model == "regulated_rate":
         # Arrêté du 27 janvier 2021 : moyenne pondérée du taux court et de
@@ -261,6 +344,11 @@ def _support_returns(
         )
         rounded = np.floor(raw / step + 0.5 + 1e-9) * step
         rate = np.maximum(rounded, float(support["floor_rate"]))
+        in_force = support.get("rate_in_force")
+        if in_force is not None:
+            # Taux connu à la date de la projection : la formule ne vaut qu'après.
+            known = scenarios["time_period"].to_numpy(dtype=float) <= float(in_force["years"])
+            rate = np.where(known, float(in_force["rate"]), rate)
         result = _after_fee(rate, annual_fee)
         return result
 
@@ -276,6 +364,8 @@ def build_gross_placements(
     catalog: PlacementCatalog,
     placement_ids: list[str] | None = None,
     with_fees: bool = True,
+    uc_bonus: UcLinkedBonus | None = None,
+    bonus_active: bool = False,
 ) -> pd.DataFrame:
     """
     Construire GSE+ : le rendement annuel de chaque placement, avant impôt.
@@ -290,6 +380,11 @@ def build_gross_placements(
             (``fees.annual_rate``). Sert uniquement à mesurer ce que coûtent les
             frais (:func:`~investment_calculator.modules.wealth_simulation.wealth_waterfall`) ;
             la marge de l'assureur sur le fonds en euros reste comptée.
+        uc_bonus: variante de la bonification liée aux UC
+            (:func:`load_uc_linked_bonus`) : le fonds en euros sert le taux sans
+            bonification, plus la bonification si ``bonus_active``. ``None`` (par
+            défaut) : taux moyen du marché, bonifications comprises.
+        bonus_active: bonification servie (le contrat remplit la condition d'UC).
 
     Returns:
         Un tableau indexé par (``scenario_id``, ``time_period``), une colonne par
@@ -320,7 +415,14 @@ def build_gross_placements(
         annual_fee = _required(placement["fees"]["annual_rate"], pid, "fees.annual_rate")
         if not with_fees:
             annual_fee = 0.0
-        columns[pid] = _support_returns(placement, scenarios, annual_fee)
+        fund_bonus = (uc_bonus, bonus_active) if uc_bonus and pid == uc_bonus.fund_id else None
+        if fund_bonus and placement["support"]["model"] != "euro_fund_general_account":
+            raise NotImplementedError(
+                f"La bonification liée aux UC n'est prise en charge que pour le modèle "
+                f"euro_fund_general_account, pas pour {placement['support']['model']!r} "
+                f"({pid})."
+            )
+        columns[pid] = _support_returns(placement, scenarios, annual_fee, fund_bonus)
 
     index = pd.MultiIndex.from_frame(scenarios[list(INDEX_COLUMNS)])
     result = pd.DataFrame(columns, index=index)

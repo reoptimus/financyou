@@ -30,6 +30,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -156,6 +158,32 @@ class MarketAssumptions:
         return float(self.document["risk_premia"]["real_estate"]["value"])
 
     @property
+    def rental_lease_years(self) -> int:
+        """Durée, en années, du bail d'un bien loué nu (rental_lease.duration_years)."""
+        lease = self.document.get("rental_lease")
+        if lease is None:
+            raise ValueError(
+                f"Les hypothèses de marché {self.id!r} n'ont pas rental_lease : la "
+                "valorisation d'un bien loué (RN-IMO) a besoin de la durée du bail. "
+                f"Ajoutez-la dans market_assumptions/{self.id}.json."
+            )
+        return int(lease["duration_years"])
+
+    @property
+    def term_premium_10y(self) -> float:
+        """
+        Prime de terme du zéro-coupon 10 ans (monde réel), 0 si absente.
+
+        C'est une prime de RENDEMENT (rendement 10 ans moins moyenne des taux
+        courts attendus), pas un rendement excédentaire : le générateur en
+        déduit le prix de marché du risque de taux (HullWhiteModel.
+        rate_market_price_of_risk). Jamais pour un pricing ni un test de
+        martingalité.
+        """
+        term = self.document["risk_premia"].get("term")
+        return 0.0 if term is None else float(term["value"])
+
+    @property
     def equity_volatility(self) -> float:
         """Volatilité annualisée du rendement total actions (σ de Black-Scholes)."""
         return float(self.document["equity"]["volatility"])
@@ -270,6 +298,11 @@ class MarketAssumptions:
         return float(self.document["inflation"]["volatility"])
 
     @property
+    def inflation_persistence(self) -> float:
+        """Autocorrélation annuelle φ de l'inflation du chemin stochastique (0 si absente)."""
+        return float(self.document["inflation"].get("persistence", 0.0))
+
+    @property
     def gdp_growth_mean(self) -> float:
         """Croissance du PIB moyenne supposée."""
         return float(self.document["gdp_growth"]["mean"])
@@ -278,6 +311,65 @@ class MarketAssumptions:
     def gdp_growth_volatility(self) -> float:
         """Volatilité de la croissance du PIB supposée."""
         return float(self.document["gdp_growth"]["volatility"])
+
+    @property
+    def shock_correlation_factors(self) -> list[str]:
+        """Facteurs de la matrice des chocs du chemin stochastique, taux court en premier."""
+        return list(self.document["shock_correlations"]["factors"])
+
+    def shock_correlation_matrix(
+        self, rate_real_estate_correlation: float | None = None
+    ) -> np.ndarray:
+        """
+        Matrice de corrélation des chocs du chemin stochastique.
+
+        Les coefficients viennent de ``shock_correlations.pairs`` ; le couple
+        taux court / immobilier vient de ``real_estate.dynamics.rate_correlation``
+        (ou de ``rate_real_estate_correlation`` pour une sensibilité).
+
+        Raises:
+            ValueError: couple manquant, en double, ou matrice non définie
+                positive (la décomposition de Cholesky du générateur échouerait).
+        """
+        factors = self.shock_correlation_factors
+        if factors[0] != "short_rate":
+            raise ValueError(
+                "shock_correlations.factors doit commencer par 'short_rate' : le "
+                "générateur place les résidus Hull-White en premier. Réordonnez la liste."
+            )
+        rho_re = (self.real_estate_rate_correlation if rate_real_estate_correlation is None
+                  else float(rate_real_estate_correlation))
+        # ImmoHW_V2.R applique le même rho au choc de prix et au choc de r2.
+        values: dict[frozenset[str], float] = {
+            frozenset(("short_rate", "real_estate")): rho_re,
+            frozenset(("short_rate", "real_estate_rate")): rho_re,
+        }
+        for entry in self.document["shock_correlations"]["pairs"]:
+            key = frozenset(entry["pair"])
+            if len(key) != 2 or key in values:
+                raise ValueError(
+                    f"shock_correlations : couple {entry['pair']} invalide ou en double "
+                    "(taux court / immobilier se règle dans real_estate.dynamics."
+                    "rate_correlation). Corrigez la liste des couples."
+                )
+            values[key] = float(entry["value"])
+        size = len(factors)
+        matrix = np.eye(size)
+        for i in range(size):
+            for j in range(i + 1, size):
+                key = frozenset((factors[i], factors[j]))
+                if key not in values:
+                    raise ValueError(
+                        f"shock_correlations : couple ({factors[i]}, {factors[j]}) manquant. "
+                        "Ajoutez-le avec sa source dans les hypothèses de marché."
+                    )
+                matrix[i, j] = matrix[j, i] = values[key]
+        if np.linalg.eigvalsh(matrix).min() <= 0:
+            raise ValueError(
+                "shock_correlations : la matrice n'est pas définie positive, aucun "
+                "générateur gaussien ne peut la reproduire. Revoyez les coefficients."
+            )
+        return matrix
 
     @property
     def correlations(self) -> dict[tuple[str, str], float]:
