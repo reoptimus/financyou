@@ -655,10 +655,10 @@ def real_estate_at_horizon(
 
 
 SAVINGS_DRAWS_GAP = (
-    "Dépenses financées en partie par l'épargne déjà placée : {total} € d'aujourd'hui "
-    "prélevés à partir de {first} ans, comparés à cette épargne sans autre rendement que "
-    "l'inflation, et prélevés selon la répartition du plan, non sur les placements "
-    "détenus."
+    "Dépenses financées en partie par l'épargne liquide déjà placée : {total} € "
+    "d'aujourd'hui prélevés à partir de {first} ans, comparés à cette épargne sans autre "
+    "rendement que l'inflation, et prélevés selon la répartition du plan, non sur les "
+    "placements détenus."
 )
 
 
@@ -1115,7 +1115,10 @@ def run_projection(
     # déficit devient le reste à charge qu'un proche paie (ADR 0009).
     draws, apports = savings_draws(timeline['capital'], inflation=inflation,
                                    todays_euros=real is not None)
-    held = float(sum(h.value for h in holdings))
+    # Seule l'épargne liquide se retire en partie pour payer une dépense (rachat
+    # partiel, retrait d'un PEA) ; une SCPI en direct ou un compte à terme non.
+    held = float(sum(h.value for h in holdings
+                     if catalog.placement(h.placement_id)['liquid']))
     if draws.sum() > held + 0.5 and not shortfall_years:
         capital = timeline['capital']
         missing = f"{draws.sum() - held:,.0f}".replace(',', '\u202f')
@@ -1123,7 +1126,7 @@ def run_projection(
         raise ValueError(
             f"Le capital constitué devient négatif aux années "
             f"{capital.index[capital < 0].tolist()}, de {ages.min()} à {ages.max()} ans, "
-            f"et votre épargne déjà placée ne suffit pas à le couvrir (il manque "
+            f"et votre épargne liquide déjà placée ne suffit pas à le couvrir (il manque "
             f"{missing} € d'aujourd'hui) : "
             "les projets, apports ou années d'épargne négative du budget ne sont pas "
             "financés. Indiquez l'épargne déjà disponible pour les financer (page "
