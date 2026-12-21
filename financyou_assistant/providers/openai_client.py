@@ -100,7 +100,9 @@ def _arguments(name: str, raw: str | None) -> dict[str, Any]:
     try:
         decoded = json.loads(raw or "{}")
     except json.JSONDecodeError:
-        logger.warning("Arguments illisibles pour l'outil %s : %r", name, raw)
+        # Les arguments citent l'utilisateur : on ne journalise que leur taille.
+        logger.warning("Arguments illisibles pour l'outil %s (%d caractères).", name,
+                       len(raw or ""))
         return {}
     return decoded if isinstance(decoded, dict) else {}
 
