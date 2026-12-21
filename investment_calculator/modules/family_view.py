@@ -123,7 +123,8 @@ class FamilyView:
     @property
     def shortfall(self) -> np.ndarray:
         """Reste à charge total de chaque scénario, en euros d'aujourd'hui."""
-        return np.asarray(self.shortfall_by_year, dtype=float).sum(axis=1)
+        return np.asarray(np.asarray(self.shortfall_by_year, dtype=float).sum(axis=1),
+                          dtype=float)
 
     @property
     def received(self) -> np.ndarray:
