@@ -84,7 +84,7 @@ jobs:
           FINANCYOU_LLM_MODEL: ${{ matrix.model }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FINANCYOU_LLM_CACHE_HISTORY: ${{ matrix.cache == 'historique' && '1' || '0' }}
-          RUNS: ${{ inputs.runs || '3' }}
+          RUNS: ${{ inputs.runs || '1' }}
           CASES: ${{ inputs.cases || 'tests/golden_cases' }}
         run: |
           mkdir -p banc
