@@ -11,6 +11,13 @@ du régime fiscal (ADR 0001). Cette section se valide à part : tant que
 ``inheritance.validation.validated_by`` est vide, le calcul est refusé, sauf
 ``allow_unvalidated=True`` (tests et démonstrations).
 
+Les donations d'un parent à un enfant (:func:`gift_tax`) suivent le même
+barème et partagent le même abattement : une donation de moins de
+``inheritance.donations.recall_years`` ans consomme l'abattement et les
+premières tranches de la transmission suivante (rappel fiscal). Le don familial
+de sommes d'argent a en plus sa propre exonération. Ces règles se valident à
+part (``inheritance.donations.validation``).
+
 Ce que le calcul suppose est listé dans :data:`KNOWN_GAPS`.
 """
 
@@ -28,11 +35,15 @@ __all__ = [
     "KNOWN_GAPS",
     "ChildInheritance",
     "DeathSocialContributions",
+    "DonationRules",
+    "GiftTax",
     "InheritanceRules",
     "Inheritance",
     "OtherHeirRules",
+    "gift_tax",
     "inheritance_by_child",
     "load_death_social_contributions",
+    "load_donation_rules",
     "load_inheritance_rules",
     "load_other_heir_rules",
 ]
@@ -44,8 +55,10 @@ KNOWN_GAPS = [
     "Un seul parent décédé : son abattement par enfant s'applique une fois. Pour un couple, "
     "le patrimoine commun se transmet en deux successions, chacune avec son abattement ; "
     "ce partage n'est pas encore modélisé.",
-    "Aucune donation antérieure : l'abattement par enfant est supposé entier (pas de "
-    "rappel des donations de moins de quinze ans).",
+    "Rappel des donations antérieures (CGI art. 784) : seul le montant taxable des "
+    "donations de moins de quinze ans est rappelé (argument prior_gifts) ; zéro par "
+    "défaut, l'abattement par enfant est alors entier. Qui donne, quand et combien "
+    "n'est pas modélisé ici.",
     "Frais de notaire, d'obsèques et dettes du défunt non déduits : la succession saisie "
     "est supposée nette.",
 ]
@@ -222,6 +235,134 @@ def load_other_heir_rules(
 
 
 @dataclass(frozen=True)
+class DonationRules:
+    """Règles des donations en ligne directe (``inheritance.donations``)."""
+
+    validated_by: str | None
+    recall_years: int
+    cash_gift_allowance: float
+    cash_gift_donor_age_below: int
+    cash_gift_beneficiary_min_age: int
+    cash_gift_renewal_years: int
+
+
+def load_donation_rules(
+    regime: TaxRegime | None = None, *, allow_unvalidated: bool = False
+) -> DonationRules:
+    """
+    Lire les règles des donations d'un régime (``inheritance.donations``).
+
+    Raises:
+        ValueError: section absente, ou valeurs non validées et
+            ``allow_unvalidated`` faux.
+    """
+    regime = regime if regime is not None else load_regime("FR")
+    section = regime.document.get("inheritance", {}).get("donations")
+    if section is None:
+        raise ValueError(
+            f"Le régime {regime.id} ne décrit pas les donations : ajoutez "
+            "inheritance.donations (voir tax_regimes/schema.json)."
+        )
+    validated_by = section["validation"].get("validated_by")
+    if not validated_by and not allow_unvalidated:
+        raise ValueError(
+            f"Les règles des donations du régime {regime.id} ne sont pas validées : une "
+            "valeur non validée ne doit pas atteindre un utilisateur. Faites relire "
+            "inheritance.donations et ses sources, puis renseignez "
+            "inheritance.donations.validation.validated_by."
+        )
+    cash = section["cash_gift"]
+    return DonationRules(
+        validated_by=validated_by,
+        recall_years=int(section["recall_years"]),
+        cash_gift_allowance=float(cash["allowance_per_donor_beneficiary"]),
+        cash_gift_donor_age_below=int(cash["donor_age_below"]),
+        cash_gift_beneficiary_min_age=int(cash["beneficiary_min_age"]),
+        cash_gift_renewal_years=int(cash["renewal_years"]),
+    )
+
+
+def _recalled_duties(amount: float, prior: float, rules: InheritanceRules) -> float:
+    """
+    Droits en ligne directe sur ``amount`` quand ``prior`` (donations rappelées)
+    a déjà consommé l'abattement et les premières tranches du barème.
+    """
+    allowance = rules.allowance_per_child
+    brackets = rules.direct_line_brackets
+    return apply_brackets(prior + amount - allowance, brackets) - apply_brackets(
+        prior - allowance, brackets)
+
+
+@dataclass(frozen=True)
+class GiftTax:
+    """Une donation d'un parent à un enfant, en euros."""
+
+    amount: float
+    cash_gift_exempt: float
+    """Part exonérée au titre du don familial de sommes d'argent."""
+    recalled: float
+    """Part à rappeler dans les transmissions des ``recall_years`` années suivantes."""
+    duties: float
+
+    @property
+    def net(self) -> float:
+        return self.amount - self.duties
+
+
+def gift_tax(
+    amount: float,
+    *,
+    rules: InheritanceRules,
+    donation_rules: DonationRules,
+    prior_gifts: float = 0.0,
+    cash: bool = False,
+    donor_age: int | None = None,
+    beneficiary_age: int | None = None,
+    prior_cash_exempt: float = 0.0,
+) -> GiftTax:
+    """
+    Droits d'une donation d'un parent à un enfant.
+
+    Args:
+        amount: montant donné.
+        rules: barème et abattement en ligne directe, voir :func:`load_inheritance_rules`.
+        donation_rules: voir :func:`load_donation_rules`.
+        prior_gifts: montant rappelé (``GiftTax.recalled``) des donations du même
+            parent au même enfant depuis moins de ``recall_years`` ans.
+        cash: don d'une somme d'argent, candidat à l'exonération du don familial.
+        donor_age, beneficiary_age: âges au jour du don, exigés si ``cash``.
+        prior_cash_exempt: exonération du don familial déjà utilisée entre eux
+            depuis moins de ``cash_gift_renewal_years`` ans.
+
+    Raises:
+        ValueError: montant négatif, ou âges manquants pour un don d'argent.
+    """
+    values = {"amount": amount, "prior_gifts": prior_gifts,
+              "prior_cash_exempt": prior_cash_exempt}
+    negative = [name for name, value in values.items() if value < 0]
+    if negative:
+        raise ValueError(
+            f"Montant négatif pour {', '.join(negative)} : saisissez des montants positifs "
+            "ou nuls."
+        )
+    exempt = 0.0
+    if cash:
+        if donor_age is None or beneficiary_age is None:
+            raise ValueError(
+                "Don d'argent sans âge : l'exonération du don familial dépend de l'âge du "
+                "donateur et du bénéficiaire. Renseignez donor_age et beneficiary_age."
+            )
+        eligible = (donor_age < donation_rules.cash_gift_donor_age_below
+                    and beneficiary_age >= donation_rules.cash_gift_beneficiary_min_age)
+        if eligible:
+            room = max(donation_rules.cash_gift_allowance - prior_cash_exempt, 0.0)
+            exempt = min(amount, room)
+    recalled = amount - exempt
+    duties = _recalled_duties(recalled, prior_gifts, rules)
+    return GiftTax(amount=amount, cash_gift_exempt=exempt, recalled=recalled, duties=duties)
+
+
+@dataclass(frozen=True)
 class ChildInheritance:
     """Ce qu'un enfant reçoit, en euros."""
 
@@ -272,6 +413,7 @@ def inheritance_by_child(
     life_insurance_before_limit: float = 0.0,
     life_insurance_after_limit_premiums: float = 0.0,
     life_insurance_after_limit_gains: float = 0.0,
+    prior_gifts: float = 0.0,
 ) -> Inheritance:
     """
     Droits dus par chaque enfant au décès d'un parent.
@@ -284,6 +426,9 @@ def inheritance_by_child(
             titre des primes versées avant l'âge limite.
         life_insurance_after_limit_premiums: primes versées après l'âge limite.
         life_insurance_after_limit_gains: produits de ces primes.
+        prior_gifts: par enfant, montant rappelé (``GiftTax.recalled``) des
+            donations du défunt depuis moins de ``recall_years`` ans : il consomme
+            l'abattement et les premières tranches du barème.
 
     Raises:
         ValueError: pas d'enfant, ou un montant négatif.
@@ -298,6 +443,7 @@ def inheritance_by_child(
         "life_insurance_before_limit": life_insurance_before_limit,
         "life_insurance_after_limit_premiums": life_insurance_after_limit_premiums,
         "life_insurance_after_limit_gains": life_insurance_after_limit_gains,
+        "prior_gifts": prior_gifts,
     }
     negative = [name for name, value in amounts.items() if value < 0]
     if negative:
@@ -326,8 +472,7 @@ def inheritance_by_child(
         if not rules.after_limit_gains_exempt:
             taxable_after += after_gains_share
 
-    taxable = estate_share + taxable_after - rules.allowance_per_child
-    duties = apply_brackets(taxable, rules.direct_line_brackets)
+    duties = _recalled_duties(estate_share + taxable_after, prior_gifts, rules)
 
     per_child = ChildInheritance(
         estate_share=estate_share,

@@ -194,9 +194,24 @@
       "consulted_on": "2026-12-18",
       "covers": ["inheritance.other_heirs"]
     }
+,
+    {
+      "label": "Service-public.gouv.fr F36656 — Droits de donation : don d'une somme d'argent (exonération de 31 865 €, donateur de moins de 80 ans, bénéficiaire majeur, renouvelable tous les 15 ans)",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36656",
+      "consulted_on": "2026-12-22",
+      "covers": ["inheritance.donations.cash_gift"]
+    }
+,
+    {
+      "label": "impots.gouv.fr — Dons exonérés (renvoie à CGI art. 790 G)",
+      "url": "https://www.impots.gouv.fr/particulier/dons-exoneres",
+      "consulted_on": "2026-12-22",
+      "covers": ["inheritance.donations.cash_gift"]
+    }
   ],
 
   "known_gaps": [
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-22 ; valeurs validées par SebG le 2026-12-22, inheritance.donations.validation) : inheritance.donations porte le rappel fiscal de quinze ans (art. 784) et le don familial de sommes d'argent (art. 790 G). Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : le don exonéré pour l'achat d'un logement neuf ou la rénovation (art. 790 A bis, temporaire jusqu'au 31/12/2026), la donation-partage, le démembrement (art. 669), les dons aux petits-enfants, la réduction pour transmission d'entreprise (art. 790).",
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-18 avec le plan « foyers sans enfant » ; valeurs validées par SebG le 2026-12-18, inheritance.other_heirs.validation) : inheritance.other_heirs porte les droits de succession hors ligne directe (frères et sœurs, neveux et nièces, non-parents), d'après une source secondaire non confrontée au texte de loi. Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : l'exonération des frères et sœurs (art. 796-0 ter), la représentation, le partenaire de Pacs (exonéré) ou le concubin (60 %).",
     "STATUT BROUILLON : les valeurs de ce fichier ont été rédigées par un agent et n'ont pas encore été confrontées à des cas d'or par un humain. Ne pas utiliser en production (le chargeur le refuse par défaut).",
     "Correction hors règle du millésime (à approuver par SebG, PR du 2026-12-13) : la LFSS pour 2026 (loi n° 2025-1403 du 30 décembre 2025, art. 12 ; CSS art. L136-8) porte la CSG sur les revenus du capital de 9,2 % à 10,6 %, soit des prélèvements sociaux de 18,6 % : social_contributions.investment_income.rate et flat_tax.social_rate valent désormais 0,186 (PFU 31,4 %). Restent à 17,2 % (social_contributions.investment_income_reduced, règles social_rate « reduced ») : l'assurance-vie, les revenus fonciers et les plus-values immobilières. Le PEA et le PER (bancaire comme assurantiel, selon le BOSS de mai 2026 lu par une source secondaire) suivent le taux général. La part déductible de la CSG reste de 6,8 %. Valeur précédente : 0,172 partout. Les simulations archivées calculées avec l'ancienne valeur ne sont pas rejouables à l'identique.",
@@ -610,6 +625,18 @@
         }
       },
       "reference": "Valeurs proposées par un agent le 2026-12-18 d'après une source secondaire (La finance pour tous), validées par SebG le 2026-12-18 ; non confrontées à Légifrance ni à service-public F35794"
+    },
+    "donations": {
+      "validation": { "validated_by": "SebG", "validated_on": "2026-12-22" },
+      "recall_years": 15,
+      "cash_gift": {
+        "allowance_per_donor_beneficiary": 31865,
+        "donor_age_below": 80,
+        "beneficiary_min_age": 18,
+        "renewal_years": 15,
+        "reference": "CGI art. 790 G (don familial de sommes d'argent ; bénéficiaire majeur ou émancipé, enfant, petit-enfant, arrière-petit-enfant ou, à défaut, neveu ou nièce ; ici les enfants seuls)"
+      },
+      "reference": "CGI art. 784 (rappel des donations de moins de quinze ans), 779 I (abattement par enfant commun aux donations et à la succession) et 777 (barème). Valeurs proposées par un agent le 2026-12-22 d'après service-public.gouv.fr F36656 et impots.gouv.fr, validées par SebG le 2026-12-22 ; non confrontées à Légifrance"
     },
     "life_insurance": {
       "age_limit": 70,
