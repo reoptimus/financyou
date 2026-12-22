@@ -522,6 +522,29 @@
             "reference": { "type": "string" }
           }
         },
+        "donations": {
+          "type": "object",
+          "description": "Donations entre vifs en ligne directe : rappel des donations récentes et don familial de sommes d'argent. Le barème et l'abattement par enfant sont ceux de inheritance.direct_line, partagés entre donations et succession. Validées à part : sans validated_by, leur calcul est refusé.",
+          "required": ["validation", "recall_years", "cash_gift"],
+          "additionalProperties": false,
+          "properties": {
+            "validation": { "$ref": "#/properties/inheritance/properties/validation" },
+            "recall_years": { "type": "integer", "minimum": 0, "description": "Durée pendant laquelle une donation d'un parent à un enfant consomme l'abattement et les tranches du barème des transmissions suivantes entre eux." },
+            "cash_gift": {
+              "type": "object",
+              "required": ["allowance_per_donor_beneficiary", "donor_age_below", "beneficiary_min_age", "renewal_years"],
+              "additionalProperties": false,
+              "properties": {
+                "allowance_per_donor_beneficiary": { "type": "number", "minimum": 0, "description": "Exonération du don de sommes d'argent, par couple donateur-bénéficiaire, cumulable avec l'abattement par enfant." },
+                "donor_age_below": { "type": "integer", "minimum": 0, "description": "Le donateur doit avoir strictement moins de cet âge au jour du don." },
+                "beneficiary_min_age": { "type": "integer", "minimum": 0, "description": "Âge minimal du bénéficiaire au jour du don." },
+                "renewal_years": { "type": "integer", "minimum": 0, "description": "Durée après laquelle l'exonération se renouvelle." },
+                "reference": { "type": "string" }
+              }
+            },
+            "reference": { "type": "string" }
+          }
+        },
         "life_insurance": {
           "type": "object",
           "required": ["age_limit", "premiums_before_limit", "premiums_after_limit"],
