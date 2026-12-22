@@ -24,6 +24,7 @@ Usage : python examples/run_bequests.py [--n 500]
 from __future__ import annotations
 
 import argparse
+import itertools
 
 import numpy as np
 import pandas as pd
@@ -73,27 +74,31 @@ def main() -> None:
             heirs.extend({"csp": csp, "heir_csp": hm.draw_heir(d.former_csp, heir_rng)[1]}
                          for _ in range(children))
             rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
-            for rule in rules_grid:
-                row = {"csp": csp, "rule": rule, "children": children, "age": h.age,
-                       "last_death": max(deaths), "wealth_0": h.net_wealth}
+            for rule, prem in itertools.product(rules_grid, ab.LIFE_INSURANCE_PREMIUMS):
+                row = {"csp": csp, "rule": rule, "premiums": prem, "children": children,
+                       "age": h.age, "last_death": max(deaths), "wealth_0": h.net_wealth}
                 if children == 0:
                     rows.append({**row, "estate": np.nan, "duties": np.nan, "pays": np.nan})
                     continue
                 transfers = ab.estate_transfers(
                     wealth, deaths, h.age, children=children, rules=inheritance,
+                    life_insurance_share=ab.life_insurance_share(csp),
+                    life_insurance_premiums=prem,
                     first_death_rule=None if rule == "seul" else rule)
                 duties = sum(t.duties for t in transfers)
                 last = transfers[-1]
                 row["heir_age"] = ab.heir_age(REFERENCE_YEAR - h.age, last.deceased_age)
-                rows.append({**row, "estate": sum(t.estate for t in transfers),
+                rows.append({**row, "estate": sum(t.estate + t.life_insurance
+                                                  for t in transfers),
                              "duties": duties, "pays": float(duties > 0)})
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     print("Successions des foyers retraités (euros 2024 constants ; cas central des couples : "
           "spouse_takes_all, choix de seb ; half_to_children en robustesse ; enfants tirés "
           "dans Famille et logements 2011 ; colonnes de succession sur les foyers avec "
-          "enfants) :\n")
-    g = df.groupby(["csp", "rule"])
+          "enfants ; transmis = succession + assurance-vie ; premiums : versements d'AV "
+          "tous avant (before_limit) ou tous après (after_limit) 70 ans, deux bornes) :\n")
+    g = df.groupby(["csp", "rule", "premiums"])
     out = pd.DataFrame({
         "foyers": g.size(),
         "part_sans_enfant": g["children"].apply(lambda c: (c == 0).mean()),

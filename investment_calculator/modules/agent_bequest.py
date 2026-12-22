@@ -18,8 +18,9 @@ modélisation que l'appelant fait explicitement (``first_death_rule``), sans
 valeur par défaut (T16). Cas central choisi par seb le 2026-12-13 :
 ``"spouse_takes_all"`` ; ``"half_to_children"`` sert de robustesse.
 
-- ``"spouse_takes_all"`` : le survivant reçoit tout, exonéré ; une seule
-  succession au second décès, un abattement par enfant ;
+- ``"spouse_takes_all"`` : le survivant reçoit la succession, exonéré ; une
+  seule succession au second décès, un abattement par enfant (le contrat
+  d'assurance-vie du premier défunt va toutefois aux enfants dès son décès) ;
 - ``"half_to_children"`` : la moitié du patrimoine commun passe aux enfants
   au premier décès (abattement du premier parent), le survivant garde
   l'autre moitié, transmise au second décès (abattement du second parent).
@@ -57,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distribution",
            "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
-           "mean_age_at_birth"]
+           "life_insurance_share", "mean_age_at_birth"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -91,6 +92,15 @@ KNOWN_GAPS = [
     "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
     "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
     "compris (la série des pères s'arrête à la génération 1953).",
+    "Assurance-vie : part moyenne dans le patrimoine brut des ménages de la CSP de retraité "
+    "(Insee, Patrimoine 2021, rapport des moyennes), appliquée au patrimoine net de chaque "
+    "foyer et constante jusqu'au décès ; un contrat par conjoint, de même valeur, enfants "
+    "bénéficiaires (choix de seb du 2026-12-18). Âge aux versements inconnu : tout avant "
+    "l'âge limite ou tout après, sans partage ; après l'âge limite, tout le capital est "
+    "compté comme primes (borne haute, les produits étant exonérés).",
+    "Résidence principale : l'abattement du CGI 764 bis (occupation au décès par le conjoint "
+    "ou un enfant mineur) n'est pas appliqué ; il ne jouerait qu'au premier décès de la "
+    "variante « half_to_children ».",
     "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux), "
     "barème absent du régime ; elle n'est pas calculée.",
 ]
@@ -109,6 +119,11 @@ FIRST_GENERATION, CSP_GENERATION, LAST_GENERATION = 1931, 1961, 1965
 
 PARENT_AGE_FILE = ap.DATA_DIR / "age_parents_naissance_if25.csv"
 
+COMPOSITION_FILE = ap.DATA_DIR / "composition_patrimoine_brut_2021.csv"
+
+LIFE_INSURANCE_PREMIUMS = ("before_limit", "after_limit")
+"""Âge de l'assuré aux versements : avant l'âge limite du régime (990 I) ou après (757 B)."""
+
 
 @dataclass(frozen=True)
 class EstateTransfer:
@@ -118,8 +133,10 @@ class EstateTransfer:
     """Année de la projection (0 = aujourd'hui)."""
     deceased_age: int
     estate: float
-    """Patrimoine transmis aux enfants, avant droits."""
+    """Succession reçue par les enfants, hors assurance-vie, avant droits."""
     inheritance: Inheritance
+    life_insurance: float = 0.0
+    """Capital d'assurance-vie versé aux enfants à ce décès, hors succession."""
 
     @property
     def duties(self) -> float:
@@ -249,16 +266,40 @@ def heir_age(parent_birth_year: int, deceased_age: int) -> float:
     return deceased_age - mean_age_at_birth(parent_birth_year)
 
 
-def _transfer(year: int, deceased_age: int, estate: float, children: int,
-              rules: InheritanceRules) -> EstateTransfer:
-    estate = max(estate, 0.0)
-    return EstateTransfer(year=year, deceased_age=deceased_age, estate=estate,
-                          inheritance=inheritance_by_child(estate=estate, children=children,
-                                                           rules=rules))
+@lru_cache(maxsize=4)
+def _composition(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path).set_index("csp")
+
+
+def life_insurance_share(csp: str, *, path: Path = COMPOSITION_FILE) -> float:
+    """
+    Part de l'assurance-vie dans le patrimoine brut moyen des ménages de la CSP
+    ``csp`` (Insee, Patrimoine et endettement des ménages en 2021).
+
+    Raises:
+        KeyError: CSP absente du tableau.
+    """
+    df = _composition(path)
+    if csp not in df.index:
+        raise KeyError(f"CSP {csp!r} absente de {path.name} : CSP couvertes {sorted(df.index)}.")
+    return float(df.loc[csp, "life_insurance"]) / 100
+
+
+def _transfer(year: int, deceased_age: int, estate: float, life_insurance: float,
+              children: int, rules: InheritanceRules, premiums: str) -> EstateTransfer:
+    estate, life_insurance = max(estate, 0.0), max(life_insurance, 0.0)
+    before = life_insurance if premiums == "before_limit" else 0.0
+    after = life_insurance if premiums == "after_limit" else 0.0
+    return EstateTransfer(
+        year=year, deceased_age=deceased_age, estate=estate, life_insurance=life_insurance,
+        inheritance=inheritance_by_child(estate=estate, children=children, rules=rules,
+                                         life_insurance_before_limit=before,
+                                         life_insurance_after_limit_premiums=after))
 
 
 def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age: int, *,
-                     children: int, rules: InheritanceRules,
+                     children: int, rules: InheritanceRules, life_insurance_share: float,
+                     life_insurance_premiums: str,
                      first_death_rule: str | None = None) -> list[EstateTransfer]:
     """
     Successions ouvertes aux décès des adultes du foyer.
@@ -270,6 +311,11 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
         age: âge des adultes l'année 0.
         children: enfants héritiers, à parts égales.
         rules: règles validées du régime (:func:`estate_tax.load_inheritance_rules`).
+        life_insurance_share: part du patrimoine en assurance-vie
+            (:func:`life_insurance_share`), répartie à parts égales entre les
+            contrats des conjoints, enfants bénéficiaires.
+        life_insurance_premiums: ``"before_limit"`` ou ``"after_limit"`` (voir
+            :data:`LIFE_INSURANCE_PREMIUMS`).
         first_death_rule: pour un couple, ``"spouse_takes_all"`` ou
             ``"half_to_children"`` (voir le module) ; ignoré pour une personne seule.
 
@@ -281,15 +327,19 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
     """
     if children < 1:
         raise NotImplementedError(
-            "Âge des enfants : tous nés à l'âge moyen des mères de la génération de la personne de "
-    "référence (Insee Focus n° 25, état civil), sans dispersion ni écart entre aînés et "
-    "cadets ; la mère est supposée avoir l'âge de la personne de référence, homme seul "
-    "compris (la série des pères s'arrête à la génération 1953).",
-    "Foyer sans enfant : la succession part hors ligne directe, dont le barème "
-            "n'est pas dans le régime. Écartez ce foyer ou ajoutez ce barème (à valider)."
+            "Foyer sans enfant : la succession part hors ligne directe, non calculée ici. "
+            "Écartez ce foyer, ou calculez-la avec inheritance.other_heirs (frères et sœurs, "
+            "neveux) en donnant le nombre d'héritiers."
         )
     if not 1 <= len(ages_at_death) <= 2:
         raise ValueError(f"{len(ages_at_death)} adulte(s) : un foyer en compte un ou deux.")
+    if life_insurance_premiums not in LIFE_INSURANCE_PREMIUMS:
+        raise ValueError(f"Versements d'assurance-vie {life_insurance_premiums!r} : choisissez "
+                         f"parmi {LIFE_INSURANCE_PREMIUMS}.")
+    if not 0.0 <= life_insurance_share <= 1.0:
+        raise ValueError(f"Part d'assurance-vie {life_insurance_share} : donnez une part "
+                         "entre 0 et 1.")
+    share, prem = life_insurance_share, life_insurance_premiums
     deaths = sorted(ages_at_death)
     last_year = deaths[-1] - age
     if min(deaths) < age:
@@ -301,7 +351,9 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
             f"{LAST_AGE} ans."
         )
     if len(deaths) == 1:
-        return [_transfer(last_year, deaths[0], wealth[last_year], children, rules)]
+        w = wealth[last_year]
+        return [_transfer(last_year, deaths[0], (1 - share) * w, share * w, children, rules,
+                          prem)]
 
     if first_death_rule not in FIRST_DEATH_RULES:
         raise ValueError(
@@ -315,8 +367,16 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
                 f"Le régime {rules.regime_id} n'exonère pas le conjoint survivant : les "
                 "droits du conjoint ne sont pas modélisés. Utilisez « half_to_children »."
             )
-        return [_transfer(last_year, deaths[1], wealth[last_year], children, rules)]
+        # Premier décès : le contrat du défunt va aux enfants, le reste au conjoint.
+        w1, w2 = wealth[first_year], wealth[last_year]
+        first = ([_transfer(first_year, deaths[0], 0.0, 0.5 * share * w1, children, rules,
+                            prem)] if share > 0 else [])
+        return [*first, _transfer(last_year, deaths[1], (1 - share) * w2, 0.5 * share * w2,
+                                  children, rules, prem)]
+    w1, w2 = wealth[first_year], wealth[last_year]
     return [
-        _transfer(first_year, deaths[0], 0.5 * wealth[first_year], children, rules),
-        _transfer(last_year, deaths[1], 0.5 * wealth[last_year], children, rules),
+        _transfer(first_year, deaths[0], 0.5 * (1 - share) * w1, 0.5 * share * w1, children,
+                  rules, prem),
+        _transfer(last_year, deaths[1], 0.5 * (1 - share) * w2, 0.5 * share * w2, children,
+                  rules, prem),
     ]

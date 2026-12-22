@@ -309,11 +309,51 @@ def social_mobility(src: Path) -> None:
     pd.DataFrame(rows).to_csv(OUT / "destinees_sociales_2024.csv", index=False)
 
 
+COMPONENTS = ("main_residence", "other_real_estate", "current_accounts", "tax_free_passbook",
+              "taxed_passbook", "housing_savings", "life_insurance", "retirement_savings",
+              "securities", "employee_savings", "other_financial", "professional_other",
+              "professional_business", "vehicles", "residual_other")
+
+COMPOSITION_CSP = {
+    "Agriculteurs": "agriculteur",
+    "Artisans, commerçants et chefs d'entreprise": "artisan_commercant",
+    "Professions libérales": "profession_liberale",
+    "Cadres (autre que professions libérales)": "cadre",
+    "Professions intermédiaires": "profession_intermediaire",
+    "Employés": "employe",
+    "Ouvriers": "ouvrier",
+    "Retraités ancien agriculteur, artisan, commerçant, chef d'entreprise":
+        "retraite_independant",
+    "Retraités ancien cadre ou prof. libérale": "retraite_cadre",
+    "Retraités ancien autre salarié": "retraite_autre_salarie",
+    "Autres inactifs n’ayant jamais travaillé": "inactif",
+    "Total": "ensemble",
+}
+
+
+def wealth_composition(src: Path) -> None:
+    """
+    Insee, Patrimoine et endettement des ménages en 2021, tableau
+    ``hvp_mtpatbrut_composante_det`` (onglet PCS) : patrimoine brut moyen et
+    part (%) de chaque composante, par CSP de la personne de référence.
+    """
+    df = pd.read_excel(src / "hvp_mtpatbrut_composante_det_fr.xlsx", "PCS", header=None)
+    rows = []
+    for i in range(5, len(df)):
+        label = df.iat[i, 0]
+        if label not in COMPOSITION_CSP:
+            continue
+        rows.append({"csp": COMPOSITION_CSP[label], "label": label,
+                     "gross_wealth_mean": float(df.iat[i, 1]),
+                     **{c: float(df.iat[i, j]) for j, c in enumerate(COMPONENTS, 2)}})
+    pd.DataFrame(rows).to_csv(OUT / "composition_patrimoine_brut_2021.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
                  replacement_rates, savings_rates, census, consumer_prices, parent_age,
-                 social_mobility):
+                 social_mobility, wealth_composition):
         step(src)
         print(f"{step.__name__} : écrit")
 
