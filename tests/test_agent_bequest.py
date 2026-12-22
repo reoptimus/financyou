@@ -15,6 +15,8 @@ from investment_calculator.modules import agent_bequest as ab
 from investment_calculator.modules import agent_profiles as ap
 from investment_calculator.modules.estate_tax import load_inheritance_rules
 
+NO_AV = {"life_insurance_share": 0.0, "life_insurance_premiums": "before_limit"}
+
 DUTIES_200K = 403.60 + 403.70 + 573.45 + (100_000 - 15_932) * 0.20
 
 
@@ -46,7 +48,7 @@ def test_ouvrier_dies_before_cadre():
 
 def test_single_parent(rules):
     wealth = [400_000.0] * 30
-    [t] = ab.estate_transfers(wealth, (80,), 70, children=2, rules=rules)
+    [t] = ab.estate_transfers(wealth, (80,), 70, children=2, rules=rules, **NO_AV)
     assert t.year == 10 and t.deceased_age == 80
     assert t.duties == pytest.approx(2 * DUTIES_200K, abs=0.01)
     assert t.net == pytest.approx(400_000 - 2 * DUTIES_200K, abs=0.01)
@@ -54,7 +56,7 @@ def test_single_parent(rules):
 
 def test_spouse_takes_all_one_succession(rules):
     wealth = [400_000.0] * 30
-    transfers = ab.estate_transfers(wealth, (85, 78), 70, children=2, rules=rules,
+    transfers = ab.estate_transfers(wealth, (85, 78), 70, children=2, rules=rules, **NO_AV,
                                     first_death_rule="spouse_takes_all")
     assert [(t.year, t.deceased_age) for t in transfers] == [(15, 85)]
     assert transfers[0].duties == pytest.approx(2 * DUTIES_200K, abs=0.01)
@@ -62,25 +64,25 @@ def test_spouse_takes_all_one_succession(rules):
 
 def test_half_to_children_uses_both_allowances(rules):
     wealth = [400_000.0] * 30
-    transfers = ab.estate_transfers(wealth, (78, 85), 70, children=2, rules=rules,
+    transfers = ab.estate_transfers(wealth, (78, 85), 70, children=2, rules=rules, **NO_AV,
                                     first_death_rule="half_to_children")
     assert [(t.year, t.estate) for t in transfers] == [(8, 200_000.0), (15, 200_000.0)]
     assert sum(t.duties for t in transfers) == 0.0
 
 
 def test_negative_wealth_transmits_nothing(rules):
-    [t] = ab.estate_transfers([-50_000.0] * 5, (72,), 70, children=1, rules=rules)
+    [t] = ab.estate_transfers([-50_000.0] * 5, (72,), 70, children=1, rules=rules, **NO_AV)
     assert t.estate == 0.0 and t.duties == 0.0
 
 
 def test_couple_requires_explicit_rule(rules):
     with pytest.raises(ValueError, match="premier décès"):
-        ab.estate_transfers([1.0] * 30, (80, 85), 70, children=2, rules=rules)
+        ab.estate_transfers([1.0] * 30, (80, 85), 70, children=2, rules=rules, **NO_AV)
 
 
 def test_short_wealth_path_refused(rules):
     with pytest.raises(ValueError, match="prolongez"):
-        ab.estate_transfers([1.0] * 5, (90,), 70, children=2, rules=rules)
+        ab.estate_transfers([1.0] * 5, (90,), 70, children=2, rules=rules, **NO_AV)
 
 
 # --- Nombre d'enfants (Famille et logements 2011, France portrait social 2013) ---
@@ -117,7 +119,7 @@ def test_young_generation_refused():
 
 def test_childless_estate_not_computed(rules):
     with pytest.raises(NotImplementedError, match="hors ligne directe"):
-        ab.estate_transfers([1.0] * 30, (80,), 70, children=0, rules=rules)
+        ab.estate_transfers([1.0] * 30, (80,), 70, children=0, rules=rules, **NO_AV)
 
 
 # --- Âge des héritiers (Insee Focus n° 25, figure 2) ---
@@ -135,3 +137,38 @@ def test_heir_age():
 def test_heir_age_outside_series():
     with pytest.raises(NotImplementedError, match="1964"):
         ab.mean_age_at_birth(1964)
+
+
+# --- Assurance-vie hors succession (Patrimoine 2021, part dans le patrimoine brut) ---
+
+def test_life_insurance_share_published():
+    assert ab.life_insurance_share("retraite_cadre") == pytest.approx(0.134)
+    assert ab.life_insurance_share("retraite_autre_salarie") == pytest.approx(0.10)
+
+
+def test_life_insurance_before_limit_single(rules):
+    # 500 000 € dont 20 % d'AV, 2 enfants : succession 200 000 € par enfant
+    # (18 194,35 € de droits) ; AV 50 000 € par enfant, sous l'abattement de 152 500 €.
+    [t] = ab.estate_transfers([500_000.0] * 30, (80,), 70, children=2, rules=rules,
+                              life_insurance_share=0.2, life_insurance_premiums="before_limit")
+    assert (t.estate, t.life_insurance) == (400_000.0, 100_000.0)
+    assert t.duties == pytest.approx(2 * DUTIES_200K, abs=0.01)
+
+
+def test_life_insurance_after_limit_joins_estate(rules):
+    # Après 70 ans : 100 000 € de primes − 30 500 € d'abattement global, soit
+    # 34 750 € par enfant ajoutés à la succession taxable.
+    [t] = ab.estate_transfers([500_000.0] * 30, (80,), 70, children=2, rules=rules,
+                              life_insurance_share=0.2, life_insurance_premiums="after_limit")
+    taxable = 200_000 + 34_750 - 100_000
+    expected = 403.60 + 403.70 + 573.45 + (taxable - 15_932) * 0.20
+    assert t.duties == pytest.approx(2 * expected, abs=0.01)
+
+
+def test_couple_contract_of_first_deceased_goes_to_children(rules):
+    transfers = ab.estate_transfers([400_000.0] * 30, (78, 85), 70, children=2, rules=rules,
+                                    life_insurance_share=0.1,
+                                    life_insurance_premiums="before_limit",
+                                    first_death_rule="spouse_takes_all")
+    assert [(t.year, t.estate, t.life_insurance) for t in transfers] == [
+        (8, 0.0, 20_000.0), (15, 360_000.0, 20_000.0)]
