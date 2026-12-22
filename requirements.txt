@@ -20,3 +20,7 @@ jsonschema>=4.20,<5
 # --- Interface web Streamlit ---
 streamlit>=1.48,<2
 plotly>=5.17,<7
+
+# --- Code court de partage : stockage compatible S3 et chiffrement (ADR 0010) ---
+boto3>=1.40,<2
+cryptography>=45,<52

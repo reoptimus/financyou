@@ -10,8 +10,9 @@ import copy
 import json
 import sys
 import textwrap
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.express as px
@@ -96,6 +97,15 @@ from web_ui.risk_view import (
     risk_aversion,
 )
 from web_ui.saved_inputs import dump_inputs, load_inputs
+from web_ui.share_codes import (
+    DURATIONS,
+    CodeError,
+    StorageError,
+    load_settings,
+    normalize_code,
+    open_vault,
+    session_limiter,
+)
 from web_ui.theme import (
     BAND_COLORS,
     LINE_STRONG,
@@ -172,6 +182,8 @@ def init_session_state():
         # Vue partagée d'un proche (ADR 0009) : hors de la saisie téléchargée,
         # car ce sont les chiffres d'une autre personne.
         'family_link': None, 'shared_view': None,
+        # Codes courts créés pendant la session (ADR 0010), et ses essais manqués.
+        'share_codes': [], 'code_limiter': session_limiter(),
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -1430,6 +1442,32 @@ def display_transmission(heirs, *, age, horizon, couple, before=None, draw=None)
         st.markdown("\n".join(f"- {gap}" for gap in gaps))
 
 
+def code_vault():
+    """
+    Coffre des codes courts (ADR 0010) et nom de son hébergeur, ou ``None`` si
+    le site n'en a pas. Des réglages incomplets s'affichent : ils se corrigent.
+    """
+    try:
+        settings = load_settings()
+    except ValueError as error:
+        st.warning(str(error))
+        return None
+    return None if settings is None else (open_vault(settings), settings.host)
+
+
+def associate_view(content):
+    """Associe la vue d'un proche, lue d'un fichier ou d'un code ; lève ValueError sinon."""
+    view = FamilyView.from_json(content)
+    check_view(view, num_scenarios=len(view.scenario_ids),
+               catalog_id=st.session_state.catalog_id, today=date.today())
+    st.session_state.family_link = {
+        'view': view, 'counted': False,
+        'json': content if isinstance(content, str) else content.decode('utf-8'),
+        # Supposée : la vue d'une personne plus âgée vient des parents.
+        'from_parents': view.author_age > int(st.session_state.form['age']),
+    }
+
+
 def render_family_link():
     """
     Associer la vue partagée d'un proche (ADR 0009) : la lire, dire de qui elle
@@ -1441,29 +1479,37 @@ def render_family_link():
              else "Famille : associer la projection d'un proche")
     with st.expander(title, expanded=link is not None):
         if link is None:
+            vault = code_vault()
             st.caption(
                 "Un parent, un conjoint ou un enfant peut partager un résumé de sa "
-                "projection : un fichier de vue, préparé sous ses résultats. Associé ici, "
+                "projection : "
+                + ("un code ou un fichier de vue, préparé" if vault
+                   else "un fichier de vue, préparé")
+                + " sous ses résultats. Associé ici, "
                 "il montre ce que vous pourriez recevoir ou avoir à payer pour lui et, si "
-                "vous le choisissez, l'entre dans votre calcul. Le fichier n'est pas gardé "
+                "vous le choisissez, l'entre dans votre calcul. Il n'est pas gardé "
                 "dans votre saisie."
             )
+            if vault:
+                with st.form("family_code_form", border=False):
+                    typed = st.text_input("Code reçu", key="family_code",
+                                          placeholder="FY-XXXX-XXXX")
+                    submitted = st.form_submit_button("Associer ce code")
+                if submitted:
+                    try:
+                        associate_view(vault[0].open(typed, st.session_state.code_limiter))
+                    except (ValueError, StorageError) as error:
+                        st.error(str(error))
+                    else:
+                        st.rerun()
             uploaded = st.file_uploader("Fichier de vue (.json)", type="json",
                                         key="family_upload")
             if uploaded is not None:
                 try:
-                    view = FamilyView.from_json(uploaded.getvalue())
-                    check_view(view, num_scenarios=len(view.scenario_ids),
-                               catalog_id=st.session_state.catalog_id, today=date.today())
+                    associate_view(uploaded.getvalue())
                 except ValueError as error:
                     st.error(str(error))
                     return
-                st.session_state.family_link = {
-                    'view': view, 'json': uploaded.getvalue().decode('utf-8'),
-                    'counted': False,
-                    # Supposée : la vue d'une personne plus âgée vient des parents.
-                    'from_parents': view.author_age > int(st.session_state.form['age']),
-                }
                 st.rerun()
             return
         view = link['view']
@@ -1502,18 +1548,85 @@ def render_family_link():
             st.rerun()
 
 
+def render_share_codes(view, agreed):
+    """
+    Partager la vue par un code court (ADR 0010) : durée, information sur le
+    stockage et accord, puis codes de la session et révocation. ``view`` vaut
+    ``None`` tant qu'aucune vue n'est préparée ; un code reste révocable.
+    """
+    vault = code_vault()
+    if vault is None:
+        return
+    vault, host = vault
+    st.markdown("#### Partager par un code")
+    if view is not None:
+        days = st.radio("Le code marche pendant", list(DURATIONS),
+                        format_func=DURATIONS.get, index=1, horizontal=True,
+                        key="share_code_days")
+        st.markdown(
+            f"Pour ce partage, la vue est enregistrée chiffrée chez {host}, sans votre nom. "
+            "Elle ne se lit qu'avec le code : quiconque le connaît peut la lire. Passé ce "
+            "délai, le code ne marche plus et la vue est effacée du stockage, en général "
+            "sous 48 heures. Un code révoqué est effacé aussitôt. Un proche qui a déjà "
+            "associé la vue la garde jusqu'à ce qu'il ferme sa page. Un reste à charge de "
+            "maison de retraite peut révéler une dépendance."
+        )
+        stored = st.checkbox("J'accepte cet enregistrement temporaire", key="share_code_consent")
+        if st.button("Créer le code", key="share_code_create", disabled=not (agreed and stored)):
+            try:
+                with st.spinner("Création du code..."):
+                    created = vault.create(view.to_json(), days)
+            except StorageError as error:
+                st.error(str(error))
+            else:
+                st.session_state.share_codes = [*st.session_state.share_codes, created]
+    now = datetime.now(ZoneInfo("Europe/Paris"))
+    st.session_state.share_codes = [c for c in st.session_state.share_codes
+                                    if c.expires_at > now]
+    for shared in st.session_state.share_codes:
+        until = shared.expires_at.astimezone(now.tzinfo)
+        st.code(shared.code, language=None)
+        st.caption(f"Valable jusqu'au {until:%d/%m/%Y à %H:%M} (heure de Paris). Notez-le : "
+                   "il disparaît d'ici quand vous fermez la page.")
+        if st.button("Révoquer ce code", key=f"share_revoke_{shared.code}"):
+            revoke_code(vault, shared.code)
+    with st.popover("Révoquer un code créé plus tôt"):
+        with st.form("share_revoke_form", border=False):
+            typed = st.text_input("Code à révoquer", placeholder="FY-XXXX-XXXX",
+                                  key="share_revoke_code")
+            submitted = st.form_submit_button("Révoquer")
+        if submitted:
+            revoke_code(vault, typed)
+    if st.session_state.pop('share_revoked', False):
+        st.success("Code révoqué : la vue est effacée du stockage.")
+
+
+def revoke_code(vault, typed):
+    """Révoque un code et le retire de la session."""
+    try:
+        code = normalize_code(typed)
+        vault.revoke(code, st.session_state.code_limiter)
+    except (CodeError, StorageError) as error:
+        st.error(str(error))
+        return
+    st.session_state.share_codes = [c for c in st.session_state.share_codes
+                                    if normalize_code(c.code) != code]
+    st.session_state.share_revoked = True
+    st.rerun()
+
+
 def render_share_view(form, results):
     """
     Préparer la vue partagée de sa propre projection (ADR 0009) : aperçu,
-    consentement, puis fichier à transmettre.
+    consentement, puis fichier ou code à transmettre.
     """
     with st.expander("Famille : partager ma projection avec un proche"):
         st.caption(
-            "Le fichier de vue contient, pour chacun des scénarios, ce que chaque enfant "
+            "La vue partagée contient, pour chacun des scénarios, ce que chaque enfant "
             "recevrait au décès et l'année de la transmission, votre reste à charge "
             "année par année (ce que votre patrimoine ne couvrirait pas), ainsi que votre "
             "âge et l'âge de fin de votre projection. Ni votre saisie, ni vos revenus, ni vos "
-            "placements n'y figurent. Il vaut pour l'année en cours. Pour rester prudent, "
+            "placements n'y figurent. Elle vaut pour l'année en cours. Pour rester prudent, "
             "le décès y est fixé à l'âge médian de la table de l'Insee plus un écart type "
             "(celui du dernier survivant pour un couple) ; un séjour en maison de retraite "
             "va jusqu'à cet âge."
@@ -1545,6 +1658,8 @@ def render_share_view(form, results):
                 st.session_state.shared_view = {'fingerprint': fingerprint, 'view': view}
                 st.rerun()  # le bouton « Préparer la vue » laisse place au fichier
         if prepared is None:
+            if st.session_state.share_codes:
+                render_share_codes(None, agreed)
             return
         st.markdown("\n".join(f"- {line}" for line in family_view_summary(prepared['view'])))
         st.caption("Calculée sur les scénarios communs à toute la famille : elle peut "
@@ -1552,6 +1667,7 @@ def render_share_view(form, results):
         st.download_button("Télécharger la vue (.json)", prepared['view'].to_json(),
                            file_name="financyou-vue.json", mime="application/json",
                            disabled=not agreed, key="share_download")
+        render_share_codes(prepared['view'], agreed)
 
 
 def display_unit():

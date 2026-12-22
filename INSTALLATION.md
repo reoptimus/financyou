@@ -359,6 +359,28 @@ deactivate
 4. Set app path: `web_ui/app_enhanced.py`
 5. Deploy!
 
+### Code court de partage (facultatif)
+
+Sans ces variables, l'application ne propose que le partage par fichier. Avec,
+elle propose aussi le code court à durée limitée
+([ADR 0010](docs/adr/0010-une-vue-se-partage-par-un-code-court-chiffre.md)).
+Elles se posent dans les secrets de l'hébergement, jamais dans le dépôt :
+
+```toml
+FINANCYOU_CODES_ENDPOINT = "https://s3.eu-west-par.io.cloud.ovh.net"
+FINANCYOU_CODES_REGION = "eu-west-par"
+FINANCYOU_CODES_BUCKET = "nom-du-conteneur"
+FINANCYOU_CODES_ACCESS_KEY = "clé d'accès"
+FINANCYOU_CODES_SECRET_KEY = "clé secrète"
+FINANCYOU_CODES_PEPPER = "au moins 32 caractères tirés au hasard"
+FINANCYOU_CODES_HOST = "OVHcloud, à Paris"
+```
+
+`FINANCYOU_CODES_PEPPER` se tire avec
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. Le changer rend
+illisibles les codes en cours. Le conteneur doit être réservé à cet usage, sans
+versioning ni réplication.
+
 ### Heroku
 
 ```bash
