@@ -4,11 +4,13 @@ Donations d'un parent à un enfant : rappel fiscal et don familial d'argent.
 Les montants attendus sont calculés à la main, tranche par tranche, à partir
 du barème en ligne directe (5 % jusqu'à 8 072 €, 10 % jusqu'à 12 109 €,
 15 % jusqu'à 15 932 €, puis 20 %) : ils ne sont pas relus du code. Les
-règles des donations ne sont pas encore validées : les tests les chargent avec
-``allow_unvalidated=True``.
+règles des donations ont été validées par SebG le 2026-12-22.
 """
 
 from __future__ import annotations
+
+import copy
+from dataclasses import replace
 
 import pytest
 
@@ -18,6 +20,7 @@ from investment_calculator.modules.estate_tax import (
     load_donation_rules,
     load_inheritance_rules,
 )
+from investment_calculator.tax_regime import load_regime
 
 FIRST_THREE = 403.60 + 403.70 + 573.45  # trois premières tranches, 15 932 €
 
@@ -29,12 +32,21 @@ def rules():
 
 @pytest.fixture
 def donations():
-    return load_donation_rules(allow_unvalidated=True)
+    return load_donation_rules()
+
+
+def test_donations_validees_par_une_personne() -> None:
+    assert load_donation_rules().validated_by == "SebG"
 
 
 def test_donations_non_validees_refusees() -> None:
+    regime = load_regime("FR")
+    document = copy.deepcopy(regime.document)
+    document["inheritance"]["donations"]["validation"]["validated_by"] = None
+    unvalidated = replace(regime, document=document)
     with pytest.raises(ValueError, match="inheritance.donations.validation.validated_by"):
-        load_donation_rules()
+        load_donation_rules(unvalidated)
+    assert load_donation_rules(unvalidated, allow_unvalidated=True).validated_by is None
 
 
 def test_valeurs_proposees(donations) -> None:
