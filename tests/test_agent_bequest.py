@@ -172,3 +172,34 @@ def test_couple_contract_of_first_deceased_goes_to_children(rules):
                                     first_death_rule="spouse_takes_all")
     assert [(t.year, t.estate, t.life_insurance) for t in transfers] == [
         (8, 0.0, 20_000.0), (15, 360_000.0, 20_000.0)]
+
+
+# --- Fin de vie en établissement (DREES 2019) ---
+
+def test_care_home_published_facts():
+    care = ab.load_care_home()
+    assert care.share_of_deaths == 0.25
+    # 569 200 résidents permanents / (150 000 décès / 0,80) sorties par an.
+    assert care.stay_years == pytest.approx(569_200 / 187_500)
+
+
+@pytest.mark.parametrize(("resources", "expected"), [
+    (1_000.0, 12 * (1_885 - 1_000)),   # tranche [910, 1 082[ : 1 885 € par mois
+    (910.0, 12 * (1_885 - 910)),       # borne basse incluse
+    (2_432.0, 0.0),                    # 2 186 € de reste à charge, couvert par la pension
+    (0.0, 12 * 1_791),
+])
+def test_care_home_shortfall(resources, expected):
+    assert ab.care_home_shortfall(resources) == pytest.approx(expected)
+
+
+def test_care_home_shortfall_negative_resources_refused():
+    with pytest.raises(ValueError, match="positif"):
+        ab.care_home_shortfall(-1.0)
+
+
+def test_with_care_home_spreads_the_stay_before_death():
+    # Séjour de 2,5 ans finissant au début de l'année 6, à 10 000 € par an.
+    path = ab.with_care_home([100_000.0] * 8, 6, 10_000.0, 2.5)
+    assert path.tolist() == [100_000.0, 100_000.0, 100_000.0, 100_000.0,
+                             95_000.0, 85_000.0, 75_000.0, 75_000.0]

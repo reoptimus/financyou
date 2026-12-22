@@ -1,0 +1,5 @@
+indicator,value,unit
+permanent_resident_deaths,150000,personnes
+share_of_all_deaths,0.25,part
+deaths_share_of_final_exits,0.80,part
+permanent_residents,569200,personnes

@@ -349,11 +349,35 @@ def wealth_composition(src: Path) -> None:
     pd.DataFrame(rows).to_csv(OUT / "composition_patrimoine_brut_2021.csv", index=False)
 
 
+INHERITANCE_BINS = ("below_8k", "8k_30k", "30k_100k", "100k_plus")
+INHERITANCE_LINKS = {"Grands-Parents": "grandparents", "Père": "father", "Mère": "mother",
+                     "Les deux parents": "both_parents", "Autres": "others",
+                     "Ensemble": "all"}
+
+
+def inheritance_amounts(src: Path) -> None:
+    """
+    Insee, Transmissions intergénérationnelles en 2024 (enquête Histoire de vie
+    et Patrimoine 2023-2024), tableau ``hvp_herit`` onglet PERS_ORIG_TRANSM :
+    répartition (%) des héritages reçus par montant, selon le lien avec le
+    défunt. Lignes « ns » (non significatives) écartées.
+    """
+    df = pd.read_excel(src / "hvp_herit_FR.xlsx", "PERS_ORIG_TRANSM", header=None)
+    rows = []
+    for i in range(4, len(df)):
+        label = df.iat[i, 0]
+        if label not in INHERITANCE_LINKS:
+            continue
+        rows.append({"link": INHERITANCE_LINKS[label], "label": label,
+                     **{c: float(df.iat[i, j]) for j, c in enumerate(INHERITANCE_BINS, 1)}})
+    pd.DataFrame(rows).to_csv(OUT / "heritages_montant_lien_2024.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
                  replacement_rates, savings_rates, census, consumer_prices, parent_age,
-                 social_mobility, wealth_composition):
+                 social_mobility, wealth_composition, inheritance_amounts):
         step(src)
         print(f"{step.__name__} : écrit")
 
