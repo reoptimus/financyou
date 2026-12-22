@@ -58,7 +58,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distribution",
            "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
-           "life_insurance_share", "mean_age_at_birth"]
+           "life_insurance_share", "mean_age_at_birth", "CareHome", "load_care_home",
+           "care_home_shortfall", "with_care_home"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -74,9 +75,6 @@ KNOWN_GAPS = [
     "indépendants.",
     "Succession ouverte au début de l'année du décès, sur le patrimoine net de ce moment ; "
     "un patrimoine net négatif ne transmet rien (aucune dette reprise par les enfants).",
-    "Tout le patrimoine net entre dans la succession : ni assurance-vie hors succession, ni "
-    "abattement de la résidence principale (CGI 764 bis), faute de composition du "
-    "patrimoine par CSP chargée.",
     "Après un premier décès en « half_to_children », le patrimoine du survivant suit la "
     "trajectoire du couple divisée par deux : le budget n'est pas recalculé (pension de "
     "réversion, perte d'une pension, dépenses d'une personne seule).",
@@ -101,8 +99,16 @@ KNOWN_GAPS = [
     "Résidence principale : l'abattement du CGI 764 bis (occupation au décès par le conjoint "
     "ou un enfant mineur) n'est pas appliqué ; il ne jouerait qu'au premier décès de la "
     "variante « half_to_children ».",
-    "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux), "
-    "barème absent du régime ; elle n'est pas calculée.",
+    "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux) ; "
+    "elle n'est pas calculée ici (voir estate_tax.load_other_heir_rules).",
+    "Fin de vie en établissement : une part des défunts tirée au hasard, la même pour tous "
+    "(un quart des décès en 2019, DREES), sans lien avec l'âge, le sexe, la CSP ou la "
+    "présence d'un conjoint ; seul le dernier survivant d'un couple y entre. Séjour de durée "
+    "fixe, la moyenne déduite en régime permanent (résidents / sorties définitives), juste "
+    "avant le décès. Le patrimoine paie le reste à charge moyen de la tranche de ressources "
+    "(DREES, Autonomix 2019, avant aide sociale à l'hébergement, récupérable sur la "
+    "succession) moins la pension du résident, en euros constants ; argent de poche, "
+    "vente du logement et pension de réversion ignorés.",
 ]
 
 CHILDREN_FILE = ap.DATA_DIR / "enfants_efl2011.csv"
@@ -283,6 +289,69 @@ def life_insurance_share(csp: str, *, path: Path = COMPOSITION_FILE) -> float:
     if csp not in df.index:
         raise KeyError(f"CSP {csp!r} absente de {path.name} : CSP couvertes {sorted(df.index)}.")
     return float(df.loc[csp, "life_insurance"]) / 100
+
+
+CARE_HOME_DIR = Path(__file__).resolve().parents[2] / "market_data" / "drees"
+
+
+@dataclass(frozen=True)
+class CareHome:
+    """Fin de vie en établissement (DREES, 2019)."""
+
+    share_of_deaths: float
+    """Part des décès précédés d'un séjour en établissement."""
+    stay_years: float
+    """Durée moyenne du séjour, déduite en régime permanent."""
+    bands: pd.DataFrame
+    """Reste à charge mensuel moyen par tranche de ressources mensuelles."""
+
+
+@lru_cache(maxsize=4)
+def load_care_home(data_dir: Path = CARE_HOME_DIR) -> CareHome:
+    """
+    Lire les données DREES de fin de vie en Ehpad (voir market_data/drees/README.md).
+
+    La durée de séjour n'est pas publiée : elle vaut résidents permanents /
+    sorties définitives, les décès étant une part connue des sorties.
+    """
+    facts = pd.read_csv(data_dir / "ehpad_fin_de_vie_2019.csv").set_index("indicator")[
+        "value"]
+    exits = facts["permanent_resident_deaths"] / facts["deaths_share_of_final_exits"]
+    bands = pd.read_csv(data_dir / "ehpad_reste_a_charge_2019.csv")
+    return CareHome(share_of_deaths=float(facts["share_of_all_deaths"]),
+                    stay_years=float(facts["permanent_residents"] / exits), bands=bands)
+
+
+def care_home_shortfall(monthly_resources: float, care_home: CareHome | None = None) -> float:
+    """
+    Ce que le patrimoine paie chaque année en établissement : reste à charge
+    avant aide sociale de la tranche de ressources, moins les ressources.
+
+    Raises:
+        ValueError: ressources négatives.
+    """
+    if monthly_resources < 0:
+        raise ValueError(f"Ressources mensuelles {monthly_resources} : donnez un montant "
+                         "positif ou nul (la pension du résident).")
+    bands = (care_home or load_care_home()).bands
+    row = int(np.searchsorted(bands["resources_low"].to_numpy(), monthly_resources,
+                              side="right")) - 1
+    out_of_pocket = float(bands["out_of_pocket_before_ash"].iloc[row])
+    return 12 * max(out_of_pocket - monthly_resources, 0.0)
+
+
+def with_care_home(wealth: Sequence[float], death_year: int, annual_shortfall: float,
+                   stay_years: float) -> np.ndarray:
+    """
+    Trajectoire de patrimoine amputée d'un séjour en établissement de
+    ``stay_years`` ans qui finit au début de l'année ``death_year`` (convention
+    de la succession), au rythme de ``annual_shortfall`` par an. Les années
+    suivantes gardent la perte.
+    """
+    path = np.asarray(wealth, dtype=float).copy()
+    years = np.arange(len(path))
+    time_in = np.clip(years - (death_year - stay_years), 0.0, stay_years)
+    return np.asarray(path - annual_shortfall * time_in)
 
 
 def _transfer(year: int, deceased_age: int, estate: float, life_insurance: float,
