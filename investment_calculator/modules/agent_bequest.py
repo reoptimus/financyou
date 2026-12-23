@@ -59,7 +59,8 @@ logger = logging.getLogger(__name__)
 __all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distribution",
            "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
            "life_insurance_share", "mean_age_at_birth", "CareHome", "load_care_home",
-           "care_home_shortfall", "with_care_home"]
+           "care_home_shortfall", "with_care_home", "draw_gift", "gift_amount_distribution",
+           "gift_probability", "retiree_household_share"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -101,6 +102,13 @@ KNOWN_GAPS = [
     "variante « half_to_children ».",
     "Foyer sans enfant : la succession part hors ligne directe (frères et sœurs, neveux) ; "
     "elle n'est pas calculée ici (voir estate_tax.load_other_heir_rules).",
+    "Donations : probabilité qu'un foyer donne = part des ménages de sa CSP de retraité "
+    "ayant déjà donné (Insee, HVP 2023-2024), appliquée comme une donation future à un "
+    "patrimoine observé en 2021 qui en est peut-être déjà net (double compte possible) ; "
+    "une seule donation, l'année 0, du même montant à chaque enfant, partagée à parts "
+    "égales entre les conjoints ; montant uniforme dans la tranche Insee, la tranche "
+    "« 100 000 € ou plus » prise à 100 000 € (borne basse) ; plafonnée au patrimoine net ; "
+    "ni don familial d'argent exonéré, ni petits-enfants.",
     "Fin de vie en établissement : une part des défunts tirée au hasard, la même pour tous "
     "(un quart des décès en 2019, DREES), sans lien avec l'âge, le sexe, la CSP ou la "
     "présence d'un conjoint ; seul le dernier survivant d'un couple y entre. Séjour de durée "
@@ -291,6 +299,73 @@ def life_insurance_share(csp: str, *, path: Path = COMPOSITION_FILE) -> float:
     return float(df.loc[csp, "life_insurance"]) / 100
 
 
+GIFT_FILE = ap.DATA_DIR / "donations_2024.csv"
+
+# CSP de retraité du générateur -> groupes de l'Insee (HVP 2023-2024).
+RETIREE_GIFT_GROUPS = {
+    "retraite_independant": ("retraite_independant",),
+    "retraite_cadre": ("retraite_cadre",),
+    "retraite_autre_salarie": ("retraite_profession_intermediaire",
+                               "retraite_employe_ouvrier"),
+}
+GIFT_BIN_BOUNDS = {"below_20k": (0.0, 20_000.0), "20k_50k": (20_000.0, 50_000.0),
+                   "50k_100k": (50_000.0, 100_000.0), "100k_plus": (100_000.0, 100_000.0)}
+"""Bornes des tranches de montant de l'Insee ; la tranche ouverte est prise à sa
+borne basse, faute de moyenne publiée (borne basse des donations)."""
+
+
+@lru_cache(maxsize=4)
+def _gifts(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path).set_index("group")
+
+
+def _gift_rows(csp: str, path: Path) -> pd.DataFrame:
+    if csp not in RETIREE_GIFT_GROUPS:
+        raise ValueError(f"CSP de retraité {csp!r} : choisissez parmi "
+                         f"{sorted(RETIREE_GIFT_GROUPS)}.")
+    return _gifts(path).loc[list(RETIREE_GIFT_GROUPS[csp])]
+
+
+def retiree_household_share(csp: str, *, path: Path = GIFT_FILE) -> float:
+    """Part (%) des ménages de la CSP de retraité dans l'ensemble (Insee, HVP 2023-2024)."""
+    return float(_gift_rows(csp, path)["household_share"].sum())
+
+
+def gift_probability(csp: str, *, path: Path = GIFT_FILE) -> float:
+    """
+    Part des ménages de la CSP de retraité qui ont déjà versé une donation
+    (Insee, HVP 2023-2024), moyenne des groupes Insee pondérée par leur poids
+    dans l'ensemble des ménages.
+    """
+    rows = _gift_rows(csp, path)
+    weights = rows["household_share"]
+    return float((rows["share_gave"] * weights).sum() / weights.sum() / 100)
+
+
+def gift_amount_distribution(csp: str, *, path: Path = GIFT_FILE) -> pd.Series:
+    """
+    Répartition des donations aux enfants par tranche de montant (Insee, HVP
+    2023-2024), groupes Insee pondérés par leur part des ménages donateurs.
+    """
+    rows = _gift_rows(csp, path)
+    bins = list(GIFT_BIN_BOUNDS)
+    mixed = rows[bins].mul(rows["donor_share"], axis=0).sum() / rows["donor_share"].sum()
+    return mixed / mixed.sum()
+
+
+def draw_gift(csp: str, rng: np.random.Generator, *, path: Path = GIFT_FILE) -> float:
+    """
+    Montant donné à chaque enfant par le foyer, 0 s'il ne donne pas : une
+    donation avec la probabilité :func:`gift_probability`, montant tiré
+    uniformément dans une tranche de :func:`gift_amount_distribution`.
+    """
+    if rng.random() >= gift_probability(csp, path=path):
+        return 0.0
+    dist = gift_amount_distribution(csp, path=path)
+    low, high = GIFT_BIN_BOUNDS[str(rng.choice(dist.index.to_numpy(), p=dist.to_numpy()))]
+    return float(rng.uniform(low, high))
+
+
 CARE_HOME_DIR = Path(__file__).resolve().parents[2] / "market_data" / "drees"
 
 
@@ -355,21 +430,25 @@ def with_care_home(wealth: Sequence[float], death_year: int, annual_shortfall: f
 
 
 def _transfer(year: int, deceased_age: int, estate: float, life_insurance: float,
-              children: int, rules: InheritanceRules, premiums: str) -> EstateTransfer:
+              children: int, rules: InheritanceRules, premiums: str,
+              gifts: tuple[float, int] = (0.0, 0)) -> EstateTransfer:
     estate, life_insurance = max(estate, 0.0), max(life_insurance, 0.0)
+    prior = gifts[0] if year < gifts[1] else 0.0
     before = life_insurance if premiums == "before_limit" else 0.0
     after = life_insurance if premiums == "after_limit" else 0.0
     return EstateTransfer(
         year=year, deceased_age=deceased_age, estate=estate, life_insurance=life_insurance,
         inheritance=inheritance_by_child(estate=estate, children=children, rules=rules,
                                          life_insurance_before_limit=before,
-                                         life_insurance_after_limit_premiums=after))
+                                         life_insurance_after_limit_premiums=after,
+                                         prior_gifts=prior))
 
 
 def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age: int, *,
                      children: int, rules: InheritanceRules, life_insurance_share: float,
                      life_insurance_premiums: str,
-                     first_death_rule: str | None = None) -> list[EstateTransfer]:
+                     first_death_rule: str | None = None, prior_gifts: float = 0.0,
+                     prior_gifts_until: int = 0) -> list[EstateTransfer]:
     """
     Successions ouvertes aux décès des adultes du foyer.
 
@@ -387,6 +466,10 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
             :data:`LIFE_INSURANCE_PREMIUMS`).
         first_death_rule: pour un couple, ``"spouse_takes_all"`` ou
             ``"half_to_children"`` (voir le module) ; ignoré pour une personne seule.
+        prior_gifts: par enfant, montant rappelé (``estate_tax.GiftTax.recalled``)
+            de la donation de chaque parent défunt (:func:`draw_gift`).
+        prior_gifts_until: les successions ouvertes avant cette année (comptée
+            depuis l'année 0) rappellent ``prior_gifts`` ; 0 : aucun rappel.
 
     Raises:
         ValueError: règle absente ou inconnue pour un couple, trajectoire trop
@@ -408,7 +491,11 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
     if not 0.0 <= life_insurance_share <= 1.0:
         raise ValueError(f"Part d'assurance-vie {life_insurance_share} : donnez une part "
                          "entre 0 et 1.")
+    if prior_gifts < 0:
+        raise ValueError(f"Donation rappelée négative ({prior_gifts}) : donnez un montant "
+                         "positif ou nul.")
     share, prem = life_insurance_share, life_insurance_premiums
+    gifts = (prior_gifts, prior_gifts_until)
     deaths = sorted(ages_at_death)
     last_year = deaths[-1] - age
     if min(deaths) < age:
@@ -422,7 +509,7 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
     if len(deaths) == 1:
         w = wealth[last_year]
         return [_transfer(last_year, deaths[0], (1 - share) * w, share * w, children, rules,
-                          prem)]
+                          prem, gifts)]
 
     if first_death_rule not in FIRST_DEATH_RULES:
         raise ValueError(
@@ -439,13 +526,13 @@ def estate_transfers(wealth: Sequence[float], ages_at_death: Sequence[int], age:
         # Premier décès : le contrat du défunt va aux enfants, le reste au conjoint.
         w1, w2 = wealth[first_year], wealth[last_year]
         first = ([_transfer(first_year, deaths[0], 0.0, 0.5 * share * w1, children, rules,
-                            prem)] if share > 0 else [])
+                            prem, gifts)] if share > 0 else [])
         return [*first, _transfer(last_year, deaths[1], (1 - share) * w2, 0.5 * share * w2,
-                                  children, rules, prem)]
+                                  children, rules, prem, gifts)]
     w1, w2 = wealth[first_year], wealth[last_year]
     return [
         _transfer(first_year, deaths[0], 0.5 * (1 - share) * w1, 0.5 * share * w1, children,
-                  rules, prem),
+                  rules, prem, gifts),
         _transfer(last_year, deaths[1], 0.5 * (1 - share) * w2, 0.5 * share * w2, children,
-                  rules, prem),
+                  rules, prem, gifts),
     ]

@@ -203,3 +203,41 @@ def test_with_care_home_spreads_the_stay_before_death():
     path = ab.with_care_home([100_000.0] * 8, 6, 10_000.0, 2.5)
     assert path.tolist() == [100_000.0, 100_000.0, 100_000.0, 100_000.0,
                              95_000.0, 85_000.0, 75_000.0, 75_000.0]
+
+
+# --- Donations des retraités (Insee, HVP 2023-2024) ---
+
+def test_gift_probability_published():
+    assert ab.gift_probability("retraite_cadre") == pytest.approx(0.27)
+    # Anciennes professions intermédiaires (16,8 %, 6,1 % des ménages) et anciens
+    # employés et ouvriers (9,1 %, 15,3 %), pondérés par leur part des ménages.
+    assert ab.gift_probability("retraite_autre_salarie") == pytest.approx(
+        (16.8 * 6.1 + 9.1 * 15.3) / 21.4 / 100)
+
+
+def test_gift_amount_distribution_sums_to_one():
+    dist = ab.gift_amount_distribution("retraite_independant")
+    assert dist.sum() == pytest.approx(1.0)
+    assert dist["100k_plus"] == pytest.approx(0.45)
+
+
+def test_draw_gift_open_bin_at_lower_bound():
+    amounts = [ab.draw_gift("retraite_cadre", np.random.default_rng(seed))
+               for seed in range(400)]
+    assert max(amounts) == 100_000.0
+    assert 0.2 < np.mean([a > 0 for a in amounts]) < 0.34
+
+
+def test_recalled_gift_raises_duties(rules):
+    # 150 000 € reçus au décès, 60 000 € donnés moins de quinze ans avant : l'abattement
+    # restant est de 40 000 €, donc 110 000 € taxés au lieu de 50 000 €.
+    base = ab.estate_transfers([150_000.0] * 30, (80,), 70, children=1, rules=rules, **NO_AV)
+    recalled = ab.estate_transfers([150_000.0] * 30, (80,), 70, children=1, rules=rules,
+                                   **NO_AV, prior_gifts=60_000.0, prior_gifts_until=15)
+    late = ab.estate_transfers([150_000.0] * 30, (80,), 70, children=1, rules=rules,
+                               **NO_AV, prior_gifts=60_000.0, prior_gifts_until=10)
+    first_three = 403.60 + 403.70 + 573.45
+    assert base[0].duties == pytest.approx(first_three + (50_000 - 15_932) * 0.20, abs=0.01)
+    assert recalled[0].duties == pytest.approx(first_three + (110_000 - 15_932) * 0.20,
+                                               abs=0.01)
+    assert late[0].duties == pytest.approx(base[0].duties)

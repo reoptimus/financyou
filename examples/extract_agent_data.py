@@ -373,11 +373,52 @@ def inheritance_amounts(src: Path) -> None:
     pd.DataFrame(rows).to_csv(OUT / "heritages_montant_lien_2024.csv", index=False)
 
 
+GIFT_GROUPS = ("agriculteur", "artisan_commercant", "profession_liberale", "cadre",
+               "profession_intermediaire", "employe", "ouvrier", "retraite_independant",
+               "retraite_cadre", "retraite_profession_intermediaire",
+               "retraite_employe_ouvrier", "inactif", "ensemble")
+GIFT_BINS = ("below_20k", "20k_50k", "50k_100k", "100k_plus")
+
+
+def _hvp_block(path: Path, sheet: str, columns: int) -> pd.DataFrame:
+    """Lignes 4 à 16 d'un tableau HVP 2024 par PCS (12 groupes et l'ensemble)."""
+    df = pd.read_excel(path, sheet, header=None).iloc[4:17, :columns + 1]
+    if len(df) != len(GIFT_GROUPS):
+        raise ValueError(f"{path.name} / {sheet} : {len(df)} lignes au lieu de "
+                         f"{len(GIFT_GROUPS)} ; la mise en page de l'Insee a changé.")
+    return df.reset_index(drop=True)
+
+
+def gifts(src: Path) -> None:
+    """
+    Insee, Transmissions intergénérationnelles en 2024 (Histoire de vie et
+    Patrimoine 2023-2024), par PCS de la personne de référence :
+
+    - ``hvp_cadrage_menages`` (PARMEN_PCS) : part des ménages ayant déjà versé
+      une donation ;
+    - ``hvp_caract_herit_donat`` (PCS) : part des ménages donateurs et de
+      l'ensemble des ménages ;
+    - ``hvp_donat_vers_enfhod`` (PCS) : répartition des donations versées aux
+      enfants hors domicile par montant. « ns » devient vide.
+    """
+    gave = _hvp_block(src / "hvp_cadrage_menages_FR.xlsx", "PARMEN_PCS", 3)
+    shares = _hvp_block(src / "hvp_caract_herit_donat_FR.xlsx", "PCS", 4)
+    amounts = _hvp_block(src / "hvp_donat_vers_enfhod_FR.xlsx", "PCS", 4)
+    out = pd.DataFrame({"group": GIFT_GROUPS, "label": amounts[0],
+                        "share_gave": gave[3].astype(float),
+                        "donor_share": shares[3].astype(float),
+                        "household_share": shares[4].astype(float)})
+    for j, col in enumerate(GIFT_BINS, 1):
+        out[col] = pd.to_numeric(amounts[j], errors="coerce")
+    out.to_csv(OUT / "donations_2024.csv", index=False)
+
+
 def main(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for step in (wealth, holdings, living_standard, life_expectancy, mortality,
                  replacement_rates, savings_rates, census, consumer_prices, parent_age,
-                 social_mobility, wealth_composition, inheritance_amounts):
+                 social_mobility, wealth_composition, inheritance_amounts,
+                 gifts):
         step(src)
         print(f"{step.__name__} : écrit")
 
