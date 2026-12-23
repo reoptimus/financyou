@@ -1,0 +1,14 @@
+group,label,share_gave,donor_share,household_share,below_20k,20k_50k,50k_100k,100k_plus
+agriculteur,Agriculteurs,8.2,1.1,0.9,,,,
+artisan_commercant,"Artisans, commerçants et chefs d'entreprise",6.0,3.6,3.9,5.5,20.8,31.6,42.1
+profession_liberale,Professions libérales,4.4,1.0,1.4,5.5,20.8,2.2,71.5
+cadre,Cadres (autre que professions libérales),2.7,6.0,14.6,20.9,7.4,23.0,48.6
+profession_intermediaire,Professions intermédiaires,1.9,4.0,13.9,,,,
+employe,Employés,1.5,3.4,14.6,,,,
+ouvrier,Ouvriers,0.5,1.1,13.6,,,,
+retraite_independant,"Retraités anciens agriculteurs, artisans, commerçants, chefs d'entreprise",23.2,13.4,3.8,8.6,16.9,29.5,45.0
+retraite_cadre,Retraités anciens cadres ou prof. libérales,27.0,28.1,6.8,7.2,21.5,16.7,54.6
+retraite_profession_intermediaire,Retraités anciennes professions intermédiaires ,16.8,15.6,6.1,13.8,25.4,16.9,43.9
+retraite_employe_ouvrier,Retraités anciens employés et ouvriers ,9.1,21.1,15.3,29.1,17.7,15.6,37.6
+inactif,Autres inactifs n’ayant jamais travaillé,2.4,1.9,5.0,,,,
+ensemble,Ensemble,6.9,100.0,100.0,15.43773,19.76906,19.4334,45.35981
