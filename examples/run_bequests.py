@@ -9,9 +9,14 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
   (dépenses proportionnelles aux revenus), sans intérêts capitalisés : le
   niveau de vie des retraités consomme déjà les revenus de leur patrimoine
   (agent_retiree, COR 2021) ; choix de seb du 2026-12-22 ;
-- fin de vie en établissement pour un quart des défunts (DREES 2019) : le
-  dernier survivant y passe la durée moyenne de séjour, et le patrimoine paie
-  le reste à charge moins sa pension ;
+- fin de vie en établissement pour un quart des défunts (DREES 2019) : chaque
+  adulte tiré y passe la durée moyenne de séjour avant son décès, et le
+  patrimoine paie le reste à charge moins sa pension ;
+- donation aux enfants l'année 0 (Insee, HVP 2023-2024 : probabilité et
+  montant par CSP de retraité), taxée et rappelée dans les successions des
+  quinze années suivantes ;
+- chaque levier est chiffré à part face aux héritages de l'Insee (choix de seb
+  du 2026-12-23 : leviers sourcés, sans calage) ;
 - âge au décès de chaque adulte selon la mortalité de son ancienne CSP ;
 - droits de succession par fr-2026 (section inheritance validée).
 
@@ -38,12 +43,17 @@ from investment_calculator.modules import agent_profiles as ap
 from investment_calculator.modules import agent_retiree as ar
 from investment_calculator.modules import heir_mobility as hm
 from investment_calculator.modules.consumption_units import load_consumption_scale
+from investment_calculator.modules import estate_tax
 from investment_calculator.modules.estate_tax import load_inheritance_rules
 from investment_calculator.modules.household_budget import household_budget
 from investment_calculator.modules.retirement import load_retirement_rules
 from investment_calculator.tax_regime import load_regime
 
 REFERENCE_YEAR = 2026
+LEVERS = ("base", "donations", "ehpad_couple", "tous")
+"""Leviers chiffrés séparément (choix de seb du 2026-12-23) : « base » = PR #232
+(Ehpad pour le seul dernier survivant), « donations », « ehpad_couple » (chaque
+conjoint peut finir en établissement), « tous »."""
 
 
 def main() -> None:
@@ -57,6 +67,8 @@ def main() -> None:
     heir_rng = np.random.default_rng([42, 1])
     care_rng = np.random.default_rng([42, 2])
     care = ab.load_care_home()
+    gift_rng = np.random.default_rng([42, 3])
+    donations = estate_tax.load_donation_rules(regime)
     heirs: list[dict[str, str]] = []
     rows = []
     shares: list[dict[str, float | str]] = []
@@ -71,55 +83,79 @@ def main() -> None:
                                       expenses_follow_income=True)
             # Revenus du patrimoine consommés (niveau de vie) : seule l'épargne du
             # budget s'accumule.
-            wealth = h.net_wealth + np.concatenate(
+            savings_path = h.net_wealth + np.concatenate(
                 ([0.0], np.cumsum(budget["free_savings"].to_numpy()[:horizon])))
             deaths = ab.death_ages(d.former_csp, d.sexes, h.age, rng)
-            # Flux séparé pour l'établissement : les autres tirages restent identiques.
-            in_care = bool(care_rng.random() < care.share_of_deaths)
-            if in_care:
-                survivor = h.earners[int(np.argmax(deaths))]
-                pension = survivor.taxable_income * (survivor.replacement_rate or 0.0)
-                wealth = ab.with_care_home(wealth, max(deaths) - h.age,
-                                           ab.care_home_shortfall(pension / 12, care),
-                                           care.stay_years)
+            # Flux séparés (établissement, donation) : les autres tirages restent identiques.
+            in_care = care_rng.random(len(deaths)) < care.share_of_deaths
+            survivor = int(np.argmax(deaths))
+            gift = ab.draw_gift(csp, gift_rng)
             sex = d.sexes[0] if h.adults == 1 else "F"
             children = ab.draw_children(d.former_csp, REFERENCE_YEAR - h.age, rng, sex)
-            # Flux séparé : les tirages précédents restent identiques.
             heirs.extend({"csp": csp, "heir_csp": hm.draw_heir(d.former_csp, heir_rng)[1]}
                          for _ in range(children))
-            rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
-            for rule, prem in itertools.product(rules_grid, ab.LIFE_INSURANCE_PREMIUMS):
-                row = {"csp": csp, "rule": rule, "premiums": prem, "children": children,
-                       "care_home": float(in_care),
-                       "age": h.age, "last_death": max(deaths), "wealth_0": h.net_wealth}
-                if children == 0:
-                    rows.append({**row, "estate": np.nan, "duties": np.nan, "pays": np.nan})
-                    continue
-                transfers = ab.estate_transfers(
-                    wealth, deaths, h.age, children=children, rules=inheritance,
-                    life_insurance_share=ab.life_insurance_share(csp),
-                    life_insurance_premiums=prem,
-                    first_death_rule=None if rule == "seul" else rule)
-                duties = sum(t.duties for t in transfers)
-                if rule != "half_to_children" and prem == "before_limit":
-                    shares.extend({"csp": csp, "per_child": (t.estate + t.life_insurance)
-                                   / children} for t in transfers)
-                last = transfers[-1]
-                row["heir_age"] = ab.heir_age(REFERENCE_YEAR - h.age, last.deceased_age)
-                rows.append({**row, "estate": sum(t.estate + t.life_insurance
-                                                  for t in transfers),
-                             "duties": duties, "pays": float(duties > 0)})
+            if children == 0:
+                continue
+            # Donation plafonnée au patrimoine net, partagée entre les conjoints.
+            gift = min(gift, max(h.net_wealth, 0.0) / children)
+            gift_tax_per_parent = estate_tax.gift_tax(
+                gift / len(deaths), rules=inheritance, donation_rules=donations)
+            for lever in LEVERS:
+                wealth = savings_path.copy()
+                with_gift = lever in ("donations", "tous")
+                if with_gift:
+                    wealth -= gift * children
+                adults_in_care = (
+                    [i for i in range(len(deaths)) if in_care[i]]
+                    if lever in ("ehpad_couple", "tous")
+                    else ([survivor] if in_care[survivor] else []))
+                for i in adults_in_care:
+                    earner = h.earners[i]
+                    pension = earner.taxable_income * (earner.replacement_rate or 0.0)
+                    wealth = ab.with_care_home(wealth, deaths[i] - h.age,
+                                               ab.care_home_shortfall(pension / 12, care),
+                                               care.stay_years)
+                recalled = gift_tax_per_parent.recalled if with_gift else 0.0
+                gift_duties = (gift_tax_per_parent.duties * len(deaths) * children
+                               if with_gift else 0.0)
+                rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
+                for rule, prem in itertools.product(rules_grid, ab.LIFE_INSURANCE_PREMIUMS):
+                    central = rule != "half_to_children" and prem == "before_limit"
+                    if lever != "tous" and not central:
+                        continue
+                    transfers = ab.estate_transfers(
+                        wealth, deaths, h.age, children=children, rules=inheritance,
+                        life_insurance_share=ab.life_insurance_share(csp),
+                        life_insurance_premiums=prem,
+                        first_death_rule=None if rule == "seul" else rule,
+                        prior_gifts=recalled, prior_gifts_until=donations.recall_years)
+                    if central:
+                        shares.extend({"csp": csp, "lever": lever,
+                                       "per_child": (t.estate + t.life_insurance) / children}
+                                      for t in transfers)
+                    if lever != "tous":
+                        continue
+                    duties = sum(t.duties for t in transfers) + gift_duties
+                    rows.append({
+                        "csp": csp, "rule": rule, "premiums": prem, "children": children,
+                        "care_home": float(len(adults_in_care) > 0), "age": h.age,
+                        "last_death": max(deaths), "wealth_0": h.net_wealth,
+                        "gift": gift * children,
+                        "heir_age": ab.heir_age(REFERENCE_YEAR - h.age,
+                                                transfers[-1].deceased_age),
+                        "estate": sum(t.estate + t.life_insurance for t in transfers),
+                        "duties": duties, "pays": float(duties > 0)})
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
     print("Successions des foyers retraités (euros 2024 constants ; cas central des couples : "
           "spouse_takes_all, choix de seb ; half_to_children en robustesse ; enfants tirés "
-          "dans Famille et logements 2011 ; colonnes de succession sur les foyers avec "
-          "enfants ; transmis = succession + assurance-vie ; premiums : versements d'AV "
+          "dans Famille et logements 2011 ; foyers avec enfants seulement ; tous les "
+          "leviers (donations, Ehpad des deux conjoints) ; droits = successions et "
+          "donations ; transmis = succession + assurance-vie ; premiums : versements d'AV "
           "tous avant (before_limit) ou tous après (after_limit) 70 ans, deux bornes) :\n")
     g = df.groupby(["csp", "rule", "premiums"])
     out = pd.DataFrame({
         "foyers": g.size(),
-        "part_sans_enfant": g["children"].apply(lambda c: (c == 0).mean()),
         "enfants_moyen": g["children"].mean(),
         "age_median": g["age"].median(),
         "dernier_deces_median": g["last_death"].median(),
@@ -127,24 +163,39 @@ def main() -> None:
         "patrimoine_0_median": g["wealth_0"].median(),
         "transmis_median": g["estate"].median(),
         "transmis_moyen": g["estate"].mean(),
+        "donne_moyen": g["gift"].mean(),
         "part_payant_droits": g["pays"].mean(),
         "part_etablissement": g["care_home"].mean(),
         "taux_droits_agrege": g["duties"].sum() / g["estate"].sum(),
     })
     print(out.round(3).to_string())
 
-    print("\nPart d'enfant par transmission (succession + assurance-vie, cas central), en %, "
-          "face aux héritages reçus d'un parent (Insee, Histoire de vie et Patrimoine "
-          "2023-2024, montants déclarés à la date de l'héritage) :\n")
+    print("\nPart d'enfant par transmission (succession + assurance-vie, cas central, tous "
+          "les leviers), en %, face aux héritages reçus d'un parent (Insee, Histoire de vie "
+          "et Patrimoine 2023-2024, montants déclarés à la date de l'héritage) :\n")
     insee = pd.read_csv(ap.DATA_DIR / "heritages_montant_lien_2024.csv").set_index("link")
     bins = list(insee.columns[1:])
     sh = pd.DataFrame(shares)
     sh["bin"] = pd.cut(sh["per_child"], [-np.inf, 8_000, 30_000, 100_000, np.inf],
                        labels=bins, right=False)
-    table = pd.crosstab(sh["csp"], sh["bin"], normalize="index") * 100
+    every = sh[sh["lever"] == "tous"]
+    table = pd.crosstab(every["csp"], every["bin"], normalize="index") * 100
     reference = insee.loc[["father", "mother", "both_parents"], bins]
     print(pd.concat([table, reference.rename(index=lambda k: f"insee_{k}")]).round(1)
           .to_string())
+
+    print("\nContribution de chaque levier : part (%) des parts d'enfant de 100 000 € ou "
+          "plus, cas central ; ensemble pondéré par la part des ménages de chaque CSP de "
+          "retraité (Insee, HVP 2023-2024) :\n")
+    big = (sh.assign(big=sh["bin"] == bins[-1]).groupby(["lever", "csp"])["big"].mean()
+           .unstack() * 100)
+    weights = pd.Series({c: ab.retiree_household_share(c) for c in big.columns})
+    big["ensemble_pondere"] = (big[weights.index] * weights).sum(axis=1) / weights.sum()
+    big = big.reindex(list(LEVERS))
+    print(big.round(1).to_string())
+    print(f"\nInsee, héritages reçus d'un parent : {insee.loc['father', bins[-1]]:.1f} % "
+          f"(père), {insee.loc['mother', bins[-1]]:.1f} % (mère), "
+          f"{insee.loc['both_parents', bins[-1]]:.1f} % (les deux parents).")
 
     print("\nCSP des enfants (destinées sociales 2024, Insee), en % des enfants :\n")
     h = pd.DataFrame(heirs)
