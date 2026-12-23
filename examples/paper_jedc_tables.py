@@ -313,6 +313,9 @@ def reform(res: Path, macros: dict[str, str], out: Path) -> None:
     macros["ReformAvZeroLossMax"] = fr(float(-gain_av["av_abattement_0"].min()), 2)
     manifest = json.loads((res / "manifest.json").read_text(encoding="utf-8"))
     for step, name in (("reform", "ReformPeaN"), ("reform_av_scale", "ReformAvN")):
+        if step not in manifest.get("steps", {}):
+            raise ValueError(f"{res / 'manifest.json'} ne contient pas l'étape {step} : "
+                             "fusionnez les manifestes des exécutions partielles.")
         command = manifest["steps"][step]["command"]
         macros[name] = fr(float(command[command.index("--n") + 1]), 0)
     macros.update(ReformPeaSeventyFiveCost=fr(cost["pea_75k"], 0),
