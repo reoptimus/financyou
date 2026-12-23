@@ -2,8 +2,8 @@
 #
 # - Sur chaque PR : `--quick` (petits échantillons, ~30 s). Vérifie que tous les scripts
 #   du papier tournent encore ; une PR qui en casse un échoue ici, pas des semaines plus tard.
-# - Sur main et à la demande : tailles du papier (graine 42, ~1 h, dominée par l'expérience
-#   de réforme). Les sorties sont publiées comme artefact « resultats-papier » : c'est la
+# - Sur main et à la demande : tailles du papier (graine 42, ~3 h, dominée par les deux
+#   expériences de réforme, dont l'AV à l'échelle de l'enveloppe, ~1 h 45). Les sorties sont publiées comme artefact « resultats-papier » : c'est la
 #   version des chiffres qui correspond au commit.
 #
 # Toutes les données lues sont versionnées dans le dépôt.
@@ -30,7 +30,7 @@ jobs:
   papier:
     name: Recalcul ${{ github.event_name == 'pull_request' && '(rapide)' || '(tailles du papier)' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
 
     steps:
       - name: Récupération du dépôt
