@@ -51,8 +51,25 @@ STEPS: list[tuple[str, str, list[str], list[str]]] = [
     ("sensitivity_hw_sigma", "sensitivity_gse.py", ["--parameter", "hw_volatility"],
      ["--parameter", "hw_volatility", "--scenarios", "50"]),
     ("reform", "run_reform_experiment.py", ["--n", "1000"], ["--n", "2", "--scenarios", "100"]),
+    # Réforme de l'abattement AV, l'AV évaluée au montant qu'elle reçoit et rachetée sur la
+    # durée de retraite du foyer (PR #178, choix de seb du 2026-12-14).
+    ("reform_av_scale", "run_reform_experiment.py",
+     ["--n", "1000", "--at-wrapper-scale", "--withdrawal-years", "retraite",
+      "--variants", "av_abattement_0", "av_abattement_x0.5", "av_abattement_x2"],
+     ["--n", "2", "--scenarios", "100", "--at-wrapper-scale", "--withdrawal-years", "retraite",
+      "--variants", "av_abattement_x2"]),
+    # Part de l'AV dans l'optimum avec sa valeur de transmission ; foyers sans enfant :
+    # neveux et nièces (cas central, seb 2026-12-18).
+    ("life_insurance_bequest", "run_life_insurance_bequest.py",
+     ["--childless-heirs", "nephews_nieces"],
+     ["--n", "2", "--scenarios", "100", "--childless-heirs", "nephews_nieces"]),
+    # Successions et héritiers (§ 9) ; variante Ehpad 5 ans SANS SOURCE (seb 2026-12-23).
+    ("bequests", "run_bequests.py", [], ["--n", "20"]),
+    ("bequests_ehpad5", "run_bequests.py", ["--care-home-years", "5"],
+     ["--n", "20", "--care-home-years", "5"]),
 ]
-OUT_FLAG = {"gse": "--out", "agents_calage": "--out", "tax_gap_stochastic": "--out", "tax_gap_simple": "--out"}
+OUT_FLAG = {"gse": "--out", "agents_calage": "--out", "tax_gap_stochastic": "--out", "tax_gap_simple": "--out",
+            "life_insurance_bequest": "--out"}
 
 
 def sha256(path: Path) -> str:
@@ -68,7 +85,9 @@ def git_commit() -> str:
 
 def target(out: Path, name: str) -> Path:
     """Fichier ou dossier où l'étape écrit ses résultats (les autres n'écrivent que leur journal)."""
-    return out / f"{name}.json" if name.startswith("tax_gap") else out / name
+    if name.startswith("tax_gap"):
+        return out / f"{name}.json"
+    return out / f"{name}.csv" if name == "life_insurance_bequest" else out / name
 
 
 def run_step(out: Path, name: str, script: str, args: list[str]) -> dict:
