@@ -17,6 +17,10 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
   quinze années suivantes ;
 - chaque levier est chiffré à part face aux héritages de l'Insee (choix de seb
   du 2026-12-23 : leviers sourcés, sans calage) ;
+- écart restant avec l'Insee, déclaré tel quel (seb, 2026-12-23) : les parts
+  d'enfant de 100 000 € ou plus restent presque deux fois plus fréquentes que
+  dans l'enquête, qui compte des héritages parfois anciens, en euros de
+  l'époque ;
 - âge au décès de chaque adulte selon la mortalité de son ancienne CSP ;
 - droits de succession par fr-2026 (section inheritance validée).
 
@@ -59,6 +63,11 @@ conjoint peut finir en établissement), « tous »."""
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=500, help="foyers par CSP de retraité")
+    parser.add_argument(
+        "--care-home-years", type=float, default=None,
+        help="durée du séjour en établissement, en années ; par défaut celle déduite des "
+             "données DREES 2019 (environ 3 ans). Variante prudente demandée par seb le "
+             "2026-12-23 : 5 ans, SANS SOURCE.")
     args = parser.parse_args()
     regime, scale, rules = load_regime("FR", 2026), load_consumption_scale(), \
         load_retirement_rules()
@@ -67,6 +76,10 @@ def main() -> None:
     heir_rng = np.random.default_rng([42, 1])
     care_rng = np.random.default_rng([42, 2])
     care = ab.load_care_home()
+    stay = care.stay_years if args.care_home_years is None else args.care_home_years
+    if args.care_home_years is not None:
+        print(f"VARIANTE SANS SOURCE : séjour en établissement de {stay:g} ans au lieu de "
+              f"{care.stay_years:.2f} ans (DREES 2019, déduit).\n")
     gift_rng = np.random.default_rng([42, 3])
     donations = estate_tax.load_donation_rules(regime)
     heirs: list[dict[str, str]] = []
@@ -114,7 +127,7 @@ def main() -> None:
                     pension = earner.taxable_income * (earner.replacement_rate or 0.0)
                     wealth = ab.with_care_home(wealth, deaths[i] - h.age,
                                                ab.care_home_shortfall(pension / 12, care),
-                                               care.stay_years)
+                                               stay)
                 recalled = gift_tax_per_parent.recalled if with_gift else 0.0
                 gift_duties = (gift_tax_per_parent.duties * len(deaths) * children
                                if with_gift else 0.0)
