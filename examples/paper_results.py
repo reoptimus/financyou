@@ -57,7 +57,7 @@ STEPS: list[tuple[str, str, list[str], list[str]]] = [
      ["--n", "1000", "--at-wrapper-scale", "--withdrawal-years", "retraite",
       "--variants", "av_abattement_0", "av_abattement_x0.5", "av_abattement_x2"],
      ["--n", "2", "--scenarios", "100", "--at-wrapper-scale", "--withdrawal-years", "retraite",
-      "--variants", "av_abattement_x2"]),
+      "--variants", "av_abattement_0", "av_abattement_x0.5", "av_abattement_x2"]),
     # Part de l'AV dans l'optimum avec sa valeur de transmission ; foyers sans enfant :
     # neveux et nièces (cas central, seb 2026-12-18).
     ("life_insurance_bequest", "run_life_insurance_bequest.py",
