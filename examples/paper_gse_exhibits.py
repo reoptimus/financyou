@@ -189,7 +189,8 @@ def main() -> None:
         f"$[-5\\,\\%, 10\\,\\%]$ : {pct(stats['share_rate_paths_outside_m5_p10'], 1)} (non filtrées)."),
         encoding="utf-8")
     (args.out / "tab_inputs_fr.tex").write_text(table(
-        "Données d'entrée et leur source", "tab:inputs", "lll", "Paramètre & Valeur & Source",
+        "Données d'entrée et leur source", "tab:inputs",
+        r"p{0.29\textwidth}p{0.18\textwidth}p{0.41\textwidth}", "Paramètre & Valeur & Source",
         inputs_rows(gen, curve.status, args.scenarios, args.seed),
         f"Commit du dépôt : \\texttt{{{commit[:7]}}}."), encoding="utf-8")
     macros = {"MartErrThirty": pct(mart_big[-1]["rel_err"]), "MartSeThirty": pct(mart_big[-1]["mc_se_rel"]),
