@@ -21,6 +21,10 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
   d'enfant de 100 000 € ou plus restent presque deux fois plus fréquentes que
   dans l'enquête, qui compte des héritages parfois anciens, en euros de
   l'époque ;
+- patrimoine de chaque enfant après la dernière succession (agent_heir) :
+  tiré dans la loi de sa CSP, de retraité s'il a passé l'âge légal, plus ce
+  qu'il a reçu net de droits ; double compte de l'héritage déjà contenu dans
+  le patrimoine tiré encadré par deux bornes (choix de seb du 2026-12-23) ;
 - âge au décès de chaque adulte selon la mortalité de son ancienne CSP ;
 - droits de succession par fr-2026 (section inheritance validée).
 
@@ -43,6 +47,7 @@ import numpy as np
 import pandas as pd
 
 from investment_calculator.modules import agent_bequest as ab
+from investment_calculator.modules import agent_heir
 from investment_calculator.modules import agent_profiles as ap
 from investment_calculator.modules import agent_retiree as ar
 from investment_calculator.modules import heir_mobility as hm
@@ -83,6 +88,8 @@ def main() -> None:
     gift_rng = np.random.default_rng([42, 3])
     donations = estate_tax.load_donation_rules(regime)
     heirs: list[dict[str, str]] = []
+    heir_wealth_rng = np.random.default_rng([42, 4])
+    heir_rows: list[dict[str, float | str]] = []
     rows = []
     shares: list[dict[str, float | str]] = []
     for csp in ar.FORMER_CSP:
@@ -105,8 +112,8 @@ def main() -> None:
             gift = ab.draw_gift(csp, gift_rng)
             sex = d.sexes[0] if h.adults == 1 else "F"
             children = ab.draw_children(d.former_csp, REFERENCE_YEAR - h.age, rng, sex)
-            heirs.extend({"csp": csp, "heir_csp": hm.draw_heir(d.former_csp, heir_rng)[1]}
-                         for _ in range(children))
+            kids = [hm.draw_heir(d.former_csp, heir_rng)[1] for _ in range(children)]
+            heirs.extend({"csp": csp, "heir_csp": k} for k in kids)
             if children == 0:
                 continue
             # Donation plafonnée au patrimoine net, partagée entre les conjoints.
@@ -142,6 +149,20 @@ def main() -> None:
                         life_insurance_premiums=prem,
                         first_death_rule=None if rule == "seul" else rule,
                         prior_gifts=recalled, prior_gifts_until=donations.recall_years)
+                    if central and lever == "tous":
+                        received = agent_heir.received_per_child(
+                            transfers, [gift_tax_per_parent] * len(deaths))
+                        last = transfers[-1].deceased_age
+                        age_kid = ab.heir_age(REFERENCE_YEAR - h.age, last)
+                        birth_kid = REFERENCE_YEAR - h.age + last - age_kid
+                        for kid in kids:
+                            law, drawn = agent_heir.draw_heir_wealth(
+                                kid, birth_kid, age_kid, rules, heir_wealth_rng)
+                            heir_rows.append({
+                                "csp": csp, "heir_csp": kid, "law": law, "drawn": drawn,
+                                "received": received,
+                                **{f"after_{c}": agent_heir.heir_wealth(drawn, received, c)
+                                   for c in agent_heir.WEALTH_CORRECTIONS}})
                     if central:
                         shares.extend({"csp": csp, "lever": lever,
                                        "per_child": (t.estate + t.life_insurance) / children}
@@ -214,6 +235,28 @@ def main() -> None:
     h = pd.DataFrame(heirs)
     print((pd.crosstab(h["csp"], h["heir_csp"], normalize="index") * 100).round(1)
           .to_string())
+
+    ratio = agent_heir.non_heir_wealth_ratio()
+    print("\nPatrimoine des enfants après la dernière succession (cas central, tous les "
+          "leviers ; euros constants). Loi de patrimoine de leur CSP, de retraité s'ils ont "
+          "passé l'âge légal ; reçu = donation et successions nettes de droits. Deux bornes "
+          f"du double compte (choix de seb du 2026-12-23) : « non_heirs », patrimoine tiré × "
+          f"{ratio:.3f} (ménages n'ayant pas hérité / ensemble, Insee 2021) ; « none », "
+          "patrimoine tiré tel quel :\n")
+    hw = pd.DataFrame(heir_rows)
+    for key in ("law", "csp"):
+        g = hw.groupby(key)
+        print(pd.DataFrame({
+            "enfants": g.size(),
+            "tire_median": g["drawn"].median(),
+            "recu_median": g["received"].median(),
+            "recu_moyen": g["received"].mean(),
+            **{f"apres_{c}_median": g[f"after_{c}"].median()
+               for c in agent_heir.WEALTH_CORRECTIONS},
+            **{f"part_heritee_{c}": g["received"].sum() / g[f"after_{c}"].sum()
+               for c in agent_heir.WEALTH_CORRECTIONS},
+        }).round(3).to_string())
+        print()
 
 if __name__ == "__main__":
     main()
