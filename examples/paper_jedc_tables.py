@@ -293,12 +293,28 @@ def reform(res: Path, macros: dict[str, str], out: Path) -> None:
     (out / "tab_reform_cost_fr.tex").write_text(table(
         "Coût annuel pour l'État, en M\\euro{} (négatif : recette), agrégé avec le nombre de "
         "ménages de chaque CSP (recensement 2023), intervalle de confiance à 95\\,\\% par "
-        "1\\,000 tirages bootstrap des foyers. Mécanique : comportement inchangé ; "
-        "réallocation : effet du nouvel optimum. ns : intervalle contenant zéro.",
+        "1\\,000 tirages bootstrap des foyers. Mécanique : allocation réformée, sous les "
+        "règles de référence moins sous la réforme (perte de recette initiale) ; "
+        "réallocation : allocation de référence moins allocation réformée, sous les règles "
+        "de référence. ns : intervalle contenant zéro.",
         "tab:reform_cost", "lrrrrrr",
         ["Réforme", "Total", "IC 95\\,\\%", "Mécanique", "IC 95\\,\\%", "Réallocation",
          "IC 95\\,\\%"], body, resize=True), encoding="utf-8")
     cost = {r[0]: float(r[1]) for r in costs}
+    meca = {r[0]: float(r[3]) for r in costs}
+    realloc = {r[0]: float(r[5]) for r in costs}
+    macros.update(ReformPeaNoCapMeca=fr(meca["pea_sans_plafond"], 0),
+                  ReformPeaNoCapRealloc=fr(realloc["pea_sans_plafond"], 0),
+                  ReformAvTwoMeca=fr(meca["av_abattement_x2"], 0),
+                  ReformAvTwoRealloc=fr(realloc["av_abattement_x2"], 0),
+                  ReformAvZeroMeca=fr(meca["av_abattement_0"], 0),
+                  ReformAvZeroRealloc=fr(realloc["av_abattement_0"], 0))
+    macros["ReformPeaSeventyFiveLossMax"] = fr(float(-gain["pea_75k"].min()), 2)
+    macros["ReformAvZeroLossMax"] = fr(float(-gain_av["av_abattement_0"].min()), 2)
+    manifest = json.loads((res / "manifest.json").read_text(encoding="utf-8"))
+    for step, name in (("reform", "ReformPeaN"), ("reform_av_scale", "ReformAvN")):
+        command = manifest["steps"][step]["command"]
+        macros[name] = fr(float(command[command.index("--n") + 1]), 0)
     macros.update(ReformPeaSeventyFiveCost=fr(cost["pea_75k"], 0),
                   ReformPeaNoCapCost=fr(cost["pea_sans_plafond"], 0),
                   ReformAvTwoCost=fr(cost["av_abattement_x2"], 0),
@@ -356,7 +372,7 @@ def life_insurance(res: Path, macros: dict[str, str], out: Path) -> None:
         "\\citep[figure 1]{insee_ip1899}.",
         "tab:av", "lrrrr",
         ["CSP", "Part, rachat", "Part, transmission", "Détention", "Détention Insee 2021"],
-        body), encoding="utf-8")
+        body, resize=True), encoding="utf-8")
 
 
 def bequests(res: Path, macros: dict[str, str], out: Path) -> None:
@@ -417,8 +433,11 @@ def bequests(res: Path, macros: dict[str, str], out: Path) -> None:
         "patrimoine des non-héritiers à celui de l'ensemble, Insee 2021).",
         "tab:heirs", "lrrrrr",
         ["CSP du parent", "Enfants", "Tiré méd.", "Reçu méd.", "Reçu moy.", "Part héritée"],
-        body), encoding="utf-8")
+        body, resize=True), encoding="utf-8")
     macros["HeirChildren"] = fr(float(heirs["enfants"].sum()), 0)
+    retired_law = [law for law in heirs.index if str(law).startswith("retraite_")]
+    macros["HeirRetiredShare"] = pct(float(heirs.loc[retired_law, "enfants"].sum()
+                                           / heirs["enfants"].sum()), 0)
     households = central.xs("before_limit", level="premiums")["foyers"]
     macros["BqHouseholds"] = fr(float(households.sum()), 0)
 
