@@ -53,8 +53,10 @@ STEPS: list[tuple[str, str, list[str], list[str]]] = [
     ("reform", "run_reform_experiment.py", ["--n", "1000"], ["--n", "2", "--scenarios", "100"]),
     # Réforme de l'abattement AV, l'AV évaluée au montant qu'elle reçoit et rachetée sur la
     # durée de retraite du foyer (PR #178, choix de seb du 2026-12-14).
+    # 200 foyers par CSP : l'AV à l'échelle de l'enveloppe coûte ~4,5 s par foyer
+    # (recherche sur grille de la part d'AV), soit ~1 h 45 ; 1 000 foyers prendraient ~9 h.
     ("reform_av_scale", "run_reform_experiment.py",
-     ["--n", "1000", "--at-wrapper-scale", "--withdrawal-years", "retraite",
+     ["--n", "200", "--at-wrapper-scale", "--withdrawal-years", "retraite",
       "--variants", "av_abattement_0", "av_abattement_x0.5", "av_abattement_x2"],
      ["--n", "2", "--scenarios", "100", "--at-wrapper-scale", "--withdrawal-years", "retraite",
       "--variants", "av_abattement_0", "av_abattement_x0.5", "av_abattement_x2"]),

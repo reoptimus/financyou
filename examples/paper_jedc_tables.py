@@ -379,9 +379,10 @@ def bequests(res: Path, macros: dict[str, str], out: Path) -> None:
                      f"{pct(lo['taux_droits_agrege'])} -- {pct(hi['taux_droits_agrege'])}",
                      pct(shares.loc[c, "100k_plus"] / 100, 0)])
     (out / "tab_bequests_fr.tex").write_text(table(
-        "Successions des foyers retraités avec enfants, cas central (le conjoint survivant "
-        "garde tout ; donations et Ehpad des deux conjoints), euros 2024 constants. Transmis : "
-        "succession et assurance-vie. Taux de droits agrégé : droits de succession et de "
+        "Successions des couples de retraités avec enfants, cas central (le conjoint "
+        "survivant garde tout ; donations et Ehpad des deux conjoints), euros 2024 "
+        "constants. Transmis : succession et assurance-vie. Taux de droits agrégé : "
+        "droits de succession et de "
         "donation rapportés au transmis, des primes d'AV toutes versées avant 70~ans à toutes "
         "après. Dernière colonne : part des parts d'enfant de 100\\,k\\euro{} ou plus.",
         "tab:bequests", "lrrrrrrrr",
