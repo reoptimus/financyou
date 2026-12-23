@@ -312,6 +312,29 @@ def reform(res: Path, macros: dict[str, str], out: Path) -> None:
     macros["MartCorrection"] = pct(float(m.group(1)) - 1)
 
 
+def gse_checks(res: Path, macros: dict[str, str]) -> None:
+    """Biais brut corrigé du générateur et sensibilités de ρ et de σ Hull-White.
+
+    gse.log contient deux corrections : la première pour le tableau des séries
+    (--scenarios), la seconde pour le test de martingale (--martingale-scenarios).
+    """
+    factors = re.findall(r"Correction de martingale rates : facteur ([\d.]+)",
+                         (res / "gse.log").read_text(encoding="utf-8"))
+    if len(factors) != 2:
+        raise ValueError(f"{res / 'gse.log'} : 2 corrections de martingale attendues, "
+                         f"{len(factors)} trouvées ; relancer paper_results.py --only gse.")
+    macros["MartBiasTable"] = pct(float(factors[0]) - 1)
+    macros["MartBiasTest"] = pct(float(factors[1]) - 1)
+    rho = find(res / "sensitivity_rho.log",
+               r"\+0\.039000\s+immobilier : ([-+\d.]+), ([-+\d.]+), ([-+\d.]+)")
+    macros["RhoReThirty"] = fr(float(rho.group(3)), 1)
+    hw = res / "sensitivity_hw_sigma.log"
+    down = find(hw, r"\+0\.003422\s+actions : ([-+\d.]+), ([-+\d.]+), ([-+\d.]+)")
+    up = find(hw, r"\+0\.010266\s+actions : ([-+\d.]+), ([-+\d.]+), ([-+\d.]+)")
+    macros["HwSigmaEqDown"] = fr(float(down.group(3)), 0)
+    macros["HwSigmaEqUp"] = fr(float(up.group(3)), 0)
+
+
 def life_insurance(res: Path, macros: dict[str, str], out: Path) -> None:
     """Part de l'AV dans l'optimum, avec et sans valeur de transmission (§ 3 et § 8)."""
     log = res / "life_insurance_bequest.log"
@@ -408,6 +431,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     macros: dict[str, str] = {}
     validation(args.results, macros)
+    gse_checks(args.results, macros)
     benchmark(args.results, macros, out)
     reform(args.results, macros, out)
     life_insurance(args.results, macros, out)
