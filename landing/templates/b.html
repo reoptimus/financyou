@@ -1,0 +1,89 @@
+<div class="hero">
+  <header class="top">
+    <span class="brand">FinancYou</span>
+    <nav aria-label="Navigation principale">
+      <a href="#chemin">Un exemple</a>
+      <a href="#foyer">Votre foyer</a>
+      <a href="#etapes">Étapes</a>
+    </nav>
+  </header>
+  <div class="hero-text">
+    <h1>Études, maison, retraite : votre épargne suivra-t-elle ?</h1>
+    <div class="hero-side">
+      <p class="lead">Placez vos projets de famille sur une même route. FinancYou montre si votre épargne tient à chaque étape, et ce qu’il pourrait vous rester à la retraite, après impôts et frais.</p>
+      <form class="signup" novalidate>
+        <label for="email-haut">Votre adresse e-mail</label>
+        <div class="signup-row">
+          <input id="email-haut" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+          <button type="submit" disabled>Me prévenir de l’ouverture</button>
+        </div>
+        <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+        <p class="signup-status" role="status"></p>
+        <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+      </form>
+    </div>
+  </div>
+  {{path_chart}}
+</div>
+<main>
+<section id="chemin">
+  <div class="wrap split">
+    <div>
+      <h2>Deux creux, puis la montée</h2>
+      <p class="lead">Ce couple fictif gagne {{income}} imposables par an et a déjà {{savings}} d’épargne. Ses projets se chevauchent entre {{older_studies_age}} et {{last_studies_age}} ans. L’application montre où l’épargne descend, et ce qui reste ensuite.</p>
+      <p class="small muted">Relief orange : scénario médian. Relief foncé : scénario bas, un sur vingt fait pire. Euros d’aujourd’hui, avant impôt de sortie. {{num_scenarios}} scénarios simulés par l’application.</p>
+    </div>
+    <ol class="stages">
+      <li><strong>{{older_studies_age}} ans</strong><div><h3>Études de l’aîné</h3><p>{{studies_cost}} par an pendant {{studies_years}} ans.</p></div></li>
+      <li><strong>{{sabbatical_age}} ans</strong><div><h3>Une année sans salaire</h3><p>Un adulte s’arrête de travailler. L’épargne de l’année devient négative.</p></div></li>
+      <li><strong>{{younger_studies_age}} ans</strong><div><h3>Études du cadet</h3><p>Encore {{studies_cost}} par an pendant {{studies_years}} ans.</p></div></li>
+      <li><strong>{{second_home_age}} ans</strong><div><h3>Résidence secondaire</h3><p>L’apport creuse l’épargne : c’est le point le plus bas du parcours.</p></div></li>
+      <li><strong>{{retirement_age}} ans</strong><div><h3>Retraite</h3><p>Dans 9 scénarios sur 10, il reste entre {{low}} et {{high}} après impôts et frais. Médiane : {{median}}.</p></div></li>
+    </ol>
+  </div>
+</section>
+<section id="foyer" class="dark">
+  <div class="wrap">
+    <h2>Votre foyer entier, dans un seul calcul</h2>
+    <div class="parts">
+      <div>{{icon_wallet}}<div><h3>Le budget</h3><p>Vos revenus et vos dépenses, année par année. Votre épargne en découle.</p></div></div>
+      <div>{{icon_children}}<div><h3>Les enfants</h3><p>Les dépenses suivent leur âge et baissent quand chacun part.</p></div></div>
+      <div>{{icon_cap}}<div><h3>Les projets</h3><p>Études, achats, temps partiel : chaque dépense est financée à sa date.</p></div></div>
+      <div>{{icon_house}}<div><h3>Le logement</h3><p>Votre crédit en cours et la valeur de votre résidence.</p></div></div>
+      <div>{{icon_key}}<div><h3>Le locatif</h3><p>Loyers, charges, emprunt et impôt des biens loués vides.</p></div></div>
+      <div>{{icon_gift}}<div><h3>La transmission</h3><p>Ce que vos enfants pourraient recevoir, droits de succession déduits.</p></div></div>
+    </div>
+  </div>
+</section>
+<section id="etapes">
+  <div class="wrap split">
+    <h2>Trois étapes, sur ordinateur ou sur téléphone</h2>
+    <ol class="steps">
+      <li><strong>Décrivez votre foyer.</strong> Âge, revenus, dépenses, épargne déjà placée.</li>
+      <li><strong>Posez vos projets.</strong> Chacun a sa date et son montant.</li>
+      <li><strong>Lisez votre fourchette.</strong> Déplacez un projet et voyez ce qui change.</li>
+    </ol>
+  </div>
+</section>
+</main>
+<section class="final">
+  <div class="wrap split">
+    <h2>Tracez votre propre chemin dès l’ouverture</h2>
+    <form class="signup" novalidate>
+      <label for="email-bas">Votre adresse e-mail</label>
+      <div class="signup-row">
+        <input id="email-bas" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+        <button type="submit" disabled>Me prévenir de l’ouverture</button>
+      </div>
+      <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+      <p class="signup-status" role="status"></p>
+      <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+    </form>
+  </div>
+</section>
+<footer>
+  <div class="wrap">
+    <p>FinancYou est un outil de simulation. Ses résultats sont hypothétiques, ne garantissent aucun rendement et ne sont pas un conseil personnalisé.</p>
+    {{legal_links}}
+  </div>
+</footer>

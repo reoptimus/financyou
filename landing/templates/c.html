@@ -1,0 +1,93 @@
+<div class="hero">
+  <header class="top">
+    <span class="brand">FinancYou</span>
+    <nav aria-label="Navigation principale">
+      <a href="#releve">Le relevé</a>
+      <a href="#enveloppes">Vos placements</a>
+      <a href="#questions">Questions</a>
+    </nav>
+  </header>
+  <div class="hero-text wrap" id="releve">
+    <div class="hero-side">
+      <h1>Votre épargne, une fois l’impôt et les frais passés</h1>
+      <p class="lead">Une projection qui s’arrête aux gains est incomplète. FinancYou va jusqu’à la dernière ligne : ce qu’il pourrait vous rester à la retraite.</p>
+      <form class="signup" novalidate>
+        <label for="email-haut">Votre adresse e-mail</label>
+        <div class="signup-row">
+          <input id="email-haut" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+          <button type="submit" disabled>Me prévenir de l’ouverture</button>
+        </div>
+        <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+        <p class="signup-status" role="status"></p>
+        <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+      </form>
+    </div>
+    <div class="receipt">
+      <h2>Relevé d’un couple fictif, de {{age}} à {{retirement_age}} ans</h2>
+      <dl>
+        <div><dt>Épargne déjà placée</dt><dd>{{existing_savings}}</dd></div>
+        <div><dt>Versements sur {{horizon}} ans</dt><dd>+ {{contributions}}</dd></div>
+        <div><dt>Projets payés en route</dt><dd>− {{projects}}</dd></div>
+        <div><dt>Gains des placements</dt><dd>+ {{market_gains}}</dd></div>
+        <div class="minus"><dt>Frais</dt><dd>− {{fees}}</dd></div>
+        <div class="minus"><dt>Impôt pendant la vie du plan</dt><dd>− {{income_tax}}</dd></div>
+        <div class="minus"><dt>Impôt à la sortie</dt><dd>− {{exit_tax}}</dd></div>
+        <div class="total"><dt>Il reste, en euros de {{end_year}}</dt><dd>{{net_wealth}}</dd></div>
+      </dl>
+      <p class="small">Moyenne de {{num_scenarios}} scénarios. En euros d’aujourd’hui, la médiane est de {{median}}, et 9 scénarios sur 10 vont de {{low}} à {{high}}.</p>
+    </div>
+  </div>
+</div>
+<main>
+<section class="dark">
+  <div class="wrap">
+    <h2>Pour {{market_gains}} de gains simulés, ce couple laisse {{charges}} en frais et en impôts</h2>
+    <div class="share" role="img" aria-label="Frais et impôts : {{charges}}, pour {{market_gains}} de gains"><div style="width: {{charges_share}}%"></div></div>
+    <p class="lead">En rouge, la part équivalente aux frais et aux impôts : environ un tiers des gains. Elle change d’un foyer à l’autre, selon les placements choisis et leur durée. C’est elle que FinancYou calcule pour vous.</p>
+  </div>
+</section>
+<section id="enveloppes">
+  <div class="wrap">
+    <h2>Chaque placement a sa propre sortie</h2>
+    <dl class="wrappers">
+      <div><dt>PEA</dt><dd>Après cinq ans, les gains échappent à l’impôt sur le revenu, mais pas aux prélèvements sociaux.</dd></div>
+      <div><dt>Assurance-vie</dt><dd>Après huit ans, une partie des gains retirés chaque année profite d’un abattement.</dd></div>
+      <div><dt>Compte-titres</dt><dd>Les gains sont imposés à la vente, quelle que soit la durée.</dd></div>
+      <div><dt>Livret A</dt><dd>Ni impôt ni prélèvements sociaux, mais un versement plafonné.</dd></div>
+    </dl>
+    <p>FinancYou applique ces règles à vos montants et à vos dates, selon la fiscalité française de 2026.</p>
+  </div>
+</section>
+<section id="questions" class="tinted">
+  <div class="wrap split">
+    <h2>Ce qu’on se demande avant de s’inscrire</h2>
+    <div class="faq">
+      <details open><summary>Est-ce un conseil en investissement ?</summary><p>Non. FinancYou simule ce que vous saisissez. Le résultat n’est ni une garantie, ni un conseil personnalisé.</p></details>
+      <details><summary>D’où viennent les chiffres ?</summary><p>De {{num_scenarios}} scénarios économiques simulés : actions, obligations, immobilier, taux et inflation. Les hypothèses et les limites connues accompagnent chaque résultat.</p></details>
+      <details><summary>Qu’est-ce qui n’est pas compté ?</summary><p>Par exemple la location meublée et les prestations familiales. La fiscalité est française uniquement. L’application affiche la liste complète.</p></details>
+      <details><summary>Faudra-t-il installer quelque chose ?</summary><p>Non. FinancYou s’ouvre dans le navigateur, sur ordinateur et sur téléphone.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+<section class="final">
+  <div class="wrap split">
+    <h2>Recevez votre propre relevé dès l’ouverture</h2>
+    <form class="signup" novalidate>
+      <label for="email-bas">Votre adresse e-mail</label>
+      <div class="signup-row">
+        <input id="email-bas" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+        <button type="submit" disabled>Me prévenir de l’ouverture</button>
+      </div>
+      <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+      <p class="signup-status" role="status"></p>
+      <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+    </form>
+  </div>
+</section>
+<footer>
+  <div class="wrap">
+    <p>FinancYou est un outil de simulation. Ses résultats sont hypothétiques, ne garantissent aucun rendement et ne sont pas un conseil personnalisé.</p>
+    {{legal_links}}
+  </div>
+</footer>

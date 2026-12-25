@@ -1,0 +1,119 @@
+"""
+Page d'accueil publique (``landing/``) : les montants affichés sont ceux du
+moteur, les phrases écrites autour restent vraies, et la construction refuse
+de collecter des adresses sans les pages légales.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from landing.build import VARIANTS, build, euros, fill, page_values
+from landing.figures import FIGURES, ROOT, compute_figures
+
+
+@pytest.fixture(scope="module")
+def figures() -> dict[str, Any]:
+    return json.loads(FIGURES.read_text(encoding='utf-8'))
+
+
+def _flat(value: Any, name: str = "") -> dict[str, float]:
+    if isinstance(value, dict):
+        items = list(value.items())
+    elif isinstance(value, list):
+        items = list(enumerate(value))
+    else:
+        return {name: float(value)}
+    return {k: v for key, item in items for k, v in _flat(item, f"{name}/{key}").items()}
+
+
+def test_les_chiffres_sont_ceux_du_moteur(figures: dict[str, Any]) -> None:
+    """S'il échoue après un changement voulu du moteur : ``python -m landing.figures``."""
+    assert _flat(figures) == pytest.approx(_flat(compute_figures()), rel=1e-3)
+
+
+def test_le_releve_tombe_juste_une_fois_arrondi(figures: dict[str, Any]) -> None:
+    lines = {name: round(value / 1000) for name, value in figures['waterfall'].items()}
+    kept = lines['existing_savings'] + lines['contributions'] + lines['market_gains']
+    removed = lines['projects'] + lines['fees'] + lines['income_tax'] + lines['exit_tax']
+    assert kept - removed == lines['net_wealth']
+
+
+def test_les_phrases_ecrites_restent_vraies(figures: dict[str, Any]) -> None:
+    median, age = figures['bands']['p50'], figures['age']
+    # « Deux creux » : l'année sabbatique et l'achat, le second étant le plus bas.
+    sabbatical, purchase = figures['sabbatical_age'] - age, figures['second_home_age'] - age
+    falls = [k for k in range(1, len(median)) if median[k] < median[k - 1]]
+    assert falls == [sabbatical, purchase]
+    assert min(median) == median[purchase]
+    # « environ un tiers des gains »
+    assert float(page_values(figures)['charges_share']) == pytest.approx(100 / 3, abs=3)
+
+
+def test_aucun_montant_ecrit_en_dur_dans_les_modeles() -> None:
+    for template in (ROOT / "templates").glob("*.html"):
+        assert not re.search(r"\d[\s\u00a0\u202f]*€", template.read_text(encoding='utf-8')), (
+            f"{template.name} : un montant est écrit à la main, passez par figures.json.")
+
+
+def test_montant_a_la_francaise() -> None:
+    assert euros(518_907.7) == "519\u00a0000\u00a0€"
+    assert euros(93_300, step=100) == "93\u00a0300\u00a0€"
+
+
+def test_une_valeur_inconnue_est_refusee() -> None:
+    with pytest.raises(ValueError, match="valeur inconnue"):
+        fill("<p>{{inconnue}}</p>", {})
+
+
+def test_apercu_sans_collecte_ni_lien_mort(tmp_path: Path) -> None:
+    build(tmp_path)
+    for variant in VARIANTS:
+        page = (tmp_path / f"{variant}.html").read_text(encoding='utf-8')
+        assert 'data-endpoint=""' in page
+        assert 'content="noindex"' in page
+        assert "Mentions légales" not in page
+        assert "{{" not in page
+        # Aucune ressource tierce : ni police ni script venus d'ailleurs.
+        assert not re.search(r'(?:src|href)="(?:https?:)?//', page)
+    for sheet in tmp_path.glob("*.css"):
+        for name in re.findall(r"url\(([^)]+)\)", sheet.read_text(encoding='utf-8')):
+            assert (tmp_path / name).is_file()
+
+
+def test_rien_n_est_enregistre_dans_le_navigateur() -> None:
+    """Un stockage pourrait exiger un bandeau de consentement : le test s'en passe."""
+    script = (ROOT / "static" / "ab.js").read_text(encoding='utf-8')
+    assert not re.search(r"localStorage|sessionStorage|indexedDB|\.cookie", script)
+
+
+def test_la_collecte_exige_https_et_les_pages_legales(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    for wrong in ("http://exemple.fr", "https://exemple.fr/"):
+        with pytest.raises(ValueError, match="sans barre finale"):
+            build(site, site_url=wrong)
+    with pytest.raises(ValueError, match="--privacy-url"):
+        build(site, site_url="https://exemple.fr")
+    build(site, site_url="https://exemple.fr", legal_url="mentions.html",
+          privacy_url="confidentialite.html")
+    page = (site / "a.html").read_text(encoding='utf-8')
+    assert 'data-endpoint="https://exemple.fr/collecte.php"' in page
+    assert "noindex" not in page
+    assert 'href="confidentialite.html"' in page
+    assert (site / "collecte.php").is_file()
+    # Les réglages, qui portent des secrets, ne partent jamais avec le site.
+    assert not list(site.glob("*config*.php"))
+    build(site)
+    assert not (site / "collecte.php").exists()
+
+
+def test_un_dossier_etranger_n_est_pas_efface(tmp_path: Path) -> None:
+    (tmp_path / "photo.jpg").write_text("à garder", encoding='utf-8')
+    with pytest.raises(ValueError, match="autre chose"):
+        build(tmp_path)
+    assert (tmp_path / "photo.jpg").is_file()
