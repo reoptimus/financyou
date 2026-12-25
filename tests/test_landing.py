@@ -93,13 +93,27 @@ def test_rien_n_est_enregistre_dans_le_navigateur() -> None:
 
 
 def test_la_collecte_exige_https_et_les_pages_legales(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="https://"):
-        build(tmp_path, endpoint="http://exemple.fr")
+    site = tmp_path / "site"
+    for wrong in ("http://exemple.fr", "https://exemple.fr/"):
+        with pytest.raises(ValueError, match="sans barre finale"):
+            build(site, site_url=wrong)
     with pytest.raises(ValueError, match="--privacy-url"):
-        build(tmp_path, endpoint="https://exemple.fr/collecte")
-    build(tmp_path, endpoint="https://exemple.fr/collecte", legal_url="mentions.html",
+        build(site, site_url="https://exemple.fr")
+    build(site, site_url="https://exemple.fr", legal_url="mentions.html",
           privacy_url="confidentialite.html")
-    page = (tmp_path / "a.html").read_text(encoding='utf-8')
-    assert 'data-endpoint="https://exemple.fr/collecte"' in page
+    page = (site / "a.html").read_text(encoding='utf-8')
+    assert 'data-endpoint="https://exemple.fr/collecte.php"' in page
     assert "noindex" not in page
     assert 'href="confidentialite.html"' in page
+    assert (site / "collecte.php").is_file()
+    # Les réglages, qui portent des secrets, ne partent jamais avec le site.
+    assert not list(site.glob("*config*.php"))
+    build(site)
+    assert not (site / "collecte.php").exists()
+
+
+def test_un_dossier_etranger_n_est_pas_efface(tmp_path: Path) -> None:
+    (tmp_path / "photo.jpg").write_text("à garder", encoding='utf-8')
+    with pytest.raises(ValueError, match="autre chose"):
+        build(tmp_path)
+    assert (tmp_path / "photo.jpg").is_file()

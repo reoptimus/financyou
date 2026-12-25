@@ -2,7 +2,7 @@
 Construction de la page d'accueil publique : trois versions et leur aiguillage.
 
     python -m landing.build                       # aperçu, inscriptions fermées
-    python -m landing.build --endpoint https://… --legal-url https://… --privacy-url https://…
+    python -m landing.build --site-url https://… --legal-url https://… --privacy-url https://…
 
 Les pages sont écrites dans ``outputs/landing`` (non versionné). Aucun montant
 n'est écrit dans les modèles : ils viennent de ``figures.json``, calculé par le
@@ -179,30 +179,34 @@ def fill(template: str, values: Mapping[str, str]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", replace, template)
 
 
-def build(output: Path = OUTPUT, *, endpoint: str = "", legal_url: str = "",
+def build(output: Path = OUTPUT, *, site_url: str = "", legal_url: str = "",
           privacy_url: str = "") -> Path:
     """
     Écrire le site dans ``output``.
 
-    Sans ``endpoint``, les pages sont un aperçu : elles demandent aux moteurs de
+    Avec ``site_url``, l'adresse publique du site, la réception des inscriptions
+    (``server/collecte.php``) est jointe et le formulaire ouvert.
+
+    Sans elle, les pages sont un aperçu : elles demandent aux moteurs de
     recherche de les ignorer, n'envoient rien, et le formulaire dit que les
     inscriptions sont fermées.
 
     Raises:
-        ValueError: ``endpoint`` sans HTTPS, ou sans mentions légales et
-            politique de confidentialité, car il recevra des adresses e-mail.
+        ValueError: ``site_url`` sans HTTPS ou avec un chemin, ou sans mentions
+            légales ni confidentialité, car le site recevra des adresses e-mail.
     """
-    if endpoint and not endpoint.startswith("https://"):
-        raise ValueError(f"Adresse de collecte « {endpoint} » : utilisez une adresse https://.")
-    if endpoint and not (legal_url and privacy_url):
+    if site_url and not re.fullmatch(r"https://[^/\s]+", site_url):
+        raise ValueError(f"Adresse du site « {site_url} » : utilisez la forme "
+                         "https://exemple.fr, sans barre finale.")
+    if site_url and not (legal_url and privacy_url):
         raise ValueError("Des adresses e-mail seront collectées : donnez aussi --legal-url "
                          "(mentions légales) et --privacy-url (confidentialité).")
     values = page_values(json.loads(FIGURES.read_text(encoding='utf-8')))
     links = [(url, label) for url, label in ((legal_url, "Mentions légales"),
                                             (privacy_url, "Confidentialité")) if url]
     values |= {
-        'endpoint': html.escape(endpoint),
-        'robots': "" if endpoint else '<meta name="robots" content="noindex">',
+        'endpoint': f"{html.escape(site_url)}/collecte.php" if site_url else "",
+        'robots': "" if site_url else '<meta name="robots" content="noindex">',
         'legal_links': '<nav aria-label="Informations légales">' + "".join(
             f'<a href="{html.escape(url)}">{label}</a>' for url, label in links
         ) + '</nav>' if links else "",
@@ -211,24 +215,34 @@ def build(output: Path = OUTPUT, *, endpoint: str = "", legal_url: str = "",
     def template(name: str) -> str:
         return (ROOT / "templates" / f"{name}.html").read_text(encoding='utf-8')
 
+    # Dossier refait à neuf : un aperçu ne garde pas le collecte.php d'avant.
+    if output.exists() and any(output.iterdir()):
+        if not (output / "ab.js").is_file():
+            raise ValueError(f"{output} contient autre chose que la page d'accueil : "
+                             "choisissez un dossier vide avec --output.")
+        shutil.rmtree(output)
     shutil.copytree(ROOT / "static", output, dirs_exist_ok=True)
+    if site_url:
+        shutil.copy(ROOT / "server" / "collecte.php", output)
+        shutil.copy(ROOT / "server" / "ovhconfig", output / ".ovhconfig")
     for variant in VARIANTS:
         content = no_break(fill(template(variant), values))
         page = fill(template("layout"), values | {'variant': variant, 'content': content})
         (output / f"{variant}.html").write_text(page, encoding='utf-8')
-    (output / "index.html").write_text(fill(template("index"), values), encoding='utf-8')
+    for name in ("index", "confirmation"):
+        (output / f"{name}.html").write_text(fill(template(name), values), encoding='utf-8')
     return output
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Construire la page d'accueil publique.")
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    parser.add_argument("--endpoint", default="", help="adresse https qui reçoit visites et "
+    parser.add_argument("--site-url", default="", help="adresse publique du site, qui ouvre les "
                                                        "inscriptions ; vide : aperçu")
     parser.add_argument("--legal-url", default="", help="page des mentions légales")
     parser.add_argument("--privacy-url", default="", help="page de confidentialité")
     options = parser.parse_args()
-    print(build(options.output, endpoint=options.endpoint, legal_url=options.legal_url,
+    print(build(options.output, site_url=options.site_url, legal_url=options.legal_url,
                 privacy_url=options.privacy_url))
 
 

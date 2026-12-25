@@ -33,12 +33,18 @@ autour des chiffres (« deux creux », « environ un tiers ») devient fausse.
   dans le navigateur (ni cookie, ni `localStorage`) : un visiteur qui revient peut
   voir une autre version et compte comme une nouvelle visite.
 - Un lien direct vers une version, ou une page rechargée, reste hors du test.
-- Avec `--endpoint`, la page envoie en `POST`, en JSON :
-  - `{"event": "visit", "variant": "b"}`, à chaque arrivée par le tirage ;
-  - `{"event": "signup", "variant": "b", "email": "…", "drawn": true}`.
-- Résultat d'une version : inscriptions (`drawn` vrai) divisées par visites.
-- Le service qui reçoit ces envois doit accepter les requêtes du site (CORS,
-  en-tête `Content-Type`), dédoublonner les adresses et filtrer les robots.
+- Chaque arrivée par le tirage envoie une visite à `collecte.php`, qui ajoute 1 à un
+  compteur par jour et par version. Une inscription part chez Brevo avec sa version.
+- Résultat d'une version : contacts confirmés dans Brevo (`PAGE_VERSION`, avec
+  `PAGE_TIRAGE` = `oui`) divisés par visites. Les compteurs `signup` de la base
+  donnent les demandes, avant confirmation.
+
+```sql
+SELECT variant, event, SUM(total) FROM landing_counts GROUP BY variant, event;
+```
+
+Rien ne filtre les robots qui exécutent JavaScript : ils gonflent les visites des
+trois versions de la même façon.
 
 **Ce que le test peut voir.** Avec les objectifs proposés dans le plan marketing
 (5 000 visiteurs, 300 inscrits, soit 6 % et environ 1 670 visiteurs par version),
@@ -46,17 +52,47 @@ une version doit atteindre environ 9 % pour se détacher d'une autre à 6 %
 (puissance 80 %, seuil 5 % corrigé pour trois comparaisons). Un écart plus petit
 ne permet pas de conclure.
 
-## Avant la mise en ligne
+## Mise en ligne : OVHcloud et Brevo
 
-La construction sans `--endpoint` est un aperçu : pages cachées aux moteurs de
+Sans `--site-url`, la construction donne un aperçu : pages cachées aux moteurs de
 recherche, aucun envoi, formulaire qui dit que les inscriptions sont fermées.
-Il reste à fournir :
 
-- le service de collecte des adresses, et l'hébergement ;
-- les mentions légales et la politique de confidentialité (exigées par
-  `--endpoint`), qui doivent aussi décrire le comptage des visites ;
+Il faut d'abord :
+
+- le nom vérifié, puis le domaine et l'hébergement OVHcloud Starter, en choisissant
+  un centre de données en France (Gravelines) ;
+- les mentions légales et la page de confidentialité, qui cite OVHcloud et Brevo ;
 - la confirmation de « Ouverture prévue en avril 2027 » et « Gratuit au lancement » ;
 - la relecture par un avocat de « pas un conseil personnalisé ».
+
+**Dans Brevo**
+
+1. Créer une liste « Liste d'attente » et noter son numéro.
+2. Créer deux attributs de contact, de type texte : `PAGE_VERSION` et `PAGE_TIRAGE`.
+3. Créer un modèle d'e-mail de confirmation, étiquette `optin`, dont le bouton est un
+   lien « Double opt-in ». L'activer et noter son numéro.
+4. Créer une clé d'API.
+
+**Chez OVHcloud**
+
+1. Créer la base de données. La table se crée seule à la première visite.
+2. Copier `server/financyou-config.exemple.php` sous le nom `financyou-config.php`, à
+   côté du dossier `www` et jamais dedans, puis le remplir. Il contient des secrets :
+   il ne va pas dans le dépôt.
+3. Construire le site et envoyer le contenu de `outputs/landing` dans `www`, fichier
+   caché `.ovhconfig` compris (il choisit PHP 8.3) :
+
+   ```bash
+   python -m landing.build --site-url https://exemple.fr \
+     --legal-url mentions.html --privacy-url confidentialite.html
+   ```
+
+4. S'inscrire avec sa propre adresse, cliquer sur le lien reçu et vérifier que le
+   contact arrive dans la liste avec sa version.
+
+`daily_signups` plafonne les inscriptions du jour, pour qu'un robot n'épuise pas les
+300 e-mails quotidiens de l'offre gratuite de Brevo. L'adresse n'est gardée que chez
+Brevo : ni dans la base, ni dans un journal.
 
 Les polices sont servies par le site (licence SIL OFL, voir `static/fonts`) : aucun
 appel à un tiers.
