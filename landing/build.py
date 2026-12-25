@@ -1,0 +1,236 @@
+"""
+Construction de la page d'accueil publique : trois versions et leur aiguillage.
+
+    python -m landing.build                       # aperçu, inscriptions fermées
+    python -m landing.build --endpoint https://… --legal-url https://… --privacy-url https://…
+
+Les pages sont écrites dans ``outputs/landing`` (non versionné). Aucun montant
+n'est écrit dans les modèles : ils viennent de ``figures.json``, calculé par le
+moteur (voir :mod:`landing.figures`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import shutil
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from landing.figures import FIGURES, ROOT
+
+VARIANTS = ("a", "b", "c")
+OUTPUT = ROOT.parent / "outputs" / "landing"
+NO_BREAK = "\u00a0"
+
+# Repère des dessins : largeur 1 000, étirée à celle de l'écran.
+WIDTH = 1000
+FAN_HEIGHT, FAN_MAX = 420, 1_000_000
+PATH_HEIGHT, PATH_MAX = 480, 700_000
+
+ICONS = {
+    'cap': '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c3 3 9 3 12 0v-4.5"/>',
+    'bag': '<path d="M6 21V10a6 6 0 0 1 12 0v11z"/><path d="M9 4.5V3h6v1.5M9 15h6v6"/>',
+    'house': '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-6h4v6"/>',
+    'sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2'
+           'M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+    'wallet': '<path d="M3 7h16v13H3z"/><path d="M3 7l12-4v4M15 13h4"/>',
+    'children': '<circle cx="8" cy="7" r="3"/><circle cx="17" cy="10" r="2"/>'
+                '<path d="M3 20v-3a5 5 0 0 1 10 0v3M14 20v-2a3 3 0 0 1 6 0v2"/>',
+    'key': '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>',
+    'gift': '<path d="M4 10h16v10H4zM3 7h18v3H3zM12 7v13"/>'
+            '<path d="M12 7C9 7 7 5 8.5 3.5S12 5 12 7c0-2 2-5 3.5-3.5S15 7 12 7"/>',
+}
+
+
+def icon(name: str) -> str:
+    return f'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>'
+
+
+def euros(value: float, step: int = 1000) -> str:
+    """Montant arrondi (au millier par défaut), à la française : « 519 000 € »."""
+    return f"{round(value / step) * step:,}".replace(",", NO_BREAK) + NO_BREAK + "€"
+
+
+def no_break(text: str) -> str:
+    """Espaces insécables du texte (nombres, unités, ponctuation), hors balises."""
+    def fix(match: re.Match[str]) -> str:
+        fixed = re.sub(r" (?=[€:?;!])|(?<=\d) (?=\d{3}\b)|(?<=\d) (?=ans\b)|(?<=[+−]) ",
+                       NO_BREAK, match[1])
+        return f">{fixed}<"
+    return re.sub(r">([^<>]+)<", fix, text)
+
+
+def _points(values: Sequence[float], height: int, top: float) -> list[str]:
+    if max(values) > top:
+        raise ValueError(
+            f"Un montant de {max(values):.0f} € dépasse le haut du dessin ({top:.0f} €) : "
+            "relevez FAN_MAX ou PATH_MAX dans landing/build.py."
+        )
+    last = len(values) - 1
+    return [f"{k / last * WIDTH:.1f} {height * (1 - value / top):.1f}"
+            for k, value in enumerate(values)]
+
+
+def fan_chart(figures: Mapping[str, Any]) -> str:
+    """Éventail de la version A et, à droite, la fourchette nette d'impôt de sortie."""
+    curves = {name: _points(values, FAN_HEIGHT, FAN_MAX)
+              for name, values in figures['bands'].items()}
+
+    def between(high: str, low: str) -> str:
+        return "M" + " L".join(curves[high] + curves[low][::-1]) + " Z"
+
+    def top(value: float) -> str:
+        return f"{(1 - value / FAN_MAX) * 100:.2f}%"
+
+    low, median, high = figures['low'], figures['median'], figures['high']
+    age, end = figures['age'], figures['retirement_age']
+    return f"""<div class="fan">
+      <svg role="img" aria-label="Éventail du patrimoine simulé, de {age} à {end} ans" \
+viewBox="0 0 {WIDTH} {FAN_HEIGHT}" preserveAspectRatio="none">
+        <path class="outer" d="{between('p95', 'p5')}"/>
+        <path class="inner" d="{between('p90', 'p10')}"/>
+        <path class="median" d="M{' L'.join(curves['p50'])}"/>
+      </svg>
+      <div class="fan-side">
+        <div class="fan-range" style="top: {top(high)}; \
+height: {(high - low) / FAN_MAX * 100:.2f}%"></div>
+        <div class="fan-mark" style="top: {top(median)}"></div>
+        <div class="fan-label" style="top: {top(high)}"><strong>{euros(high)}</strong>\
+fourchette haute</div>
+        <div class="fan-label main" style="top: {top(median)}"><strong>{euros(median)}</strong>\
+médiane</div>
+        <div class="fan-label low" style="top: {top(low)}"><strong>{euros(low)}</strong>\
+fourchette basse</div>
+      </div>
+    </div>
+    <div class="fan-ages"><span>{age} ans</span><span>{end} ans</span></div>"""
+
+
+def path_chart(figures: Mapping[str, Any]) -> str:
+    """Relief de la version B : scénarios médian et bas, un panneau par étape."""
+    median = figures['bands']['p50']
+    age, horizon = figures['age'], figures['horizon']
+
+    def ground(name: str) -> str:
+        points = _points(figures['bands'][name], PATH_HEIGHT, PATH_MAX)
+        return "M" + " L".join([*points, f"{WIDTH} {PATH_HEIGHT}", f"0 {PATH_HEIGHT}"]) + " Z"
+
+    # Mâts en escalier, pour que les panneaux ne se recouvrent pas sur téléphone.
+    stages = (
+        ('older_studies_age', 'cap', "Études de l’aîné", 240),
+        ('sabbatical_age', 'bag', "Année sabbatique", 176),
+        ('younger_studies_age', 'cap', "Études du cadet", 102),
+        ('second_home_age', 'house', "Résidence secondaire", 58),
+        ('retirement_age', 'sun', "Retraite", 14),
+    )
+    signs = []
+    for key, symbol, label, pole in stages:
+        year = figures[key] - age
+        last = year == horizon
+        left = "" if last else f"left: {year / horizon * 100:.2f}%; "
+        signs.append(
+            f'<div class="sign{" last" if last else ""}" style="{left}'
+            f'bottom: {median[year] / PATH_MAX * 100:.2f}%; --pole: {pole}px">'
+            f'<p>{icon(symbol)}<span><strong>{figures[key]} ans</strong>{label}</span></p></div>'
+        )
+    return f"""<div class="path">
+    <svg role="img" aria-label="Relief de l’épargne du couple, de {age} à \
+{figures['retirement_age']} ans" viewBox="0 0 {WIDTH} {PATH_HEIGHT}" preserveAspectRatio="none">
+      <path class="middle" d="{ground('p50')}"/>
+      <path class="bottom" d="{ground('p5')}"/>
+    </svg>
+    {"".join(signs)}
+  </div>"""
+
+
+def page_values(figures: Mapping[str, Any]) -> dict[str, str]:
+    """Ce que chaque ``{{nom}}`` des modèles affiche."""
+    waterfall = figures['waterfall']
+    charges = waterfall['fees'] + waterfall['income_tax'] + waterfall['exit_tax']
+    values = {name: str(figures[name]) for name in (
+        'age', 'retirement_age', 'horizon', 'end_year', 'older_studies_age', 'sabbatical_age',
+        'younger_studies_age', 'second_home_age', 'studies_years')}
+    values |= {name: euros(figures[name]) for name in ('low', 'median', 'high', 'savings')}
+    values |= {name: euros(amount) for name, amount in waterfall.items()}
+    values |= {f'icon_{name}': icon(name) for name in ICONS}
+    return values | {
+        'num_scenarios': f"{figures['num_scenarios']:,}".replace(",", NO_BREAK),
+        'income': euros(figures['income'], step=100),
+        'studies_cost': euros(figures['studies_cost']),
+        'last_studies_age': str(figures['younger_studies_age'] + figures['studies_years'] - 1),
+        'charges': euros(charges),
+        'charges_share': f"{charges / waterfall['market_gains'] * 100:.1f}",
+        'fan_chart': fan_chart(figures),
+        'path_chart': path_chart(figures),
+    }
+
+
+def fill(template: str, values: Mapping[str, str]) -> str:
+    """Remplacer chaque ``{{nom}}`` ; un nom inconnu est une erreur, jamais un blanc."""
+    def replace(match: re.Match[str]) -> str:
+        if match[1] not in values:
+            raise ValueError(f"« {match[0]} » : valeur inconnue. Ajoutez-la à page_values "
+                             "(landing/build.py) ou corrigez le modèle.")
+        return values[match[1]]
+    return re.sub(r"\{\{(\w+)\}\}", replace, template)
+
+
+def build(output: Path = OUTPUT, *, endpoint: str = "", legal_url: str = "",
+          privacy_url: str = "") -> Path:
+    """
+    Écrire le site dans ``output``.
+
+    Sans ``endpoint``, les pages sont un aperçu : elles demandent aux moteurs de
+    recherche de les ignorer, n'envoient rien, et le formulaire dit que les
+    inscriptions sont fermées.
+
+    Raises:
+        ValueError: ``endpoint`` sans HTTPS, ou sans mentions légales et
+            politique de confidentialité, car il recevra des adresses e-mail.
+    """
+    if endpoint and not endpoint.startswith("https://"):
+        raise ValueError(f"Adresse de collecte « {endpoint} » : utilisez une adresse https://.")
+    if endpoint and not (legal_url and privacy_url):
+        raise ValueError("Des adresses e-mail seront collectées : donnez aussi --legal-url "
+                         "(mentions légales) et --privacy-url (confidentialité).")
+    values = page_values(json.loads(FIGURES.read_text(encoding='utf-8')))
+    links = [(url, label) for url, label in ((legal_url, "Mentions légales"),
+                                            (privacy_url, "Confidentialité")) if url]
+    values |= {
+        'endpoint': html.escape(endpoint),
+        'robots': "" if endpoint else '<meta name="robots" content="noindex">',
+        'legal_links': '<nav aria-label="Informations légales">' + "".join(
+            f'<a href="{html.escape(url)}">{label}</a>' for url, label in links
+        ) + '</nav>' if links else "",
+    }
+
+    def template(name: str) -> str:
+        return (ROOT / "templates" / f"{name}.html").read_text(encoding='utf-8')
+
+    shutil.copytree(ROOT / "static", output, dirs_exist_ok=True)
+    for variant in VARIANTS:
+        content = no_break(fill(template(variant), values))
+        page = fill(template("layout"), values | {'variant': variant, 'content': content})
+        (output / f"{variant}.html").write_text(page, encoding='utf-8')
+    (output / "index.html").write_text(fill(template("index"), values), encoding='utf-8')
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Construire la page d'accueil publique.")
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--endpoint", default="", help="adresse https qui reçoit visites et "
+                                                       "inscriptions ; vide : aperçu")
+    parser.add_argument("--legal-url", default="", help="page des mentions légales")
+    parser.add_argument("--privacy-url", default="", help="page de confidentialité")
+    options = parser.parse_args()
+    print(build(options.output, endpoint=options.endpoint, legal_url=options.legal_url,
+                privacy_url=options.privacy_url))
+
+
+if __name__ == "__main__":
+    main()
