@@ -50,6 +50,7 @@ PAGE_STYLE = {
     'Assistant': ("forum", "#6366F1"),
     'Profile': ("person", "#0EA5E9"),
     'Holdings': ("account_balance_wallet", "#10B981"),
+    'Carbon': ("eco", "#16A34A"),
     'Projects': ("flag", "#F59E0B"),
     'Budget': ("receipt_long", "#EC4899"),
     'Rentals': ("apartment", "#8B5CF6"),

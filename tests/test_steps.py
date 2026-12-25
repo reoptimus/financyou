@@ -28,7 +28,7 @@ def test_les_pastilles_marquent_l_etat_et_le_facultatif() -> None:
     assert ".st-key-nav_Budget button::after" not in css
     for page in OPTIONAL_PAGES:
         assert f".st-key-nav_{page} button[kind=\"tertiary\"]" in css
-    assert OPTIONAL_PAGES == {'Holdings', 'Projects', 'Rentals'}
+    assert OPTIONAL_PAGES == {'Holdings', 'Carbon', 'Projects', 'Rentals'}
 
 
 def _next(app: AppTest):
