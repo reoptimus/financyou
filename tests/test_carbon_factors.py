@@ -83,7 +83,7 @@ def test_champ_inconnu_et_fichier_absent(tmp_path, monkeypatch) -> None:
 
 
 def test_cle_absente_dit_quoi_choisir() -> None:
-    factors = cf.load_carbon_factors("fr-2026", allow_draft=True)
+    factors = cf.load_carbon_factors("fr-2026")
     with pytest.raises(KeyError, match="heat_pump"):
         factors.value("energies", "charbon", "kg_per_kwh")
 

@@ -1,7 +1,7 @@
 # ADR 0011 — Le carbone a deux compteurs, et ses facteurs sont une donnée d'entrée
 
-- **Statut** : proposé ; ordre des lots choisi par Sébastien Gallet le 2026-12-25
-  (foyer et projets, puis placements)
+- **Statut** : accepté le 2026-12-25 ; ordre des lots : foyer et projets, puis
+  placements
 - **Décideur** : Sébastien Gallet
 - **Date** : 2026-12-25
 
@@ -45,7 +45,7 @@ scope 3 du pétrolier dont il détient des actions.
   l'électricité n'est pas simulée. C'est une lacune déclarée.
 - Le repère national descend en ligne droite de l'empreinte 2025 vers la
   fourchette indicative 2050 de la SNBC 3. La ligne droite est notre hypothèse.
-- L'écran carbone attend des facteurs validés par une personne.
+- L'écran carbone n'apparaît que si des facteurs validés par une personne existent.
 - Les placements (lot 4) et un plafond carbone dans l'optimiseur (lot 5) feront
   l'objet de leurs propres décisions.
 

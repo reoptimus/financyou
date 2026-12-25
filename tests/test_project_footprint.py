@@ -16,7 +16,7 @@ from investment_calculator.modules.project_footprint import (
     project_effect,
 )
 
-FACTORS = load_carbon_factors("fr-2026", allow_draft=True)
+FACTORS = load_carbon_factors("fr-2026")
 OLD_CAR = Car("petrol", "medium", 12_000, consumption_per_100km=7)
 HOUSEHOLD = Household(
     residents=3,

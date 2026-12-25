@@ -3,10 +3,10 @@
   "schema_version": "0.1",
   "id": "fr-2026",
   "country": "FR",
-  "status": "draft",
+  "status": "validated",
   "validation": {
-    "validated_by": null,
-    "validated_on": null
+    "validated_by": "Sébastien Gallet",
+    "validated_on": "2026-12-25"
   },
   "sources": [
     {

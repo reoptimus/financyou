@@ -22,7 +22,7 @@ from investment_calculator.modules.household_footprint import (
     reference_path,
 )
 
-FACTORS = load_carbon_factors("fr-2026", allow_draft=True)
+FACTORS = load_carbon_factors("fr-2026")
 NGC = json.loads(
     (Path(__file__).parent / "reference_ngc" / "outputs.json").read_text(encoding="utf-8")
 )

@@ -1,13 +1,13 @@
 # Validation — Facteurs d'émission fr-2026
 
-- **Fichier** : `investment_calculator/carbon_factors/fr-2026.json`, statut `draft`
+- **Fichier** : `investment_calculator/carbon_factors/fr-2026.json`, statut `validated`
 - **Rédigé par** : un agent (Claude), le 2026-12-25
-- **À faire par une personne** : relire ce tableau, puis renseigner
-  `validated_by`, `validated_on` et passer `status` à `validated`.
+- **Validé par** : Sébastien Gallet, le 2026-12-25, sur la base de ce tableau, avec
+  les quatre points ci-dessous retenus tels que proposés.
 
 Un agent propose des valeurs et leurs sources ; il ne s'en porte pas garant
 ([ADR 0011](../adr/0011-le-carbone-a-deux-compteurs-et-ses-facteurs-sont-une-donnee-d-entree.md)).
-Tant que le fichier est `draft`, l'application ne peut pas l'afficher.
+Un fichier `draft` ne peut pas être affiché par l'application.
 
 **Limite de la recherche.** Les facteurs viennent du modèle public Nos Gestes
 Climat 5.5.0 (ADEME), qui cite la Base Empreinte. La Base Empreinte elle-même
@@ -31,7 +31,7 @@ n'a pas été consultée ligne à ligne.
 | Repère 2025 | 8 300 kg par personne | SDES, donnée provisoire |
 | Repère 2050 | 2 300 à 3 100 kg par personne | Résumé de la SNBC 3, fourchette indicative |
 
-## Points à trancher
+## Points tranchés
 
 1. **DPE et électricité : écart volontaire avec Nos Gestes Climat.** Le modèle
    5.5.0 multiplie l'énergie primaire du DPE par 1,9 pour obtenir l'énergie
