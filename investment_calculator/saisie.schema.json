@@ -23,10 +23,109 @@
       "enum": ["micro_foncier", "real_regime", null],
       "description": "Régime d'imposition des loyers : micro-foncier (abattement forfaitaire) ou régime réel. Absent : micro-foncier."
     },
-    "risk": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/risk"}]}
+    "risk": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/risk"}]},
+    "carbon": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/carbon"}]}
   },
 
   "$defs": {
+    "energy": {
+      "enum": ["gas", "fuel_oil", "propane", "electricity", "heat_pump", "wood_logs", "wood_pellets", "district_heating"],
+      "description": "Énergie du chauffage, de l'eau chaude et de la cuisson (clé de carbon_factors)."
+    },
+    "dpe": {"enum": ["A", "B", "C", "D", "E", "F", "G", null], "description": "Classe du DPE, utilisée si la consommation est inconnue."},
+    "optional_kwh": {"type": ["number", "null"], "minimum": 0, "description": "Consommation annuelle en kWh ; null si inconnue : moyenne nationale."},
+    "car_power": {"enum": ["petrol", "diesel", "electric"]},
+    "car_size": {"enum": ["small", "medium", "large"]},
+    "optional_consumption": {"type": ["number", "null"], "minimum": 0, "description": "Litres ou kWh aux 100 km ; null : moyenne du gabarit."},
+    "carbon": {
+      "type": "object",
+      "description": "Situation du foyer pour le budget carbone (ADR 0011). N'entre dans aucun calcul financier.",
+      "required": ["residents", "home", "cars", "travel"],
+      "additionalProperties": false,
+      "properties": {
+        "residents": {"type": "integer", "minimum": 1, "description": "Habitants du logement, enfants compris."},
+        "home": {
+          "type": "object",
+          "required": ["energy", "surface_m2"],
+          "additionalProperties": false,
+          "properties": {
+            "energy": {"$ref": "#/$defs/energy"},
+            "surface_m2": {"type": "number", "exclusiveMinimum": 0},
+            "annual_kwh": {"$ref": "#/$defs/optional_kwh"},
+            "dpe": {"$ref": "#/$defs/dpe"},
+            "other_electricity_kwh": {"$ref": "#/$defs/optional_kwh"}
+          }
+        },
+        "cars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "power", "size", "annual_km"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"$ref": "#/$defs/name"},
+              "power": {"$ref": "#/$defs/car_power"},
+              "size": {"$ref": "#/$defs/car_size"},
+              "annual_km": {"type": "number", "minimum": 0},
+              "consumption_per_100km": {"$ref": "#/$defs/optional_consumption"}
+            }
+          }
+        },
+        "travel": {
+          "type": "object",
+          "description": "Une année habituelle, toutes les personnes additionnées, aller et retour compris.",
+          "required": ["short_haul_hours", "long_haul_hours", "train_km", "bus_km", "metro_km"],
+          "additionalProperties": false,
+          "properties": {
+            "short_haul_hours": {"type": "number", "minimum": 0},
+            "long_haul_hours": {"type": "number", "minimum": 0},
+            "train_km": {"type": "number", "minimum": 0},
+            "bus_km": {"type": "number", "minimum": 0},
+            "metro_km": {"type": "number", "minimum": 0}
+          }
+        }
+      }
+    },
+    "project_carbon": {
+      "description": "Ce que le projet change à l'empreinte du foyer.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "energy"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "heating"},
+            "energy": {"$ref": "#/$defs/energy"},
+            "annual_kwh": {"$ref": "#/$defs/optional_kwh"},
+            "dpe": {"$ref": "#/$defs/dpe"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "power", "size", "annual_km", "is_new"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "car"},
+            "power": {"$ref": "#/$defs/car_power"},
+            "size": {"$ref": "#/$defs/car_size"},
+            "annual_km": {"type": "number", "minimum": 0},
+            "consumption_per_100km": {"$ref": "#/$defs/optional_consumption"},
+            "replaces": {"type": ["string", "null"], "description": "Nom de la voiture du foyer remplacée ; null : elle s'ajoute."},
+            "is_new": {"type": "boolean", "description": "Neuve : sa fabrication compte l'année de l'achat."}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "short_haul_hours", "long_haul_hours"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "trip"},
+            "short_haul_hours": {"type": "number", "minimum": 0},
+            "long_haul_hours": {"type": "number", "minimum": 0}
+          }
+        }
+      ]
+    },
     "amount": {"type": "number", "minimum": 0, "description": "Montant en euros, positif ou nul."},
     "fraction": {"type": "number", "minimum": 0, "maximum": 1},
     "in_years": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Dans combien d'années (0 = cette année)."},
@@ -86,6 +185,7 @@
           "enum": ["custom", "one_off", "upkeep", "loan", "studies", "care_home", "energy_works", "income_investment"],
           "description": "Modèle de projet (web_ui/project_templates.TEMPLATES) dont la ligne est issue."
         },
+        "carbon": {"$ref": "#/$defs/project_carbon"},
         "answers": {
           "type": "object",
           "description": "Réponses aux questions du modèle, clé de champ vers nombre ; les clés dépendent du modèle.",
