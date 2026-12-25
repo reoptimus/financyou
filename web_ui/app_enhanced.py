@@ -48,8 +48,9 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
-from web_ui import assistant_page
+from web_ui import assistant_page, carbon_page
 from web_ui.access import require_password
+from web_ui.carbon_view import carbon_project, factors_for
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
     FAMILY_SCENARIO_YEARS,
@@ -96,7 +97,7 @@ from web_ui.risk_view import (
     retirement_profile_labels,
     risk_aversion,
 )
-from web_ui.saved_inputs import dump_inputs, load_inputs
+from web_ui.saved_inputs import SAVED_KEYS, dump_inputs, load_inputs
 from web_ui.share_codes import (
     DURATIONS,
     CodeError,
@@ -141,6 +142,7 @@ PAGES = {
     "Profil": "Profile",
     "Budget": "Budget",
     "Épargne": "Holdings",
+    "Énergie": "Carbon",
     "Projets": "Projects",
     "Locatif": "Rentals",
     "Projection": "Projection",
@@ -150,7 +152,7 @@ if assistant_page.enabled():
     PAGES = {"Accueil": "Home", "Assistant": "Assistant",
              **{k: v for k, v in PAGES.items() if v != "Home"}}
 # Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
-OPTIONAL_PAGES = {'Holdings', 'Projects', 'Rentals'}
+OPTIONAL_PAGES = {'Holdings', 'Carbon', 'Projects', 'Rentals'}
 
 # Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
 EURO_FORMAT = "%.0f"
@@ -178,7 +180,7 @@ def init_session_state():
         'form': None, 'holdings': [], 'projects': [], 'available_savings': None,
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
-        'example': False, 'editing': None, 'risk': None,
+        'example': False, 'editing': None, 'risk': None, 'carbon': None,
         # Vue partagée d'un proche (ADR 0009) : hors de la saisie téléchargée,
         # car ce sont les chiffres d'une autre personne.
         'family_link': None, 'shared_view': None,
@@ -220,6 +222,7 @@ def step_status(state):
         'Profile': state.get('form') is not None,
         'Budget': state.get('budget') is not None,
         'Holdings': bool(state.get('holdings')),
+        'Carbon': state.get('carbon') is not None,
         'Projects': bool(state.get('projects')),
         'Rentals': bool(state.get('properties')),
         'Projection': results is not None and not is_stale(results),
@@ -307,6 +310,11 @@ def render_sidebar():
         )
 
 
+def carbon_factors():
+    """Facteurs d'émission du pays choisi, ``None`` si aucun n'est validé."""
+    return factors_for(load_placement_catalog(st.session_state.catalog_id).regime.country_code)
+
+
 def catalog_label(catalog_id):
     """« France, fiscalité 2026 » plutôt que l'identifiant du fichier « fr-2026 »."""
     regime = load_placement_catalog(catalog_id).regime
@@ -336,8 +344,8 @@ def render_saved_inputs():
 
 def replace_inputs(inputs, example=False):
     """Remplacer toute la saisie de la session ; le résultat précédent est effacé."""
-    # Les questions du logement gardent sinon la réponse de la saisie remplacée.
-    for key in [k for k in st.session_state if str(k).startswith('home_')]:
+    # Les questions du logement et de l'énergie gardent sinon la réponse de la saisie remplacée.
+    for key in [k for k in st.session_state if str(k).startswith(('home_', 'carbon_'))]:
         del st.session_state[key]
     st.session_state.update(inputs)
     st.session_state.results = None
@@ -689,6 +697,14 @@ def page_projects():
     template = TEMPLATES[template_id]
     st.caption(template.description)
     st.caption("Pour un bien acheté pour être loué, utilisez la page Locatif.")
+    # Sans la page Énergie, un projet n'a pas de situation de départ à
+    # laquelle comparer son carbone : ses questions n'apparaissent pas.
+    factors, household = carbon_factors(), st.session_state.carbon
+    saved_carbon = (edited or {}).get('carbon')
+    carbon_kind = None
+    if factors is not None and household is not None:
+        carbon_kind = carbon_page.carbon_kind(
+            template_id, saved_carbon, edit_key(f"project_carbon_kind_{template_id}"))
     years_hint()
     with st.form("add_project"):
         name = st.text_input("Nom du projet", edited['name'] if edited else "",
@@ -710,6 +726,12 @@ def page_projects():
                     key=edit_key(f"project_{template_id}_{field.key}"),
                     format=EURO_FORMAT if field.kind == 'amount' else None,
                 )
+        project_carbon, carbon_missing = None, []
+        if carbon_kind is not None:
+            project_carbon, carbon_missing = carbon_page.carbon_questions(
+                carbon_kind, saved_carbon, household, factors, edit_key)
+        elif household is None:
+            project_carbon = saved_carbon  # rien n'est demandé : la réponse est gardée
         priorities = [None, *FUNDING_LEVELS]
         priority = st.selectbox(
             "Enjeu du projet", priorities,
@@ -726,6 +748,13 @@ def page_projects():
             try:
                 row = {**project_row(template_id, name, values), 'funding_priority': priority}
                 build_projects([row])
+                if carbon_missing:
+                    raise ValueError("À renseigner pour le budget carbone (0 si sans objet) : "
+                                     f"{', '.join(carbon_missing)}.")
+                if project_carbon is not None:
+                    row['carbon'] = project_carbon
+                    if household is not None:
+                        carbon_project(row, household)
             except ValueError as error:
                 st.error(str(error))
                 return
@@ -781,6 +810,7 @@ def project_summary(row):
         f"revente {fr_euros(row['resale'])}" if row['resale'] else None,
         funding_level_label(row['funding_priority']).lower()
         if row.get('funding_priority') else None,
+        carbon_page.carbon_summary(row),
     ])
 
 
@@ -1384,6 +1414,9 @@ def display_results(results):
         labels.append("Vos projets")
     if 'budget' in results:
         labels.append("Budget année par année")
+    factors = carbon_factors()
+    if st.session_state.carbon is not None and factors is not None:
+        labels.append("Carbone")
     if 'budget' in results['inputs']:
         labels.append("Et si…")
     labels.append("Méthode et limites")
@@ -1405,6 +1438,10 @@ def display_results(results):
     if 'budget' in results:
         with tabs["Budget année par année"]:
             display_budget(results['budget'])
+    if "Carbone" in tabs:
+        with tabs["Carbone"]:
+            carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
+                                       horizon=horizon, factors=factors)
     if "Et si…" in tabs:
         with tabs["Et si…"]:
             display_what_if(results)
@@ -2493,7 +2530,12 @@ def inputs_fingerprint():
         # Une vue comptée entre dans le calcul : la retirer rend le résultat périmé.
         settings['family_view'] = link['json']
         settings['family_from_parents'] = link['from_parents']
-    return dump_inputs(st.session_state) + json.dumps(settings, sort_keys=True)
+    # Le carbone n'entre pas dans la projection (ADR 0011) : y répondre ne rend
+    # aucun résultat périmé.
+    state = {**{key: st.session_state.get(key) for key in SAVED_KEYS}, 'carbon': None}
+    state['projects'] = [{k: v for k, v in project.items() if k != 'carbon'}
+                         for project in state['projects'] or []]
+    return dump_inputs(state) + json.dumps(settings, sort_keys=True)
 
 
 def run_analysis(form):
@@ -2547,13 +2589,13 @@ def family_inflow(form):
 
 def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario=None,
             scenario_inflows=None, scenario_years=None, care_home_until_end=False,
-            shortfall_years=False):
+            shortfall_years=False, projects=None):
     """
     La projection d'un profil, d'un budget et d'une aversion, avec le reste de la
     saisie ; ``scenario_inflows`` (héritage attendu, scénario par scénario),
     ``scenario_years`` (durée commune des scénarios) et ``care_home_until_end``
     (séjour en Ehpad jusqu'au décès, vue partagée) pour une projection associée
-    (ADR 0009).
+    (ADR 0009). ``projects`` remplace les projets saisis (« Et si… »).
     """
     # Le revenu du profil est celui du budget, l'année 0 : il n'est saisi qu'une fois.
     income = sum(float(e['taxable_income']) for e in budget['earners'])
@@ -2566,7 +2608,7 @@ def project(form, budget, risk_aversion, retirement_profile=None, macro_scenario
         risk_aversion=risk_aversion,
         retirement_profile=retirement_profile,
         couple=form['couple'],
-        projects=build_projects(st.session_state.projects),
+        projects=build_projects(st.session_state.projects if projects is None else projects),
         available_savings=st.session_state.available_savings,
         budget=budget,
         macro_scenario=macro_scenario,
@@ -2600,6 +2642,27 @@ def macro_scenario_of(what_if):
     return MACRO_SCENARIOS[what_if.removeprefix(MACRO_PREFIX)]
 
 
+# « Sans le projet X » : proposé pour chaque projet dont le carbone est renseigné,
+# pour lire ensemble son effet en euros et en CO₂.
+PROJECT_PREFIX = 'project:'
+
+
+def removed_project(what_if):
+    """Position du projet retiré par une hypothèse, ``None`` si elle n'en retire aucun."""
+    if not what_if.startswith(PROJECT_PREFIX):
+        return None
+    return int(what_if.removeprefix(PROJECT_PREFIX))
+
+
+def what_if_labels():
+    """Libellé de chaque hypothèse : les générales, puis une par projet au carbone renseigné."""
+    labels = dict(WHAT_IFS)
+    if st.session_state.carbon is not None and carbon_factors() is not None:
+        labels |= {f"{PROJECT_PREFIX}{k}": f"Sans le projet « {row['name']} »"
+                   for k, row in enumerate(st.session_state.projects) if row.get('carbon')}
+    return labels
+
+
 def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None):
     """
     Copie de la saisie avec une seule hypothèse changée ; la saisie d'origine
@@ -2619,8 +2682,8 @@ def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None)
         risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
     elif what_if == 'no_glide':
         retirement_profile = None
-    elif macro_scenario_of(what_if) is not None:
-        pass  # La saisie ne change pas : c'est l'économie qui change.
+    elif macro_scenario_of(what_if) is not None or removed_project(what_if) is not None:
+        pass  # L'économie, ou la liste des projets, change : pas ces quatre valeurs.
     else:
         raise ValueError(f"Hypothèse inconnue : {what_if!r}. Choisissez parmi {list(WHAT_IFS)}.")
     return form, budget, risk_aversion, retirement_profile
@@ -2629,9 +2692,10 @@ def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None)
 def display_what_if(results):
     """Comparer le calcul affiché à la même saisie avec une hypothèse changée."""
     st.caption("Une seule hypothèse change, sur une copie de votre saisie.")
-    choices = [k for k in WHAT_IFS
+    what_ifs = what_if_labels()
+    choices = [k for k in what_ifs
                if k != 'no_glide' or results['inputs'].get('retirement_profile')]
-    what_if = st.radio("Hypothèse", choices, format_func=WHAT_IFS.get,
+    what_if = st.radio("Hypothèse", choices, format_func=what_ifs.get,
                        key="what_if_choice", label_visibility="collapsed")
     if is_stale(results):
         st.info("Votre saisie a changé depuis ce calcul : recalculez d'abord, puis "
@@ -2650,8 +2714,12 @@ def display_what_if(results):
             with st.spinner("Calcul de l'hypothèse en cours..."):
                 # Même vue associée que le calcul affiché, recomptée pour l'hypothèse.
                 inflows, years, _ = family_inflow(form)
+                removed = removed_project(what_if)
+                projects = None if removed is None else [
+                    row for k, row in enumerate(st.session_state.projects) if k != removed]
                 other = project(form, budget, aversion, profile, macro_scenario_of(what_if),
-                                scenario_inflows=inflows, scenario_years=years)
+                                scenario_inflows=inflows, scenario_years=years,
+                                projects=projects)
         except (ValueError, NotImplementedError) as error:
             st.error(f"Calcul impossible avec cette hypothèse : {error}")
             return
@@ -2668,11 +2736,19 @@ def display_what_if(results):
     if scenario is not None:
         st.caption(f"{scenario.label} : {scenario.effect} Les autres grandeurs suivent par "
                    "les corrélations du modèle ; c'est un « et si », pas une prévision.")
-    st.markdown(what_if_table(results, other, age, WHAT_IFS[what_if], unit),
-                unsafe_allow_html=True)
+    label = what_ifs[what_if]
+    st.markdown(what_if_table(results, other, age, label, unit), unsafe_allow_html=True)
+    removed = removed_project(what_if)
+    if removed is not None:
+        try:
+            st.markdown(carbon_page.what_if_carbon(
+                st.session_state.carbon, st.session_state.projects, removed,
+                horizon=results['plan']['horizon'], factors=carbon_factors()))
+        except ValueError as error:
+            st.error(f"Budget carbone impossible à calculer : {error}")
     st.plotly_chart(what_if_chart(in_unit(results, unit)['wealth_bands'],
                                   in_unit(other, unit)['wealth_bands'], age,
-                                  WHAT_IFS[what_if]),
+                                  label),
                     use_container_width=True, config=PLOTLY_CONFIG)
     st.caption("Courbes : médiane et 9 scénarios sur 10, avant impôt de sortie. Tableau : "
                "à l'horizon de chaque calcul, après impôt de sortie.")
@@ -2739,6 +2815,8 @@ def main():
         page_profile()
     elif page == 'Holdings':
         page_holdings()
+    elif page == 'Carbon':
+        carbon_page.page_carbon(carbon_factors())
     elif page == 'Projects':
         page_projects()
     elif page == 'Budget':
