@@ -1,0 +1,563 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reoptimus/financyou/schemas/carbon_factors-0.1.json",
+  "title": "Facteurs d'émission FinancYou",
+  "description": "Facteurs d'émission et moyennes nationales, par pays et millésime. kg = kg de CO2 équivalent. null : valeur pas encore sourcée, refusée dans un fichier validé. Voir docs/adr/0011.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "country",
+    "status",
+    "validation",
+    "sources",
+    "known_gaps",
+    "energies",
+    "electricity_energy",
+    "specific_electricity_kwh_per_m2",
+    "dpe_kwh_per_m2",
+    "cars",
+    "flights",
+    "transport",
+    "fixed_items",
+    "reference_path"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z]{2}-\\d{4}$"
+    },
+    "country": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "validated"
+      ]
+    },
+    "validation": {
+      "type": "object",
+      "required": [
+        "validated_by",
+        "validated_on"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "validated_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validated_on": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "consulted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "known_gaps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "energies": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "kg_per_kwh",
+          "kwh_basis",
+          "average_kwh_per_m2",
+          "primary_energy_factor",
+          "billing_kwh_per_dpe_kwh",
+          "extra_electricity_kwh_per_m2"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "kg_per_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "kwh_basis": {
+            "enum": [
+              "PCS",
+              "PCI",
+              "final"
+            ],
+            "description": "Unité du kWh facturé auquel s'applique le facteur."
+          },
+          "average_kwh_per_m2": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Chauffage, eau chaude et cuisson, en kWh facturés par m² et par an."
+          },
+          "primary_energy_factor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "kWh d'énergie primaire du DPE par kWh final."
+          },
+          "billing_kwh_per_dpe_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "kWh facturés par kWh final du DPE (PCI) : 1,111 si la facture est en PCS."
+          },
+          "extra_electricity_kwh_per_m2": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Électricité de cuisson quand l'énergie principale ne la couvre pas."
+          }
+        }
+      }
+    },
+    "electricity_energy": {
+      "type": "string",
+      "description": "Clé de energies dont le facteur sert à toute consommation d'électricité."
+    },
+    "specific_electricity_kwh_per_m2": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Éclairage et appareils, hors chauffage, eau chaude et cuisson."
+    },
+    "dpe_kwh_per_m2": {
+      "type": "object",
+      "required": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F",
+        "G"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "A": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "B": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "C": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "D": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "E": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "F": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "G": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "description": "kWh d'énergie primaire par m² et par an, valeur réaliste dans chaque classe."
+    },
+    "cars": {
+      "type": "object",
+      "required": [
+        "fuels_kg_per_litre",
+        "upkeep_kg_per_km",
+        "air_conditioning_kg_per_km",
+        "manufacturing",
+        "sizes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fuels_kg_per_litre": {
+          "type": "object",
+          "required": [
+            "petrol",
+            "diesel"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "petrol": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "diesel": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "upkeep_kg_per_km": {
+          "type": "object",
+          "required": [
+            "combustion",
+            "electric"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "combustion": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "electric": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "air_conditioning_kg_per_km": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "manufacturing": {
+          "type": "object",
+          "required": [
+            "combustion_kg_per_kg",
+            "electric_kg_per_kg",
+            "battery_kg_per_kwh"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "combustion_kg_per_kg": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "electric_kg_per_kg": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "battery_kg_per_kwh": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "sizes": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "label",
+              "weight_kg",
+              "battery_kwh",
+              "petrol_l_per_100km",
+              "diesel_l_per_100km",
+              "electric_kwh_per_100km"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "weight_kg": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "battery_kwh": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "petrol_l_per_100km": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "diesel_l_per_100km": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "electric_kwh_per_100km": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "flights": {
+      "type": "object",
+      "required": [
+        "short_haul",
+        "long_haul"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "short_haul": {
+          "type": "object",
+          "required": [
+            "kg_per_km",
+            "km_per_hour"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kg_per_km": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "km_per_hour": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "long_haul": {
+          "type": "object",
+          "required": [
+            "kg_per_km",
+            "km_per_hour"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kg_per_km": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "km_per_hour": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "required": [
+        "train_kg_per_km",
+        "bus_kg_per_km",
+        "metro_kg_per_km"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "train_kg_per_km": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "bus_kg_per_km": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "metro_kg_per_km": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "fixed_items": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "kg_per_person"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "kg_per_person": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "reference_path": {
+      "type": "object",
+      "required": [
+        "start_year",
+        "start_kg",
+        "end_year",
+        "end_low_kg",
+        "end_high_kg"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start_year": {
+          "type": "integer"
+        },
+        "start_kg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "end_year": {
+          "type": "integer"
+        },
+        "end_low_kg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "end_high_kg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

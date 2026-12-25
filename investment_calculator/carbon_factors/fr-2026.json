@@ -1,0 +1,254 @@
+{
+  "$schema": "./schema.json",
+  "schema_version": "0.1",
+  "id": "fr-2026",
+  "country": "FR",
+  "status": "draft",
+  "validation": {
+    "validated_by": null,
+    "validated_on": null
+  },
+  "sources": [
+    {
+      "label": "Modèle Nos Gestes Climat 5.5.0 (ADEME, licence MIT), paquet npm. Facteurs repris de la Base Empreinte : gaz naturel 2022 mix moyen (kWh PCS), fioul domestique (kWh PCI), électricité 2025 mix moyen de consommation, propane 3,46 kg/kg pour 14,19 kWh PCS/kg, TGV, TER, Intercités, autobus, métro. Bois : moyenne poêle et chaudière, facteurs E+/C-. Réseau de chaleur : enquête FEDENE 2024.",
+      "url": "https://www.npmjs.com/package/@incubateur-ademe/nosgestesclimat",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "energies.*.kg_per_kwh",
+        "transport.*_kg_per_km"
+      ]
+    },
+    {
+      "label": "Modèle Nos Gestes Climat 5.5.0 : consommations moyennes au m² (CEREN, chauffage + eau chaude + cuisson), converties en kWh PCS pour le gaz (× 1,111) ; pour le propane en citerne, le modèle retient la consommation moyenne du gaz ; valeurs par classe de DPE ; facteur d'énergie primaire de l'électricité (1,9 depuis le 1er janvier 2026).",
+      "url": "https://www.npmjs.com/package/@incubateur-ademe/nosgestesclimat",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "energies.*.average_kwh_per_m2",
+        "energies.*.extra_electricity_kwh_per_m2",
+        "energies.*.primary_energy_factor",
+        "energies.*.billing_kwh_per_dpe_kwh",
+        "dpe_kwh_per_m2",
+        "specific_electricity_kwh_per_m2"
+      ]
+    },
+    {
+      "label": "Modèle Nos Gestes Climat 5.5.0 : voitures. Carburants (Base Empreinte, usage routier), consommations par gabarit (ADEME Car Labelling, majorées pour l'usage réel), entretien et fabrication (BAFU), batterie 176,5 kg/kWh (outil STM d'après une étude ADEME), climatisation (Citepa SECTEN).",
+      "url": "https://www.npmjs.com/package/@incubateur-ademe/nosgestesclimat",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "cars"
+      ]
+    },
+    {
+      "label": "Modèle Nos Gestes Climat 5.5.0 : avion. 0,3 kg/km en court courrier (moins de 1 500 km), moyenne de 0,20 et 0,16 au-delà ; vitesses moyennes de 600 km en 1,3 h et 6 000 km en 8 h.",
+      "url": "https://www.npmjs.com/package/@incubateur-ademe/nosgestesclimat",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "flights"
+      ]
+    },
+    {
+      "label": "Modèle Nos Gestes Climat 5.5.0 : postes moyens par personne, évalués sans aucune réponse de l'utilisateur.",
+      "url": "https://www.npmjs.com/package/@incubateur-ademe/nosgestesclimat",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "fixed_items"
+      ]
+    },
+    {
+      "label": "SDES, Émissions de gaz à effet de serre et empreinte carbone de la France en 2025 : 8,3 t CO2e par habitant (donnée provisoire).",
+      "url": "https://www.statistiques.developpement-durable.gouv.fr/emissions-de-gaz-effet-de-serre-et-empreinte-carbone-de-la-france-en-2025-apres-deux-annees-de",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "reference_path.start_year",
+        "reference_path.start_kg"
+      ]
+    },
+    {
+      "label": "Résumé de la SNBC 3, juillet 2026 : fourchette indicative de 2,3 à 3,1 t CO2e par habitant en 2050.",
+      "url": "https://www.ecologie.gouv.fr/sites/default/files/documents/SNBC3-Resume-Juillet2026-numerique.pdf",
+      "consulted_on": "2026-12-25",
+      "covers": [
+        "reference_path.end_year",
+        "reference_path.end_low_kg",
+        "reference_path.end_high_kg"
+      ]
+    }
+  ],
+  "known_gaps": [
+    "Les facteurs sont constants dans le temps : la baisse future du contenu carbone de l'électricité, du gaz ou des carburants n'est pas simulée.",
+    "Une seule énergie pour le chauffage, l'eau chaude et la cuisson ; ni chauffage d'appoint, ni climatisation, ni panneaux solaires.",
+    "Fabrication et pose des équipements de chauffage et des isolants non comptées ; fuites de fluide frigorigène non comptées.",
+    "Alimentation, achats, services et construction du logement : moyennes nationales par personne, sans question posée.",
+    "Voitures hybrides, deux-roues, ferry, camping-car et résidence secondaire non couverts.",
+    "Le repère national (SDES) et les postes moyens (Nos Gestes Climat) n'ont pas exactement la même méthode.",
+    "Le repère descend en ligne droite de 2025 à 2050 : hypothèse de FinancYou, pas une trajectoire officielle."
+  ],
+  "energies": {
+    "gas": {
+      "label": "Gaz naturel",
+      "kg_per_kwh": 0.215,
+      "kwh_basis": "PCS",
+      "average_kwh_per_m2": 119.71,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.111,
+      "extra_electricity_kwh_per_m2": 0
+    },
+    "fuel_oil": {
+      "label": "Fioul",
+      "kg_per_kwh": 0.323,
+      "kwh_basis": "PCI",
+      "average_kwh_per_m2": 123.5,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 0
+    },
+    "propane": {
+      "label": "Propane en citerne",
+      "kg_per_kwh": 0.2438,
+      "kwh_basis": "PCS",
+      "average_kwh_per_m2": 119.71,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.111,
+      "extra_electricity_kwh_per_m2": 0
+    },
+    "electricity": {
+      "label": "Électricité (radiateurs)",
+      "kg_per_kwh": 0.0461,
+      "kwh_basis": "final",
+      "average_kwh_per_m2": 83.88,
+      "primary_energy_factor": 1.9,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 0
+    },
+    "heat_pump": {
+      "label": "Pompe à chaleur",
+      "kg_per_kwh": 0.0461,
+      "kwh_basis": "final",
+      "average_kwh_per_m2": 32.0,
+      "primary_energy_factor": 1.9,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 0
+    },
+    "wood_logs": {
+      "label": "Bois bûches",
+      "kg_per_kwh": 0.039,
+      "kwh_basis": "PCI",
+      "average_kwh_per_m2": 117.13,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 8.46
+    },
+    "wood_pellets": {
+      "label": "Granulés de bois",
+      "kg_per_kwh": 0.0295,
+      "kwh_basis": "PCI",
+      "average_kwh_per_m2": 117.13,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 8.46
+    },
+    "district_heating": {
+      "label": "Réseau de chaleur",
+      "kg_per_kwh": 0.113,
+      "kwh_basis": "final",
+      "average_kwh_per_m2": 132.28,
+      "primary_energy_factor": 1.0,
+      "billing_kwh_per_dpe_kwh": 1.0,
+      "extra_electricity_kwh_per_m2": 0
+    }
+  },
+  "electricity_energy": "electricity",
+  "specific_electricity_kwh_per_m2": 23.9,
+  "dpe_kwh_per_m2": {
+    "A": 55,
+    "B": 90,
+    "C": 145,
+    "D": 215,
+    "E": 290,
+    "F": 375,
+    "G": 500
+  },
+  "cars": {
+    "fuels_kg_per_litre": {
+      "petrol": 3.12,
+      "diesel": 3.49
+    },
+    "upkeep_kg_per_km": {
+      "combustion": 0.0027,
+      "electric": 0.0093
+    },
+    "air_conditioning_kg_per_km": 0.0020775,
+    "manufacturing": {
+      "combustion_kg_per_kg": 5.53,
+      "electric_kg_per_kg": 6.6,
+      "battery_kg_per_kwh": 176.5
+    },
+    "sizes": {
+      "small": {
+        "label": "Petite",
+        "weight_kg": 1400,
+        "battery_kwh": 49,
+        "petrol_l_per_100km": 6.82,
+        "diesel_l_per_100km": 4.8,
+        "electric_kwh_per_100km": 19.2
+      },
+      "medium": {
+        "label": "Compacte ou moyenne",
+        "weight_kg": 1800,
+        "battery_kwh": 63,
+        "petrol_l_per_100km": 8.06,
+        "diesel_l_per_100km": 6.0,
+        "electric_kwh_per_100km": 21.6
+      },
+      "large": {
+        "label": "Grande berline ou SUV",
+        "weight_kg": 2100,
+        "battery_kwh": 112,
+        "petrol_l_per_100km": 10.54,
+        "diesel_l_per_100km": 7.2,
+        "electric_kwh_per_100km": 27.6
+      }
+    }
+  },
+  "flights": {
+    "short_haul": {
+      "kg_per_km": 0.3,
+      "km_per_hour": 461.54
+    },
+    "long_haul": {
+      "kg_per_km": 0.18,
+      "km_per_hour": 750.0
+    }
+  },
+  "transport": {
+    "train_kg_per_km": 0.00924,
+    "bus_kg_per_km": 0.11017,
+    "metro_kg_per_km": 0.007405
+  },
+  "fixed_items": {
+    "food": {
+      "label": "Alimentation",
+      "kg_per_person": 2159
+    },
+    "goods": {
+      "label": "Achats et équipements",
+      "kg_per_person": 1199
+    },
+    "services": {
+      "label": "Services publics et marchands",
+      "kg_per_person": 1398
+    },
+    "home_construction": {
+      "label": "Construction et entretien du logement",
+      "kg_per_person": 766
+    }
+  },
+  "reference_path": {
+    "start_year": 2025,
+    "start_kg": 8300,
+    "end_year": 2050,
+    "end_low_kg": 2300,
+    "end_high_kg": 3100
+  }
+}
