@@ -16,7 +16,7 @@ python -m landing.build                                  # écrit outputs/landin
 python -m http.server --directory outputs/landing 8000
 ```
 
-`http://localhost:8000/` tire une version au sort. `http://localhost:8000/b.html?apercu`
+`http://localhost:8000/` tire une version au sort. `http://localhost:8000/b.html`
 montre une version précise, sans tirage ni comptage.
 
 ## Chiffres
@@ -29,14 +29,14 @@ autour des chiffres (« deux creux », « environ un tiers ») devient fausse.
 
 ## Test A/B
 
-- Le tirage est à parts égales. Le navigateur retient la version tirée et le fait
-  que la visite a été comptée (`localStorage`) : pas de cookie, pas d'identifiant.
-- Un lien direct vers une version passe aussi par le tirage.
-- Un navigateur qui refuse le stockage voit une version, hors du test.
+- L'accueil tire une version à parts égales, à chaque arrivée. Rien n'est enregistré
+  dans le navigateur (ni cookie, ni `localStorage`) : un visiteur qui revient peut
+  voir une autre version et compte comme une nouvelle visite.
+- Un lien direct vers une version, ou une page rechargée, reste hors du test.
 - Avec `--endpoint`, la page envoie en `POST`, en JSON :
-  - `{"event": "visit", "variant": "b"}`, une fois par navigateur ;
-  - `{"event": "signup", "variant": "b", "email": "…", "preview": false}`.
-- Résultat d'une version : inscriptions (`preview` faux) divisées par visites.
+  - `{"event": "visit", "variant": "b"}`, à chaque arrivée par le tirage ;
+  - `{"event": "signup", "variant": "b", "email": "…", "drawn": true}`.
+- Résultat d'une version : inscriptions (`drawn` vrai) divisées par visites.
 - Le service qui reçoit ces envois doit accepter les requêtes du site (CORS,
   en-tête `Content-Type`), dédoublonner les adresses et filtrer les robots.
 
@@ -54,7 +54,7 @@ Il reste à fournir :
 
 - le service de collecte des adresses, et l'hébergement ;
 - les mentions légales et la politique de confidentialité (exigées par
-  `--endpoint`), qui doivent aussi décrire le stockage de la version tirée ;
+  `--endpoint`), qui doivent aussi décrire le comptage des visites ;
 - la confirmation de « Ouverture prévue en avril 2027 » et « Gratuit au lancement » ;
 - la relecture par un avocat de « pas un conseil personnalisé ».
 

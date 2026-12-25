@@ -86,6 +86,12 @@ def test_apercu_sans_collecte_ni_lien_mort(tmp_path: Path) -> None:
             assert (tmp_path / name).is_file()
 
 
+def test_rien_n_est_enregistre_dans_le_navigateur() -> None:
+    """Un stockage pourrait exiger un bandeau de consentement : le test s'en passe."""
+    script = (ROOT / "static" / "ab.js").read_text(encoding='utf-8')
+    assert not re.search(r"localStorage|sessionStorage|indexedDB|\.cookie", script)
+
+
 def test_la_collecte_exige_https_et_les_pages_legales(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="https://"):
         build(tmp_path, endpoint="http://exemple.fr")
