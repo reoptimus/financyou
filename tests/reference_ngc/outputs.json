@@ -1,0 +1,110 @@
+{
+  "model": "@incubateur-ademe/nosgestesclimat 5.5.0",
+  "home_average_100m2": {
+    "gas": {
+      "fuel_kg": 2573.720065228767,
+      "electricity_kg": 110.16031598009327
+    },
+    "fuel_oil": {
+      "fuel_kg": 3989.0133788337857,
+      "electricity_kg": 110.16031598009327
+    },
+    "propane": {
+      "fuel_kg": 2917.625576434344,
+      "electricity_kg": 110.16031598009327
+    },
+    "electricity": {
+      "fuel_kg": 0,
+      "electricity_kg": 496.84561216965665
+    },
+    "heat_pump": {
+      "fuel_kg": 0,
+      "electricity_kg": 257.6965036487239
+    },
+    "district_heating": {
+      "fuel_kg": 1494.8003821843279,
+      "electricity_kg": 110.16031598009327
+    }
+  },
+  "home_dpe_d_100m2": {
+    "gas": {
+      "fuel_kg": 4945.979356190996,
+      "electricity_kg": 110.16031598009327
+    },
+    "fuel_oil": {
+      "fuel_kg": 6944.500000000001,
+      "electricity_kg": 110.16031598009327
+    },
+    "propane": {
+      "fuel_kg": 5606.870795739184,
+      "electricity_kg": 110.16031598009327
+    },
+    "electricity": {
+      "fuel_kg": 0,
+      "electricity_kg": 1957.6535662356223
+    },
+    "heat_pump": {
+      "fuel_kg": 0,
+      "electricity_kg": 1957.6535662356223
+    },
+    "district_heating": {
+      "fuel_kg": 2429.5,
+      "electricity_kg": 110.16031598009327
+    }
+  },
+  "cars_12000km": {
+    "petrol_small": {
+      "use_kg": 2610.7377986670035,
+      "manufacturing_kg": 7742
+    },
+    "petrol_medium": {
+      "use_kg": 3074.9937986670034,
+      "manufacturing_kg": 9954
+    },
+    "petrol_large": {
+      "use_kg": 4003.505798667003,
+      "manufacturing_kg": 11613
+    },
+    "diesel_small": {
+      "use_kg": 2067.569798667004,
+      "manufacturing_kg": 7742
+    },
+    "diesel_medium": {
+      "use_kg": 2570.129798667004,
+      "manufacturing_kg": 9954
+    },
+    "diesel_large": {
+      "use_kg": 3072.6897986670037,
+      "manufacturing_kg": 11613
+    },
+    "electric_small": {
+      "use_kg": 242.7441986670036,
+      "manufacturing_kg": 17888.5
+    },
+    "electric_medium": {
+      "use_kg": 256.0209986670036,
+      "manufacturing_kg": 22999.5
+    },
+    "electric_large": {
+      "use_kg": 289.2129986670036,
+      "manufacturing_kg": 33628
+    }
+  },
+  "home_exact_gas": {
+    "fuel_kg": 2580,
+    "electricity_kg": 115.25
+  },
+  "flights_3h_16h": {
+    "kg": 2575.3846153846152
+  },
+  "train_3000km": {
+    "kg": 27.7216638334041
+  },
+  "average_person": {
+    "food": 2158.7386821,
+    "goods": 1199.3901282228169,
+    "services": 1398.1809339719352,
+    "home_construction": 766.1869158878503,
+    "total": 8555.92605969675
+  }
+}
