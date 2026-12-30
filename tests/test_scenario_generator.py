@@ -1485,3 +1485,20 @@ def test_prime_de_terme_monde_reel_du_fonds_obligataire(monkeypatch):
     assert 0.0005 < excess.mean() < 0.006
     for column in ('interest_rate', 'stock_return', 'real_estate_return', 'inflation'):
         pd.testing.assert_series_equal(a[column], b[column])
+
+
+def test_deux_visiteurs_simultanes_ont_les_memes_scenarios() -> None:
+    """Sans verrou, les tirages de deux calculs parallèles se mélangent : la page
+    Indépendance répondait 54 ans à un visiteur et 55 à l'autre (2026-12-30)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def scenarios(_: int) -> pd.DataFrame:
+        return scenario_generator.generate_scenarios({
+            'num_scenarios': 300, 'time_horizon': 40, 'timestep': 1.0, 'use_stochastic': True,
+            'currency': 'EUR',
+        }, random_seed=42)['scenarios']
+
+    alone = scenarios(0)
+    with ThreadPoolExecutor(4) as pool:
+        for together in pool.map(scenarios, range(4)):
+            pd.testing.assert_frame_equal(together, alone)

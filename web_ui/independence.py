@@ -206,11 +206,11 @@ def prepare_independence(
                                    'annual_income': income, 'holdings': holdings})
     profile = user_profile.UserProfileManager().process(config)['validated_profile']
     held = profile_holdings(profile)
-    scenarios = scenario_generator.ScenarioGenerator(random_seed=42).generate({
+    scenarios = scenario_generator.generate_scenarios({
         'num_scenarios': num_scenarios, 'time_horizon': horizon, 'timestep': 1.0,
         'use_stochastic': USE_STOCHASTIC_GSE, 'currency': 'EUR',
         'yield_curve_id': APP_YIELD_CURVE_ID if USE_STOCHASTIC_GSE else None,
-    })['scenarios']
+    }, random_seed=42)['scenarios']
     catalog = load_placement_catalog(catalog_id)
     marginal = budget_marginal_rate(budget, catalog=catalog)
     gross, _ = without_unpriced_placements(

@@ -64,6 +64,7 @@ OUTPUT STRUCTURE:
 """
 
 import logging
+import threading
 import time
 import warnings
 from datetime import datetime
@@ -89,6 +90,10 @@ from investment_calculator.stochastic_models import (
 # Journalisation : logger nommé d'après le module, il hérite donc de la
 # configuration posée par investment_calculator.logging_config.configure_logging().
 logger = logging.getLogger(__name__)
+
+# Les tirages passent par le générateur global de numpy : deux générations
+# simultanées dans un même programme s'y mélangeraient, malgré la graine.
+_GENERATION_LOCK = threading.Lock()
 
 # Seuil du test de martingale, en erreurs types Monte-Carlo, au pire point de
 # la grille. Quatre erreurs types laissent passer le bruit d'échantillonnage
@@ -1279,9 +1284,12 @@ def generate_scenarios(config: dict, random_seed: int | None = None) -> dict:
     Example:
         >>> config = {'num_scenarios': 1000, 'time_horizon': 30, 'timestep': 1.0}
         >>> results = generate_scenarios(config)
+
+    Une seule génération à la fois dans le programme : un serveur qui calcule pour
+    deux visiteurs en même temps leur donne les mêmes chiffres que l'un après l'autre.
     """
-    generator = ScenarioGenerator(random_seed=random_seed)
-    return generator.generate(config)
+    with _GENERATION_LOCK:
+        return ScenarioGenerator(random_seed=random_seed).generate(config)
 
 
 def quick_scenarios(num_scenarios: int = 1000, time_horizon: int = 30,
