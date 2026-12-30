@@ -4,7 +4,7 @@
   "description": "Ce qu'un site montre et dans quel ordre. Jamais un taux, un montant ou une hypothèse : ils restent dans le moteur, communs à tous les sites (ADR 0014).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "subdomain", "browser_title", "tagline", "pages", "result_page", "home", "examples"],
+  "required": ["id", "subdomain", "browser_title", "tagline", "pages", "result_page", "result", "home", "examples"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
     "subdomain": {
@@ -26,7 +26,7 @@
         "additionalProperties": false,
         "required": ["page", "label"],
         "properties": {
-          "page": {"enum": ["Home", "Profile", "Budget", "Holdings", "Carbon", "Projects", "Rentals", "Projection", "Independence"]},
+          "page": {"enum": ["Home", "Profile", "Budget", "Holdings", "Carbon", "Projects", "Rentals", "Projection", "Independence", "Separation"]},
           "label": {"$ref": "#/$defs/text"}
         }
       }
@@ -34,6 +34,26 @@
     "result_page": {
       "description": "Page qui répond à la question du site, ouverte par ses exemples.",
       "enum": ["Projection", "Independence"]
+    },
+    "result": {
+      "description": "Ce que la Projection dit d'abord sur ce site : son titre et le bloc placé en tête. null : la Projection de FinancYou, ou une page de résultat qui a ses propres textes.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "eyebrow", "lead", "first"],
+          "properties": {
+            "title": {"$ref": "#/$defs/text"},
+            "eyebrow": {"$ref": "#/$defs/text"},
+            "lead": {"$ref": "#/$defs/text"},
+            "first": {
+              "description": "divorce : le résultat commence par ce que change le divorce, qui doit être saisi.",
+              "enum": ["divorce"]
+            }
+          }
+        }
+      ]
     },
     "home": {
       "type": "object",

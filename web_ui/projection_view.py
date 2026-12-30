@@ -139,6 +139,8 @@ def describe_example(inputs: Mapping[str, Any]) -> str:
     for project in inputs.get('projects') or []:
         parts.append(f"{project['name'].lower()} de {fr_euros(project['initial_payment'])} "
                      f"dans {project['start_year']} ans")
+    if inputs.get('divorce'):
+        parts.append(f"un divorce dans {inputs['divorce']['year']} ans")
     household = "couple imposé ensemble" if form.get('couple') else "personne seule"
     return (f"Exemple fictif : {household}, " + ", ".join(parts)
             + ". L'épargne en découle. Saisissez votre profil pour remplacer l'exemple.")

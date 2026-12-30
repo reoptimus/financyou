@@ -51,7 +51,7 @@ from investment_calculator.placement_catalog import (
 from web_ui import assistant_page, carbon_page, independence_page
 from web_ui.access import require_password
 from web_ui.carbon_view import carbon_project, factors_for
-from web_ui.divorce_page import display_divorce, render_divorce
+from web_ui.divorce_page import display_divorce, page_separation, render_divorce
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
     FAMILY_SCENARIO_YEARS,
@@ -148,6 +148,8 @@ PAGES = site_pages(SITE)
 if assistant_page.enabled():
     PAGES = {"Accueil": "Home", "Assistant": "Assistant",
              **{k: v for k, v in PAGES.items() if v != "Home"}}
+# Sur le site dont la séparation est le sujet, la Projection commence par elle.
+DIVORCE_FIRST = (SITE['result'] or {}).get('first') == 'divorce'
 # Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
 OPTIONAL_PAGES = {'Holdings', 'Carbon', 'Projects', 'Rentals'} & set(PAGES.values())
 
@@ -165,9 +167,10 @@ EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
 COMPLEX_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-foyer-complexe.json"
 # Exemple du site Indépendance : un couple qui épargne déjà, avec ses pensions.
 INDEPENDENCE_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-independance.json"
+# Exemple du site Séparation : un couple propriétaire, deux enfants, un divorce proche.
+SEPARATION_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-separation.json"
 EXAMPLES = {'simple': EXAMPLE_INPUTS, 'complex': COMPLEX_EXAMPLE_INPUTS,
-            'independence': INDEPENDENCE_EXAMPLE_INPUTS}
-COMPLEX_EXAMPLE_LABEL = "Exemple : un foyer à contraintes multiples"
+            'independence': INDEPENDENCE_EXAMPLE_INPUTS, 'separation': SEPARATION_EXAMPLE_INPUTS}
 
 LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
                      'social': "Loyer social", 'very_social': "Loyer très social"}
@@ -225,6 +228,7 @@ def step_status(state):
         'Carbon': state.get('carbon') is not None,
         'Projects': bool(state.get('projects')),
         'Rentals': bool(state.get('properties')),
+        'Separation': state.get('divorce') is not None,
         'Projection': results is not None and not is_stale(results),
     }
     return {page for page, done in filled.items() if done}
@@ -687,9 +691,11 @@ def page_projects():
         st.session_state.available_savings = available
 
     render_work_changes()
-    # Le divorce se lit sur la Projection. Ailleurs, on ne montre que celui déjà saisi,
-    # pour pouvoir le retirer : la page Indépendance le refuse.
-    if 'Projection' in PAGES.values() or st.session_state.divorce:
+    # Le divorce se saisit ici, sauf sur un site qui lui donne sa page. Il se lit sur la
+    # Projection : sans elle, on ne montre que celui déjà saisi, pour pouvoir le retirer,
+    # car la page Indépendance le refuse.
+    if 'Separation' not in PAGES.values() and (
+            'Projection' in PAGES.values() or st.session_state.divorce):
         render_divorce(st.session_state, when)
 
     edited = editing('projects', projects)
@@ -1264,24 +1270,22 @@ def property_summary(row):
 
 def page_projection():
     """Calcul et résultats."""
-    page_header(
-        "Projection", eyebrow="Résultats", page='Projection',
-        lead="Votre répartition optimale et votre patrimoine, net de frais et d'impôts.",
-    )
+    own = SITE['result'] or {
+        'title': "Projection", 'eyebrow': "Résultats",
+        'lead': "Votre répartition optimale et votre patrimoine, net de frais et d'impôts.",
+    }
+    page_header(own['title'], eyebrow=own['eyebrow'], page='Projection', lead=own['lead'])
     form = st.session_state.form
     if form is None:
         st.warning("Enregistrez d'abord votre profil, ou essayez avec un exemple.")
         with st.container(horizontal=True):
             go_profile = st.button("Aller au profil", type="primary")
-            example = st.button("Essayer avec un exemple")
-            complex_example = st.button(COMPLEX_EXAMPLE_LABEL)
+            chosen = [e['id'] for e in SITE['examples'] if st.button(e['label'])]
         if go_profile:
             st.session_state.page = "Profile"
             st.rerun()
-        if example:
-            try_example()
-        if complex_example:
-            try_example('complex')
+        if chosen:
+            try_example(chosen[0])
         return
     if st.session_state.get('example') == 'complex':
         if st.session_state.results is None:
@@ -1296,8 +1300,18 @@ def page_projection():
             st.rerun()
         return
 
+    if DIVORCE_FIRST and st.session_state.divorce is None:
+        st.warning("Décrivez d'abord la séparation : sa date, le partage et votre logement.")
+        if st.button("Aller à la séparation", type="primary"):
+            st.session_state.page = "Separation"
+            st.rerun()
+        return
+
     st.caption(inputs_summary())
-    render_family_link()
+    # La vue partagée d'un proche ne sait pas encore compter un divorce : un site dont
+    # c'est le sujet ne la propose pas.
+    if not DIVORCE_FIRST:
+        render_family_link()
     # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
     banner = st.empty()
     if st.button(button_label(st.session_state.results), type="primary"):
@@ -1314,7 +1328,7 @@ def page_projection():
         # Grisés tant qu'ils ne portent pas sur la saisie en cours.
         with st.container(key="fy_stale_results" if stale else "fy_results"):
             display_results(results)
-        if not stale:
+        if not stale and not DIVORCE_FIRST:
             render_share_view(form, results)
 
 
@@ -1362,6 +1376,10 @@ def display_results(results):
     text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
+    divorce = results.get('divorce')
+    if DIVORCE_FIRST and divorce is not None:
+        display_divorce(results, lambda n: when(n, age))
+        st.markdown("### Votre patrimoine ensuite")
     beyond = results.get('projects_beyond_horizon') or []
     if beyond:
         st.warning(
@@ -1400,11 +1418,11 @@ def display_results(results):
     st.plotly_chart(
         wealth_fan_chart(view['wealth_bands'], view['paid_in'], start_age=age,
                          net_median=statistics['median_terminal_wealth'],
-                         divorce_year=(results.get('divorce') or {}).get('year')),
+                         divorce_year=(divorce or {}).get('year')),
         use_container_width=True, config=PLOTLY_CONFIG,
     )
 
-    if results.get('divorce') is not None:
+    if divorce is not None and not DIVORCE_FIRST:
         display_divorce(results, lambda n: when(n, age))
 
     st.markdown("### D'où vient ce résultat")
@@ -2865,6 +2883,8 @@ def main():
         page_rentals()
     elif page == 'Projection':
         page_projection()
+    elif page == 'Separation':
+        page_separation(st.session_state, when, rentals_shown='Rentals' in PAGES.values())
     elif page == 'Independence':
         independence_page.page_independence(independence_inputs())
     else:

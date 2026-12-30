@@ -1,0 +1,39 @@
+{
+  "id": "separation",
+  "subdomain": "separation",
+  "browser_title": "Divorce et séparation · FinancYou",
+  "tagline": "Divorce et séparation",
+  "pages": [
+    {"page": "Home", "label": "Accueil"},
+    {"page": "Profile", "label": "Profil"},
+    {"page": "Budget", "label": "Budget"},
+    {"page": "Separation", "label": "Séparation"},
+    {"page": "Holdings", "label": "Épargne"},
+    {"page": "Projects", "label": "Projets"},
+    {"page": "Projection", "label": "Votre réponse"}
+  ],
+  "result_page": "Projection",
+  "result": {
+    "title": "Votre patrimoine après la séparation",
+    "eyebrow": "Votre réponse",
+    "lead": "Ce que vous gardez au partage, ce que vous pourrez encore épargner, et ce que cela devient avec les années.",
+    "first": "divorce"
+  },
+  "home": {
+    "title": "Que devient votre patrimoine après une séparation ?",
+    "eyebrow": "Divorce et séparation",
+    "lead": "Votre part du logement et de l'épargne, votre nouveau budget et votre patrimoine à la retraite, après impôts et frais, sur des scénarios économiques simulés.",
+    "steps": [
+      {"page": "Profile", "title": "Profil", "text": "Votre âge et votre retraite."},
+      {"page": "Budget", "title": "Budget", "text": "Le budget du couple aujourd'hui : c'est le point de départ."},
+      {"page": "Separation", "title": "Séparation", "text": "La date, le partage, le logement et les enfants."},
+      {"page": "Holdings", "title": "Épargne", "text": "Facultatif. Ce que le couple a déjà placé."},
+      {"page": "Projects", "title": "Projets", "text": "Facultatif. Vos grandes dépenses à venir."},
+      {"page": "Projection", "title": "Votre réponse", "text": "Ce que la séparation change, puis votre patrimoine année par année."}
+    ],
+    "examples_note": "L'exemple suit un couple marié fictif, propriétaire, avec deux enfants en résidence alternée après le divorce. Le calcul vaut pour un couple marié ou pacsé."
+  },
+  "examples": [
+    {"id": "separation", "label": "Essayer avec un exemple"}
+  ]
+}

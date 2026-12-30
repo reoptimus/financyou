@@ -1,0 +1,81 @@
+{
+  "format": "financyou-saisie/1",
+  "form": {
+    "age": 42,
+    "retirement_age": 64,
+    "couple": true,
+    "max_equity": null,
+    "min_bond": null
+  },
+  "holdings": [
+    {
+      "placement": "pea_actions",
+      "value": 45000.0,
+      "contributions": 33000.0,
+      "years_held": 8.0
+    },
+    {
+      "placement": "av_fonds_euros",
+      "value": 35000.0,
+      "contributions": 30000.0,
+      "years_held": 9.0
+    }
+  ],
+  "projects": [],
+  "available_savings": 10000.0,
+  "budget": {
+    "earners": [
+      {
+        "taxable_income": 46000.0,
+        "annual_growth": 0.005,
+        "retirement_year": null,
+        "replacement_rate": null
+      },
+      {
+        "taxable_income": 34000.0,
+        "annual_growth": 0.005,
+        "retirement_year": null,
+        "replacement_rate": null
+      }
+    ],
+    "rent": 0.0,
+    "home": {
+      "owner": true,
+      "value": 340000.0,
+      "loan": {
+        "annual_payment": 14400.0,
+        "rate": 0.018,
+        "years_left": 15
+      }
+    },
+    "dependent_years": [
+      12,
+      15
+    ],
+    "children_ages": [
+      11,
+      8
+    ],
+    "children_end_age": 23,
+    "future_children": [],
+    "childcare_cost": null,
+    "expenses_follow_income": false,
+    "current_expenses": 40000.0
+  },
+  "loans": [],
+  "properties": [],
+  "work_changes": [],
+  "rental_regime": "micro_foncier",
+  "divorce": {
+    "year": 2,
+    "savings_share": 0.5,
+    "home_share": 0.5,
+    "keeps_home": false,
+    "rent": 13200.0,
+    "children_residence": "shared",
+    "child_support": 0.0,
+    "compensatory_payment": 0.0,
+    "loans_share": 0.5,
+    "buyout_loan": null
+  }
+}

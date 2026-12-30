@@ -15,6 +15,7 @@
     {"page": "Independence", "label": "Indépendance"}
   ],
   "result_page": "Projection",
+  "result": null,
   "home": {
     "title": "Votre patrimoine, projeté après frais et impôts",
     "eyebrow": "Projection patrimoniale",

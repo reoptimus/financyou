@@ -68,6 +68,9 @@ def validate_site(site: Mapping[str, Any], name: str) -> None:
         # Sans profil ni budget, aucun calcul n'est possible.
         needed = {'Profile', 'Budget', site['result_page'], *(s['page'] for s in
                                                               site['home']['steps'])}
+        if site['result'] is not None:
+            # Un résultat qui commence par le divorce demande la page où le saisir.
+            needed |= {'Projection', 'Separation'}
         if missing := sorted(needed - set(pages)):
             problems.append(f"pages : il manque {', '.join(missing)}")
     if problems:
