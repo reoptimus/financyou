@@ -64,6 +64,15 @@ rechargée. Dans les compteurs et chez Brevo, sa version est `i`. Elle va dans l
 dossier de son sous-domaine, avec son propre `financyou-config.php` à côté de ce
 dossier : `collecte.php` n'accepte que l'adresse écrite dans ses réglages.
 
+## Site spécialisé : Séparation
+
+```bash
+python -m landing.build --site separation        # écrit outputs/landing-separation
+python -m landing.separation_figures             # après un changement voulu du moteur
+```
+
+Même fonctionnement que la page Indépendance financière ; sa version est `s`.
+
 ## Mise en ligne : OVHcloud et Brevo
 
 Sans `--site-url`, la construction donne un aperçu : pages cachées aux moteurs de
