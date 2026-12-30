@@ -306,7 +306,10 @@ def render_sidebar():
             "<script>const d = window.parent.document;"
             "const m = d.querySelector('[data-testid=\"stMain\"]');"
             "if (m) m.scrollTo(0, 0);"
-            "const b = d.querySelector('.st-key-fy_nav button[kind=\"primary\"]');"
+            # Streamlit double, caché, chaque bouton qui a une aide au survol : on prend
+            # celui qui occupe une place à l'écran.
+            "const b = [...d.querySelectorAll('.st-key-fy_nav button[kind=\"primary\"]')]"
+            ".find(x => x.offsetWidth);"
             "if (b) b.scrollIntoView({inline: 'center', block: 'nearest'});</script>"
             # Le nom de la page change le contenu, donc relance le script.
             f"<!-- {st.session_state.get('page', 'Home')} -->",
