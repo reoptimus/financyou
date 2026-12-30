@@ -26,6 +26,7 @@ ne couvre pas les données de tiers : chacune garde la sienne.
 |---|---|---|
 | Courbes des taux sans risque EIOPA (avril 2018, septembre 2026) | `investment_calculator/yield_curves/eiopa-fr-*.json`, `market_data/eiopa/EIOPA_RFR_20260930_spot_no_VA_FR.csv`, `legacy/excel_files/EIOPA_avril_2018_FRANCE.xlsx` | Les conditions de réutilisation affichées sur le site de l'EIOPA n'ont pas été lues pour ce document. Publication gratuite et largement reprise (paquet R `eiopaR`), mais la mention exacte reste à vérifier. |
 | Catalogue de placements (frais moyens) | `investment_calculator/placement_catalogs/fr-2026.json` | Moyennes citées depuis le rapport OPEF 2026 (CCSF, Banque de France) et des articles de presse. Ce sont des chiffres cités avec leur source : *a priori* sans obstacle, à confirmer. |
+| Émissions financées par l'épargne | `investment_calculator/financed_emissions/fr-2026.json` | Quelques valeurs citées depuis des rapports publics, dont deux chiffres de MSCI et deux d'Euronext (données ISS ESG). Aucun fichier de données n'est repris. Les conditions d'utilisation de MSCI et d'Euronext n'ont pas été lues : à vérifier. |
 | Corrélations d'Ahlgrim | `legacy/excel_files/Corr_ResidAhlgrim_V2.xlsx` | Valeurs d'article, à citer ; aucune restriction attendue. |
 | Rendements par note de crédit | `legacy/excel_files/Yields_CBond_20191216.xlsx` | Source non indiquée dans le fichier. |
 | Répartition d'actifs des assureurs 2018 | `legacy/excel_files/Repartition_Actif_Ass_2018_20200106.xlsx` | Source non indiquée (peut-être une publication ACPR ou FFA). |

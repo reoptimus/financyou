@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reoptimus/financyou/schemas/financed_emissions-0.1.json",
+  "title": "Émissions financées par l'épargne",
+  "description": "kg de CO2 équivalent par an pour 1 000 € placés, par émetteur, et émetteurs de chaque placement. Voir docs/adr/0016.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "country",
+    "placement_catalog",
+    "status",
+    "validation",
+    "sources",
+    "known_gaps",
+    "issuers",
+    "placements"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z]{2}-\\d{4}$"
+    },
+    "country": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$"
+    },
+    "placement_catalog": {
+      "type": "string",
+      "description": "Catalogue dont les placements sont décrits ici."
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "validated"
+      ]
+    },
+    "validation": {
+      "type": "object",
+      "required": [
+        "validated_by",
+        "validated_on"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "validated_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validated_on": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "label",
+          "url",
+          "consulted_on",
+          "covers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "consulted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "covers": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "known_gaps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "issuers": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "group",
+          "direct_kg_per_1000_eur",
+          "with_scope3_kg_per_1000_eur",
+          "scope3_status",
+          "direct_range"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "states",
+              "companies",
+              "real_estate",
+              "public_bank"
+            ],
+            "description": "Ligne de l'écran. Deux groupes ne s'additionnent jamais."
+          },
+          "direct_kg_per_1000_eur": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Scopes 1 et 2 ; pour un État, émissions produites dans le pays."
+          },
+          "with_scope3_kg_per_1000_eur": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Scopes 1 à 3 ; null si scope3_status n'est pas published."
+          },
+          "scope3_status": {
+            "enum": [
+              "published",
+              "not_published",
+              "not_applicable"
+            ]
+          },
+          "direct_range": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "low",
+                  "high"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "low": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "high": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            ],
+            "description": "Étendue des valeurs directes relevées dans les sources."
+          }
+        }
+      }
+    },
+    "placements": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "issuers",
+          "uncounted_share"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "issuers": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "description": "Part de chaque émetteur dans le placement."
+          },
+          "uncounted_share": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Part sans facteur, déclarée non calculée."
+          }
+        }
+      }
+    }
+  }
+}
