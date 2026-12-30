@@ -117,6 +117,7 @@ def plan_tranches(
     heirs: HeirsSetup | None = None,
     scenario_inflows: pd.DataFrame | None = None,
     savings_draws: Sequence[float] | np.ndarray | None = None,
+    settlements: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """
     Plan de placement par tranches, projeté scénario par scénario (ADR 0003) :
@@ -168,6 +169,11 @@ def plan_tranches(
     positive, et ces montants sont prélevés sur le capital placé comme un
     reste à charge, sans frais d'entrée, selon la répartition de la durée
     restante (et non sur les placements détenus).
+
+    ``settlements`` (même forme que ``scenario_inflows``) : au divorce, écart de
+    chaque scénario au partage médian du logement, que ``projects`` compte déjà
+    (ADR 0013). Placé ou prélevé comme une somme propre au scénario, il a sa ligne
+    dans la cascade et n'entre ni dans ``inflows`` ni dans ``outflows``.
 
     Raises:
         ValueError: projets non financés (capital négatif), épargne existante
@@ -225,9 +231,10 @@ def plan_tranches(
     ids = list(dict.fromkeys(gross.sort_index().index.get_level_values(0)))
     index = price_index(scenarios, ids, horizon)
     family, received, paid = _scenario_inflows(scenario_inflows, ids, index, horizon)
+    settled, _, _ = _scenario_inflows(settlements, ids, index, horizon)
     drawn = np.asarray(savings_draws if savings_draws is not None else [], dtype=float)
     draws = {t: -float(a) * index[:, t] for t, a in enumerate(drawn) if a > 0}
-    inflows = merge_flows(family, draws)
+    inflows = merge_flows(family, draws, settled)
     horizons = sorted(set(plan_horizons(tranches))
                       | {horizon - year for year in inflows if year < horizon})
     net = build_net_returns(gross, catalog, profile, horizons)
@@ -292,7 +299,7 @@ def plan_tranches(
     without_fees = build_gross_placements(scenarios, catalog, with_fees=False)[gross.columns]
     waterfall = tranche_waterfall(
         gross, without_fees, catalog, profile, tranches, weights, holdings, own,
-        scenario_inflows=family, savings_draws=draws,
+        scenario_inflows=family, savings_draws=draws, settlements=settled,
     )
     rates = internal_rates_of_return(simulation, tranches, holdings)
     defined = rates[~np.isnan(rates)]
@@ -348,6 +355,8 @@ def plan_tranches(
         'excluded_placements': excluded,
         'inflows': received,
         'outflows': paid,
+        # Années où une somme propre à chaque scénario arrive ou part (ADR 0009).
+        'inflow_years': sorted(family),
         'savings_draws': np.asarray(savings_draws if savings_draws is not None else [],
                                     dtype=float),
         # Entrées de l'optimisation, pour tracer la frontière de chaque durée.

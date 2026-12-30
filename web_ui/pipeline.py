@@ -30,6 +30,16 @@ from investment_calculator.modules.consumption_units import (
     household_units,
     load_consumption_scale,
 )
+from investment_calculator.modules.divorce import (
+    DIVORCE_GAPS,
+    Divorce,
+    DivorceRules,
+    budget_after_divorce,
+    buyout_loan,
+    home_settlement,
+    load_divorce_rules,
+    parse_divorce,
+)
 from investment_calculator.modules.estate_tax import (
     load_death_social_contributions,
     load_inheritance_rules,
@@ -63,6 +73,7 @@ from investment_calculator.modules.longevity import (
     draw_death_ages,
 )
 from investment_calculator.modules.placement_plan import profile_holdings
+from investment_calculator.modules.purchasing_power import price_index
 from investment_calculator.modules.rental_property import KNOWN_GAPS as RENTAL_GAPS
 from investment_calculator.modules.rental_property import (
     RentalProperty,
@@ -247,6 +258,129 @@ def build_budget(
         wealth_driven=wealth_driven,
     )
     return table
+
+
+SUPPORT_GAP = "Les pensions alimentaires"
+"""Début de la lacune du budget que le calcul d'un divorce comble."""
+
+
+def divorce_of(budget: Mapping[str, Any] | None) -> Divorce | None:
+    """
+    Divorce saisi (``budget['divorce']``), ou ``None``.
+
+    Raises:
+        ValueError, NotImplementedError: foyer d'un seul adulte, ou saisie que le
+            calcul d'un divorce ne sait pas encore traiter.
+    """
+    if budget is None or not budget.get('divorce'):
+        return None
+    if len(budget['earners']) != 2:
+        raise ValueError(
+            "Divorce saisi pour un foyer d'un seul adulte : cochez l'imposition en couple "
+            "(page Profil) et saisissez les deux revenus (page Budget), ou retirez le "
+            "divorce de la page Projets."
+        )
+    if budget.get('properties'):
+        raise NotImplementedError(
+            "Divorce avec des biens loués : leur partage n'est pas encore calculé. Retirez "
+            "les biens de la page Locatif, ou le divorce de la page Projets."
+        )
+    if budget.get('expenses_follow_wealth'):
+        raise NotImplementedError(
+            "Divorce avec des dépenses qui suivent le patrimoine : ce cas n'est pas encore "
+            "calculé. Choisissez à la page Budget des dépenses constantes, ou qui suivent "
+            "vos revenus."
+        )
+    if budget.get('dependent_years') and not budget.get('children_ages'):
+        raise ValueError(
+            "Divorce avec des enfants dont l'âge manque : enregistrez de nouveau la page "
+            "Budget, qui le demande."
+        )
+    divorce = parse_divorce(budget['divorce'])
+    home = budget.get('home') or {}
+    if divorce.keeps_home and not home.get('owner'):
+        raise ValueError(
+            "Divorce où vous gardez le logement, alors que le foyer est locataire : corrigez "
+            "le logement (page Budget) ou le divorce (page Projets)."
+        )
+    return divorce
+
+
+def divorced_budget(
+    couple: pd.DataFrame, budget: Mapping[str, Any], divorce: Divorce, rules: DivorceRules, *,
+    catalog: PlacementCatalog, inflation: float,
+    care_home_costs: Sequence[Sequence[float] | np.ndarray] = (),
+) -> pd.DataFrame:
+    """
+    Budget du couple jusqu'au divorce, puis de l'adulte 1 seul
+    (:func:`divorce.budget_after_divorce`), à partir de la saisie.
+    """
+    row = budget['earners'][0]
+    earner = Earner(
+        float(row['taxable_income']), float(row['annual_growth']),
+        None if row.get('retirement_year') is None else int(row['retirement_year']),
+        None if row.get('replacement_rate') is None else float(row['replacement_rate']),
+        work_changes_by_earner(budget.get('work_changes', []), len(budget['earners']))[0],
+    )
+    end_age = budget.get('children_end_age')
+    ratio = budget.get('retirement_expenses_ratio')
+    return budget_after_divorce(
+        couple, catalog.regime, rules, divorce, earner, scale=load_consumption_scale(),
+        couple_units_0=budget_units(budget, len(couple) - 1)[0],
+        child_ages=budget_child_ages(budget),
+        child_end_age=None if end_age is None else int(end_age),
+        childcare_cost=float(budget.get('childcare_cost') or 0.0),
+        home_loan=home_loan(budget.get('home')),
+        other_loans=[Loan(str(c['name']), float(c['annual_payment']), float(c['rate']),
+                          int(c['years_left'])) for c in budget.get('loans', [])],
+        expenses_follow_income=bool(budget['expenses_follow_income']),
+        retirement_expenses_ratio=None if ratio is None else float(ratio),
+        inflation=inflation, care_home_costs=care_home_costs,
+    )
+
+
+def divorce_settlement(
+    budget: Mapping[str, Any], divorce: Divorce, rules: DivorceRules,
+    scenarios: pd.DataFrame, horizon: int, inflation: float,
+) -> tuple[list[Project], pd.DataFrame | None, np.ndarray | None, float]:
+    """
+    Sommes versées ou reçues l'année du divorce : prestation compensatoire et
+    partage du logement.
+
+    Le partage du logement dépend du prix atteint dans chaque scénario : sa
+    médiane est un flux certain de la courbe de capital, l'écart de chaque
+    scénario à cette médiane s'y ajoute (:func:`plan_tranches`,
+    ``scenario_inflows``). Chaque scénario compte ainsi son propre montant.
+
+    Returns:
+        Les flux certains (projets, recettes en négatif), les écarts par
+        scénario (``None`` sans logement), le partage du logement par scénario, en
+        euros d'aujourd'hui, et la somme empruntée pour racheter le logement, en
+        euros de l'année du divorce : elle n'est alors pas un flux certain, ses
+        annuités sont au budget.
+    """
+    projects = []
+    if divorce.compensatory_payment:
+        projects.append(Project("Prestation compensatoire", divorce.year,
+                                -divorce.compensatory_payment, 0.0, 0, inflation=inflation))
+    home = budget.get('home') or {}
+    if not home.get('owner'):
+        return projects, None, None, 0.0
+    ids = np.sort(scenarios['scenario_id'].unique())
+    nominal = home_settlement(home_net_values(home, scenarios, horizon)[:, divorce.year],
+                              divorce, rules)
+    level = price_index(scenarios, list(ids), horizon)[:, divorce.year]
+    settlement = nominal / level
+    middle = float(np.median(settlement))
+    name = ("Rachat de la part du logement (divorce)" if divorce.keeps_home
+            else "Partage du logement (divorce)")
+    certain = middle * (1 + inflation) ** divorce.year
+    borrowed = max(-certain, 0.0) if divorce.buyout_rate is not None else 0.0
+    if not borrowed:
+        projects.append(Project(name, divorce.year, -middle, 0.0, 0, inflation=inflation))
+    gaps = pd.DataFrame({'year': divorce.year, 'amount': (nominal - certain) / level},
+                        index=pd.Index(ids, name='scenario_id'))
+    return projects, gaps, settlement, borrowed
 
 
 def net_wealth_today(budget: Mapping[str, Any], financial_wealth: float) -> float:
@@ -637,7 +771,14 @@ def real_estate_paths(
         return None
     total = property_net_values(budget, scenarios, horizon, inflation, valuation)
     if home and owner:
-        total = total + home_net_values(home, scenarios, horizon)
+        own = home_net_values(home, scenarios, horizon)
+        divorce = divorce_of(budget)
+        if divorce is not None:
+            # Sa part avant le divorce ; ensuite la maison entière, ou rien.
+            own[:, :divorce.year] *= divorce.home_share
+            if not divorce.keeps_home:
+                own[:, divorce.year:] = 0.0
+        total = total + own
     ids = np.sort(scenarios['scenario_id'].unique())
     return pd.DataFrame(total, index=ids)
 
@@ -777,6 +918,16 @@ def budget_marginal_rate(budget: Mapping[str, Any], *, catalog: PlacementCatalog
     shares = household_shares(catalog.regime, adults=len(earners), dependents=dependents)
     income = sum(float(e['taxable_income']) for e in earners)
     return marginal_rate(catalog.regime, income, shares)
+
+
+def _household_amounts(plan: dict[str, Any], household: np.ndarray) -> None:
+    """
+    Montants à placer chaque année ramenés à ceux du couple avant le divorce : le
+    plan est calculé sur la part de l'utilisateur, mais c'est toute l'épargne du
+    couple qui est à placer aujourd'hui.
+    """
+    plan['amounts'] = plan['amounts'].div(household, axis=0)
+    plan['unplaced'] = plan['unplaced'] / household
 
 
 def withdrawal_funding(
@@ -1010,7 +1161,9 @@ def run_projection(
         )
     personal = profile_config['user_profile']['personal_info']
     if personal.get('death_age') is not None and budget is not None:
-        working = [k + 1 for k, earner in enumerate(budget['earners'])
+        # Après un divorce, seul le revenu de l'adulte 1 compte jusqu'au bout.
+        lasting = budget['earners'][:1] if budget.get('divorce') else budget['earners']
+        working = [k + 1 for k, earner in enumerate(lasting)
                    if earner.get('retirement_year') is None
                    or int(earner['retirement_year']) >= horizon]
         if working:
@@ -1057,6 +1210,13 @@ def run_projection(
         # de l'âge d'entrée saisi jusqu'à l'âge de prudence, la fin du plan.
         projects = [replace(p, duration_years=horizon - p.start_year)
                     if p.care_home and p.start_year < horizon else p for p in projects]
+    divorce = divorce_of(budget)
+    divorce_rules = None if divorce is None else load_divorce_rules(catalog.regime)
+    if divorce is not None and shortfall_years:
+        raise NotImplementedError(
+            "Vue partagée d'une projection avec un divorce : ce cas n'est pas encore calculé. "
+            "Retirez le divorce de la page Projets pour partager votre projection."
+        )
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
     holdings = profile_holdings(profile_results['validated_profile'])
     results: dict[str, Any] = {
@@ -1065,6 +1225,8 @@ def run_projection(
         'catalog': catalog.id,
         'contributions_source': 'profile',
     }
+    buyout_debt = np.zeros(horizon + 1)
+    gaps_by_scenario: pd.DataFrame | None = None
     if budget is not None:
         # Sans versements au profil, aucune épargne actuelle n'est connue : le
         # budget exige alors ses dépenses courantes.
@@ -1079,7 +1241,25 @@ def run_projection(
         table = build_budget(budget, catalog=catalog, horizon=horizon,
                              annual_savings_now=float(flows[0]) if has_schedule else None,
                              inflation=inflation, care_home_costs=stays, wealth_driven=rule)
-        gaps = (BUDGET_GAPS + list(load_consumption_scale().known_gaps)
+        if divorce is not None and divorce_rules is not None:
+            couple_table = table
+            table = divorced_budget(table, budget, divorce, divorce_rules, catalog=catalog,
+                                    inflation=inflation, care_home_costs=stays)
+            settlement, gaps_by_scenario, home_shares, borrowed = divorce_settlement(
+                budget, divorce, divorce_rules, scenario_results['scenarios'], horizon,
+                inflation)
+            if borrowed:
+                # Annuités au budget dès l'année du divorce ; capital restant dû
+                # retranché de la valeur du logement.
+                schedule = loan_schedule(buyout_loan(divorce, borrowed), horizon)
+                late = slice(divorce.year, None)
+                years_after = horizon + 1 - divorce.year
+                payment = (schedule['interest'] + schedule['principal']).to_numpy()[:years_after]
+                table.loc[late, 'loan_payments'] += payment
+                table.loc[late, 'free_savings'] -= payment
+                buyout_debt[late] = schedule['outstanding'].to_numpy()[:years_after]
+        known = [g for g in BUDGET_GAPS if divorce is None or not g.startswith(SUPPORT_GAP)]
+        gaps = (known + list(load_consumption_scale().known_gaps)
                 + (RENTAL_GAPS if budget.get('properties') else [])
                 + (WEALTH_DRIVEN_GAPS if rule is not None else []))
         if stays:
@@ -1099,9 +1279,32 @@ def run_projection(
             budget_results['home_equity'] = home_equity_bands(
                 home, scenario_results['scenarios'], horizon
             )
+            if divorce is not None and not divorce.keeps_home:
+                budget_results['home_equity'].loc[divorce.year:] = 0.0
+            budget_results['home_equity'] = budget_results['home_equity'].sub(buyout_debt, axis=0)
         results['budget'] = budget_results
         results['contributions_source'] = 'budget'
         flows = table['free_savings'].to_numpy(dtype=float)
+    household = np.ones(horizon + 1)
+    if divorce is not None and divorce_rules is not None and budget is not None:
+        # Tout ce qui précède le divorce est compté à la part de l'utilisateur : le
+        # calcul est linéaire dans les versements, il garde donc dans chaque scénario
+        # cette part exacte de la valeur atteinte (ADR 0013).
+        factor = divorce.savings_factor(divorce_rules)
+        household[:divorce.year] = factor
+        flows = flows * household
+        available_savings = (available_savings or 0.0) * factor
+        holdings = tuple(replace(h, value=h.value * factor,
+                                 contributions=h.contributions * factor) for h in holdings)
+        projects = [replace(p, share_until=divorce.year, early_share=factor)
+                    for p in projects] + settlement
+        couple = False
+        results['divorce'] = {
+            'year': divorce.year, 'factor': factor, 'keeps_home': divorce.keeps_home,
+            'home_settlement': home_shares, 'borrowed': borrowed,
+            'couple_budget': couple_table,
+            'inflation': inflation,
+        }
     # Projection jusqu'au décès : retraits et versements comparés en euros
     # d'aujourd'hui, rendement réel nul (ADR 0007, choix de seb du 2026-12-10).
     real = inflation if personal.get('death_age') is not None else None
@@ -1131,6 +1334,8 @@ def run_projection(
             "les projets, apports ou années d'épargne négative du budget ne sont pas "
             "financés. Indiquez l'épargne déjà disponible pour les financer (page "
             "Projets), ou réduisez ces dépenses."
+            + ("" if divorce is None else
+               " Avec un divorce, ces montants portent sur votre part de l'épargne.")
             + ("" if real is None else
                " Après la retraite, une année où les dépenses dépassent les pensions "
                "puise dans le capital. Versements et retraits sont comparés en euros "
@@ -1150,17 +1355,22 @@ def run_projection(
         for holding in holdings:
             wrapper = str(catalog.placement(holding.placement_id)['wrapper'])
             existing[wrapper] = existing.get(wrapper, 0.0) + holding.contributions
+        estate = None if budget is None else real_estate_at_horizon(
+            budget, scenario_results['scenarios'], horizon, inflation,
+            scenario_results.get('valuation'))
+        if estate is not None:
+            estate = estate - buyout_debt[horizon]
         setup = HeirsSetup(
             children=heirs, parents=2 if couple else 1, age=int(personal['age']),
             rules=load_inheritance_rules(catalog.regime),
             social=load_death_social_contributions(catalog.regime), existing_premiums=existing,
-            real_estate=(None if budget is None else real_estate_at_horizon(
-                budget, scenario_results['scenarios'], horizon, inflation,
-                scenario_results.get('valuation'))),
+            real_estate=estate,
         )
     estate_paths = (None if setup is None or budget is None or not random_death
                     else real_estate_paths(budget, scenario_results['scenarios'], horizon,
                                            inflation, scenario_results.get('valuation')))
+    if estate_paths is not None:
+        estate_paths = estate_paths - buyout_debt
     constraints = profile_results['validated_profile']['constraints']
     n_batches = resampling_batches(num_scenarios)
     plan = plan_tranches(
@@ -1172,12 +1382,15 @@ def run_projection(
         glide_path=load_glide_path() if retirement_profile else None,
         risk_profile=retirement_profile, todays_euros_inflation=real,
         heirs=setup, scenario_inflows=scenario_inflows,
-        savings_draws=draws if apports else None,
+        savings_draws=draws if apports else None, settlements=gaps_by_scenario,
     )
     if apports:
         plan['known_gaps'] = [*plan['known_gaps'], SAVINGS_DRAWS_GAP.format(
             total=f"{draws.sum():,.0f}".replace(',', '\u202f'),
             first=int(np.flatnonzero(draws)[0]) + int(personal['age']))]
+    if divorce is not None:
+        plan['known_gaps'] = [*plan['known_gaps'], *DIVORCE_GAPS]
+        _household_amounts(plan, household)
     results['plan'] = plan
     results['resampling_batches'] = n_batches
     # Un projet qui déborde l'horizon n'est compté que jusqu'à l'horizon : on le
@@ -1188,12 +1401,26 @@ def run_projection(
     results['funding'] = withdrawal_funding(
         plan['statistics']['withdrawals'], projects, flows, plan['funding']
     )
-    results['wealth_bands'] = wealth_bands(plan['value_paths'])
-    results['paid_in'] = paid_in(plan['capital'], holdings)
+    if divorce is not None:
+        # Avant le divorce, un retrait est celui du couple, non de la seule part gardée.
+        shares = household[results['funding']['year'].to_numpy(dtype=int)]
+        for column in ('amount', 'median_surplus'):
+            results['funding'][column] /= shares
+    # Avant un divorce, le patrimoine affiché est celui du couple. Une somme propre
+    # à l'utilisateur reçue avant (héritage) n'est pas au couple : on montre alors
+    # sa seule part, d'un bout à l'autre.
+    shown = np.ones(horizon + 1)
+    if divorce is not None:
+        early = [y for y in plan['inflow_years'] if y < divorce.year]
+        if not early:
+            shown = household
+        results['divorce']['shows_household'] = not early
+    results['wealth_bands'] = wealth_bands(plan['value_paths'] / shown)
+    results['paid_in'] = paid_in(plan['capital'], holdings) / shown
     todays = plan['todays_euros']
     results['todays_euros'] = {
-        'wealth_bands': wealth_bands(todays['value_paths']),
-        'paid_in': pd.Series(todays['paid_in'], index=results['paid_in'].index,
+        'wealth_bands': wealth_bands(todays['value_paths'] / shown),
+        'paid_in': pd.Series(todays['paid_in'] / shown, index=results['paid_in'].index,
                              name='paid_in'),
     }
     results['capital_timeline'] = timeline
