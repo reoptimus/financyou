@@ -48,7 +48,7 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
-from web_ui import assistant_page, carbon_page, independence_page
+from web_ui import assistant_page, carbon_page, independence_page, savings_carbon
 from web_ui.access import require_password
 from web_ui.carbon_view import carbon_project, factors_for
 from web_ui.divorce_page import display_divorce, page_separation, render_divorce
@@ -325,6 +325,17 @@ def render_sidebar():
 def carbon_factors():
     """Facteurs d'émission du pays choisi, ``None`` si aucun n'est validé."""
     return factors_for(load_placement_catalog(st.session_state.catalog_id).regime.country_code)
+
+
+def display_carbon_counters(horizon, factors):
+    """Le compteur du foyer, puis celui de l'épargne si ses données sont validées (ADR 0017)."""
+    catalog = load_placement_catalog(st.session_state.catalog_id)
+    financed = savings_carbon.financed_for(catalog.regime.country_code)
+    carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
+                               horizon=horizon, factors=factors,
+                               savings_below=financed is not None)
+    if financed is not None:
+        savings_carbon.display_savings_carbon(st.session_state.holdings, catalog, financed)
 
 
 def catalog_label(catalog_id):
@@ -1393,8 +1404,7 @@ def display_results(results):
         if factors is None:
             st.info(carbon_page.NO_FACTORS)
         else:
-            carbon_page.display_carbon(carbon, st.session_state.projects, horizon=horizon,
-                                       factors=factors)
+            display_carbon_counters(horizon, factors)
         st.markdown("### Et votre patrimoine")
     text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
@@ -1492,8 +1502,7 @@ def display_results(results):
             display_budget(results['budget'])
     if "Carbone" in tabs:
         with tabs["Carbone"]:
-            carbon_page.display_carbon(carbon, st.session_state.projects,
-                                       horizon=horizon, factors=factors)
+            display_carbon_counters(horizon, factors)
     if "Et si…" in tabs:
         with tabs["Et si…"]:
             display_what_if(results)
