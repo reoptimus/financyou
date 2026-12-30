@@ -48,7 +48,7 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
-from web_ui import assistant_page, carbon_page
+from web_ui import assistant_page, carbon_page, independence_page
 from web_ui.access import require_password
 from web_ui.carbon_view import carbon_project, factors_for
 from web_ui.example_story import example_story
@@ -146,6 +146,7 @@ PAGES = {
     "Projets": "Projects",
     "Locatif": "Rentals",
     "Projection": "Projection",
+    "Indépendance": "Independence",
 }
 # L'assistant de saisie, derrière FINANCYOU_ASSISTANT=1, juste après l'accueil.
 if assistant_page.enabled():
@@ -261,7 +262,7 @@ def render_next_step():
     """
     order = list(PAGES.values())
     page = st.session_state.get('page', 'Home')
-    if page in ('Home', 'Assistant', 'Projection'):
+    if page in ('Home', 'Assistant', order[-1]):
         return
     following = order[order.index(page) + 1]
     label = next(name for name, target in PAGES.items() if target == following)
@@ -2519,6 +2520,22 @@ def _budget_with_loans():
             'rental_regime': st.session_state.rental_regime}
 
 
+def independence_inputs():
+    """Ce que la page Indépendance lit de la saisie ; ``None`` sans profil ou sans budget."""
+    form, budget = st.session_state.form, _budget_with_loans()
+    if form is None or budget is None:
+        return None
+    return independence_page.IndependenceInputs(
+        form=form, budget=budget, holdings=st.session_state.holdings,
+        projects=build_projects(st.session_state.projects),
+        available_savings=st.session_state.available_savings,
+        risk_aversion=risk_aversion(st.session_state.risk)[0],
+        retirement_profile=(st.session_state.risk or {}).get('retirement_profile'),
+        num_scenarios=st.session_state.num_scenarios, catalog_id=st.session_state.catalog_id,
+        fingerprint=inputs_fingerprint(),
+    )
+
+
 def inputs_fingerprint():
     """
     Empreinte de tout ce qui entre dans le calcul : la saisie, telle qu'on la
@@ -2825,6 +2842,8 @@ def main():
         page_rentals()
     elif page == 'Projection':
         page_projection()
+    elif page == 'Independence':
+        independence_page.page_independence(independence_inputs())
     else:
         page_home()
     render_next_step()
