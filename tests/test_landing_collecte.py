@@ -114,9 +114,9 @@ def _signup(email: str = "prenom@exemple.fr", **more: Any) -> dict[str, Any]:
 
 
 def test_les_visites_sont_comptees_par_version(collector: Collector) -> None:
-    for variant in "aab":
+    for variant in "aabi":
         assert collector.post({'event': 'visit', 'variant': variant}) == 200
-    assert collector.counts() == {('visit', 'a'): 2, ('visit', 'b'): 1}
+    assert collector.counts() == {('visit', 'a'): 2, ('visit', 'b'): 1, ('visit', 'i'): 1}
     assert collector.received == []
 
 

@@ -1,0 +1,59 @@
+{
+  "format": "financyou-saisie/1",
+  "form": {
+    "age": 38,
+    "retirement_age": 64,
+    "couple": true,
+    "max_equity": null,
+    "min_bond": null
+  },
+  "holdings": [
+    {
+      "placement": "pea_actions",
+      "value": 90000.0,
+      "contributions": 65000.0,
+      "years_held": 9.0
+    },
+    {
+      "placement": "av_fonds_euros",
+      "value": 40000.0,
+      "contributions": 35000.0,
+      "years_held": 8.0
+    }
+  ],
+  "projects": [],
+  "available_savings": 10000.0,
+  "budget": {
+    "earners": [
+      {
+        "taxable_income": 44000.0,
+        "annual_growth": 0.005,
+        "retirement_year": 26,
+        "replacement_rate": 0.55
+      },
+      {
+        "taxable_income": 36000.0,
+        "annual_growth": 0.005,
+        "retirement_year": 26,
+        "replacement_rate": 0.55
+      }
+    ],
+    "rent": 10800.0,
+    "home": {
+      "owner": false,
+      "value": null,
+      "loan": null
+    },
+    "dependent_years": [],
+    "children_ages": [],
+    "children_end_age": null,
+    "future_children": [],
+    "childcare_cost": null,
+    "expenses_follow_income": false,
+    "current_expenses": 30000.0
+  },
+  "loans": [],
+  "properties": [],
+  "work_changes": [],
+  "rental_regime": "micro_foncier"
+}

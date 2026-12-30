@@ -1184,7 +1184,7 @@ def run_projection(
             "donnez une durée commune au moins égale à la plus longue des projections."
         )
     generated = horizon if scenario_years is None else int(scenario_years)
-    scenario_results = scenario_generator.ScenarioGenerator(random_seed=42).generate({
+    scenario_results = scenario_generator.generate_scenarios({
         'num_scenarios': num_scenarios,
         'time_horizon': generated,
         'timestep': 1.0,
@@ -1194,7 +1194,7 @@ def run_projection(
         # Scénario macro « Et si… » (chantier GSE, phase C) : mêmes tirages que
         # le central, chocs décalés par conditionnement gaussien.
         'macro_scenario': macro_scenario,
-    })
+    }, random_seed=42)
     if generated != horizon:
         scenario_results = scenario_generator.truncate_scenarios(scenario_results, horizon)
     profile_results = user_profile.UserProfileManager().process(profile_config)

@@ -42,7 +42,8 @@ from web_ui.theme import (
     page_header,
 )
 
-__all__ = ["IndependenceInputs", "answer_text", "condition_rows", "page_independence"]
+__all__ = ["IndependenceInputs", "answer_text", "calculate_example", "condition_rows",
+           "page_independence"]
 
 STATE = 'independence'
 OUT_OF_REACH = "Hors d'atteinte par ce seul moyen"
@@ -88,18 +89,25 @@ def page_independence(inputs: IndependenceInputs | None) -> None:
     _display(stored['plan'], stored['success'], stored['level'])
 
 
+def suggested_end_age(inputs: IndependenceInputs) -> int | None:
+    """Âge de fin proposé : celui du Profil, sinon un âge prudent d'après l'Insee."""
+    age = int(inputs.form['age'])
+    suggested = inputs.form.get('death_age') or prudence_age(
+        age, couple=bool(inputs.form.get('couple')))
+    lowest = age + last_stop_year(inputs.form, inputs.budget) + 1
+    return None if suggested is None else max(int(suggested), lowest)
+
+
 def _questions(inputs: IndependenceInputs) -> dict[str, Any] | None:
     """Formulaire de la page ; ses réponses quand il est envoyé, sinon ``None``."""
     age = int(inputs.form['age'])
     earners = inputs.budget['earners']
-    suggested = inputs.form.get('death_age') or prudence_age(
-        age, couple=bool(inputs.form.get('couple')))
     lowest = age + last_stop_year(inputs.form, inputs.budget) + 1
     with st.form("independence_form", border=True):
         left, right = st.columns(2)
         end_age = left.number_input(
             "Votre capital doit tenir jusqu'à (âge)", lowest, MAX_PROJECTION_AGE,
-            None if suggested is None else max(int(suggested), lowest), 1,
+            suggested_end_age(inputs), 1,
             key="independence_end_age",
             help="L'âge de fin de votre Profil s'il est saisi ; sinon celui que vous (ou l'un "
                  "de vous deux) n'atteindrez qu'une fois sur dix, d'après l'Insee.")
@@ -147,6 +155,26 @@ def _calculate(inputs: IndependenceInputs, answers: Mapping[str, Any]) -> None:
         return
     st.session_state[STATE] = {'fingerprint': inputs.fingerprint, 'plan': plan,
                                'success': success, 'level': answers['level']}
+
+
+#: Années de travail du couple de l'exemple (``data/saisie-independance.json``) : elles
+#: ne font pas partie de la saisie, la page les demande.
+EXAMPLE_YEARS_WORKED = 15
+
+
+def calculate_example(inputs: IndependenceInputs) -> None:
+    """
+    Calculer la saisie d'exemple avec les réponses que la page propose, comme si
+    l'utilisateur avait rempli le formulaire ; il les retrouve à l'écran.
+    """
+    for k in range(len(inputs.budget['earners'])):
+        st.session_state[f"independence_worked{k}"] = EXAMPLE_YEARS_WORKED
+    end_age = suggested_end_age(inputs)
+    if end_age is None:
+        raise ValueError("Exemple sans âge de fin : ajoutez death_age à sa saisie.")
+    _calculate(inputs, {
+        'end_age': end_age, 'level': DEFAULT_LEVEL,
+        'years_worked': [EXAMPLE_YEARS_WORKED] * len(inputs.budget['earners'])})
 
 
 def answer_text(plan: IndependencePlan, success: Sequence[float], level: float) -> tuple[str, str]:

@@ -15,6 +15,7 @@ import pytest
 
 from landing.build import VARIANTS, build, euros, fill, page_values
 from landing.figures import FIGURES, ROOT, compute_figures
+from landing.independence_figures import INDEPENDENCE_FIGURES, compute_independence_figures
 
 
 @pytest.fixture(scope="module")
@@ -117,3 +118,23 @@ def test_un_dossier_etranger_n_est_pas_efface(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="autre chose"):
         build(tmp_path)
     assert (tmp_path / "photo.jpg").is_file()
+
+
+def test_site_independance_ses_chiffres_sont_ceux_du_moteur() -> None:
+    """S'il échoue après un changement voulu : ``python -m landing.independence_figures``."""
+    figures = json.loads(INDEPENDENCE_FIGURES.read_text(encoding='utf-8'))
+    assert _flat(figures) == pytest.approx(_flat(compute_independence_figures()), rel=1e-3)
+    assert figures['level'] == 0.95  # « 19 scénarios sur 20 », écrit dans le modèle
+
+
+def test_site_independance_une_page_sans_tirage_mais_comptee(tmp_path: Path) -> None:
+    build(tmp_path, site="independance")
+    page = (tmp_path / "index.html").read_text(encoding='utf-8')
+    assert 'data-variant="i" data-count="always"' in page and "{{" not in page
+    assert 'content="noindex"' in page and 'data-endpoint=""' in page
+    assert not (tmp_path / "a.html").exists()
+    assert (tmp_path / "i.css").is_file()
+    build(tmp_path)  # la page de FinancYou garde son tirage
+    assert "data-count" not in (tmp_path / "a.html").read_text(encoding='utf-8')
+    with pytest.raises(ValueError, match="choisissez parmi financyou, independance"):
+        build(tmp_path, site="divorce")
