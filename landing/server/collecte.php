@@ -12,7 +12,8 @@
 
 declare(strict_types=1);
 
-const VARIANTS = ['a', 'b', 'c'];
+// a, b, c : test de la page FinancYou ; i : site Indépendance financière.
+const VARIANTS = ['a', 'b', 'c', 'i'];
 const MAX_BODY = 2000;
 
 function answer(int $status, string $error = ''): never

@@ -1,0 +1,87 @@
+<div class="hero">
+  <header class="top">
+    <span class="brand">FinancYou <span class="topic">Indépendance financière</span></span>
+    <nav aria-label="Navigation principale">
+      <a href="#reponse">La réponse</a>
+      <a href="#calcul">Le calcul</a>
+      <a href="#limites">Ses limites</a>
+    </nav>
+  </header>
+  <div class="hero-text">
+    <h1>À quel âge pourrez-vous vivre de votre patrimoine ?</h1>
+    <div class="hero-side">
+      <p class="lead">FinancYou cherche l’âge où votre capital peut payer vos dépenses à la place de votre salaire, après impôts et frais, sur {{num_scenarios}} scénarios économiques.</p>
+      <form class="signup" novalidate>
+        <label for="email-haut">Votre adresse e-mail</label>
+        <div class="signup-row">
+          <input id="email-haut" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+          <button type="submit" disabled>Me prévenir de l’ouverture</button>
+        </div>
+        <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+        <p class="signup-status" role="status"></p>
+        <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+      </form>
+
+    </div>
+  </div>
+  <figure>
+    {{success_chart}}
+    <figcaption>Exemple fictif calculé par l’application : couple locataire de {{age}} ans, {{income}} de revenus et {{spending}} de dépenses par an, {{savings}} d’épargne. La courbe donne la part des scénarios où son capital tient jusqu’à {{end_age}} ans, selon l’âge où les deux arrêtent de travailler.</figcaption>
+  </figure>
+</div>
+<main>
+<section id="reponse">
+  <div class="wrap">
+    <h2>Une réponse, et ce qu’il faudrait pour faire mieux</h2>
+    <p class="lead">Voici celle de notre couple. La vôtre dépendra de vos revenus, de vos dépenses et de ce que vous avez déjà placé.</p>
+    <div class="facts">
+      <div><strong>{{reached}} ans</strong><p>L’âge où ce couple peut arrêter : son capital paie ses dépenses jusqu’à {{end_age}} ans dans au moins 19 scénarios sur 20.</p></div>
+      <div><strong>{{less_always}} par mois</strong><p>Ce qu’il devrait dépenser en moins, dès aujourd’hui et pour toujours, pour arrêter à {{earlier}} ans avec la même sécurité.</p></div>
+      <div><strong>{{multiple}} fois</strong><p>Le capital nécessaire à {{earlier}} ans, rapporté à ce qu’il paie la première année. La règle connue des 25 fois vient de marchés américains, sur 30 ans, avant impôt.</p></div>
+    </div>
+  </div>
+</section>
+<section id="calcul" class="tinted">
+  <div class="wrap split">
+    <h2>Ce que les calculs rapides laissent de côté</h2>
+    <dl class="items">
+      <div><dt>L’impôt de chaque retrait</dt><dd>Vendre pour vivre peut déclencher un impôt. Il est calculé pour chaque enveloppe, selon la fiscalité française de 2026.</dd></div>
+      <div><dt>Les mauvaises années</dt><dd>Si le capital s’épuise une seule année, le scénario compte comme un échec.</dd></div>
+      <div><dt>Votre pension, réduite</dt><dd>Arrêter tôt réduit la retraite. Elle est comptée au prorata des années travaillées, ou pas du tout, à votre choix.</dd></div>
+      <div><dt>La vie de votre foyer</dt><dd>Loyers reçus, crédits qui se terminent, enfants, projets : chaque somme arrive à sa date, en euros d’aujourd’hui.</dd></div>
+    </dl>
+  </div>
+</section>
+<section id="limites">
+  <div class="wrap split">
+    <h2>Ce que ce calcul ne sait pas faire</h2>
+    <ul class="limits">
+      <li>Prédire les marchés. Les scénarios sont simulés, à partir d’hypothèses affichées dans l’application.</li>
+      <li>Calculer votre pension exacte. La décote et la règle des 25 meilleures années ne sont pas comptées : la vraie pension peut être plus basse.</li>
+      <li>Compter la cotisation maladie que peuvent payer ceux qui vivent de leur capital sans travailler.</li>
+      <li>Remplacer un conseiller, ou calculer hors de France.</li>
+    </ul>
+  </div>
+</section>
+</main>
+<section class="final">
+  <div class="wrap split">
+    <h2>Calculez votre propre âge dès l’ouverture</h2>
+    <form class="signup" novalidate>
+      <label for="email-bas">Votre adresse e-mail</label>
+      <div class="signup-row">
+        <input id="email-bas" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+        <button type="submit" disabled>Me prévenir de l’ouverture</button>
+      </div>
+      <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+      <p class="signup-status" role="status"></p>
+      <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+    </form>
+  </div>
+</section>
+<footer>
+  <div class="wrap">
+    <p>FinancYou est un outil de simulation. Ses résultats sont hypothétiques, ne garantissent aucun rendement et ne sont pas un conseil personnalisé.</p>
+    {{legal_links}}
+  </div>
+</footer>

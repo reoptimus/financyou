@@ -2,11 +2,12 @@
 Construction de la page d'accueil publique : trois versions et leur aiguillage.
 
     python -m landing.build                       # aperçu, inscriptions fermées
+    python -m landing.build --site independance   # page du site Indépendance financière
     python -m landing.build --site-url https://… --legal-url https://… --privacy-url https://…
 
 Les pages sont écrites dans ``outputs/landing`` (non versionné). Aucun montant
 n'est écrit dans les modèles : ils viennent de ``figures.json``, calculé par le
-moteur (voir :mod:`landing.figures`).
+moteur (voir :mod:`landing.figures` et :mod:`landing.independence_figures`).
 """
 
 from __future__ import annotations
@@ -21,9 +22,22 @@ from pathlib import Path
 from typing import Any
 
 from landing.figures import FIGURES, ROOT
+from landing.independence_figures import INDEPENDENCE_FIGURES
 
 VARIANTS = ("a", "b", "c")
 OUTPUT = ROOT.parent / "outputs" / "landing"
+# Page unique d'un site spécialisé : sa lettre dans les compteurs et chez Brevo.
+SINGLE_PAGES = {'independance': "i"}
+SITES = ("financyou", *SINGLE_PAGES)
+HEADS = {
+    'financyou': ("FinancYou : votre épargne après impôts et frais",
+                  "FinancYou simule l’épargne de votre foyer jusqu’à la retraite, après impôts "
+                  "et frais."),
+    'independance': ("À quel âge vivre de votre patrimoine ? FinancYou",
+                     "L’âge où votre capital peut payer vos dépenses à la place de votre "
+                     "salaire, après impôts et frais, et ce qu’il faudrait pour y arriver plus "
+                     "tôt."),
+}
 NO_BREAK = "\u00a0"
 
 # Repère des dessins : largeur 1 000, étirée à celle de l'écran.
@@ -169,6 +183,46 @@ def page_values(figures: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def success_chart(figures: Mapping[str, Any]) -> str:
+    """Part des scénarios où le capital tient, selon l'âge d'arrêt ; la réponse est marquée."""
+    success, age = figures['success'], figures['age']
+    points = _points(success, FAN_HEIGHT, 1.0)
+    level = f"{FAN_HEIGHT * (1 - figures['level']):.1f}"
+    year = figures['reached'] - age
+    left = f"{year / (len(success) - 1) * 100:.2f}%"
+    line = "M" + " L".join(points)
+    return f"""<div class="curve"><div class="plot">
+      <svg role="img" aria-label="Part des scénarios où le capital tient, pour un arrêt entre \
+{age} et {figures['retirement_age']} ans" viewBox="0 0 {WIDTH} {FAN_HEIGHT}" \
+preserveAspectRatio="none">
+        <path class="under" d="{line} L{WIDTH} {FAN_HEIGHT} L0 {FAN_HEIGHT} Z"/>
+        <path class="level" d="M0 {level} H{WIDTH}"/>
+        <path class="line" d="{line}"/>
+      </svg>
+      <div class="mark" style="left: {left}; top: {(1 - success[year]) * 100:.2f}%"></div>
+      <div class="answer" style="left: {left}; top: 13%"><strong>{figures['reached']} ans</strong>\
+le capital tient 19 fois sur 20</div>
+    </div></div>
+    <div class="curve-ages"><span>arrêt à {age} ans</span>\
+<span>arrêt à {figures['retirement_age']} ans</span></div>"""
+
+
+def independence_values(figures: Mapping[str, Any]) -> dict[str, str]:
+    """Ce que chaque ``{{nom}}`` de la page Indépendance financière affiche."""
+    missing = [k for k in ('less_always', 'multiple') if figures[k] is None]
+    if missing:
+        raise ValueError(f"Exemple sans {', '.join(missing)} : la page promet ces chiffres. "
+                         "Revoyez web_ui/data/saisie-independance.json.")
+    values = {name: str(figures[name]) for name in ('age', 'end_age', 'reached', 'earlier')}
+    values |= {name: euros(figures[name], step=100) for name in ('income', 'spending', 'savings')}
+    return values | {
+        'num_scenarios': f"{figures['num_scenarios']:,}".replace(",", NO_BREAK),
+        'less_always': euros(figures['less_always'], step=10),
+        'multiple': f"{figures['multiple']:.0f}",
+        'success_chart': success_chart(figures),
+    }
+
+
 def fill(template: str, values: Mapping[str, str]) -> str:
     """Remplacer chaque ``{{nom}}`` ; un nom inconnu est une erreur, jamais un blanc."""
     def replace(match: re.Match[str]) -> str:
@@ -179,10 +233,11 @@ def fill(template: str, values: Mapping[str, str]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", replace, template)
 
 
-def build(output: Path = OUTPUT, *, site_url: str = "", legal_url: str = "",
-          privacy_url: str = "") -> Path:
+def build(output: Path = OUTPUT, *, site: str = "financyou", site_url: str = "",
+          legal_url: str = "", privacy_url: str = "") -> Path:
     """
-    Écrire le site dans ``output``.
+    Écrire le site dans ``output`` : FinancYou et son tirage entre trois versions, ou
+    la page unique d'un site spécialisé (``site``).
 
     Avec ``site_url``, l'adresse publique du site, la réception des inscriptions
     (``server/collecte.php``) est jointe et le formulaire ouvert.
@@ -195,17 +250,24 @@ def build(output: Path = OUTPUT, *, site_url: str = "", legal_url: str = "",
         ValueError: ``site_url`` sans HTTPS ou avec un chemin, ou sans mentions
             légales ni confidentialité, car le site recevra des adresses e-mail.
     """
+    if site not in SITES:
+        raise ValueError(f"Site « {site} » sans page d'accueil : choisissez parmi "
+                         f"{', '.join(SITES)}.")
     if site_url and not re.fullmatch(r"https://[^/\s]+", site_url):
         raise ValueError(f"Adresse du site « {site_url} » : utilisez la forme "
                          "https://exemple.fr, sans barre finale.")
     if site_url and not (legal_url and privacy_url):
         raise ValueError("Des adresses e-mail seront collectées : donnez aussi --legal-url "
                          "(mentions légales) et --privacy-url (confidentialité).")
-    values = page_values(json.loads(FIGURES.read_text(encoding='utf-8')))
+    values = page_values(json.loads(FIGURES.read_text(encoding='utf-8'))) \
+        if site == "financyou" \
+        else independence_values(json.loads(INDEPENDENCE_FIGURES.read_text(encoding='utf-8')))
     links = [(url, label) for url, label in ((legal_url, "Mentions légales"),
                                             (privacy_url, "Confidentialité")) if url]
     values |= {
         'endpoint': f"{html.escape(site_url)}/collecte.php" if site_url else "",
+        'title': HEADS[site][0], 'description': HEADS[site][1],
+        'count': ' data-count="always"' if site in SINGLE_PAGES else "",
         'robots': "" if site_url else '<meta name="robots" content="noindex">',
         'legal_links': '<nav aria-label="Informations légales">' + "".join(
             f'<a href="{html.escape(url)}">{label}</a>' for url, label in links
@@ -225,24 +287,35 @@ def build(output: Path = OUTPUT, *, site_url: str = "", legal_url: str = "",
     if site_url:
         shutil.copy(ROOT / "server" / "collecte.php", output)
         shutil.copy(ROOT / "server" / "ovhconfig", output / ".ovhconfig")
-    for variant in VARIANTS:
-        content = no_break(fill(template(variant), values))
+
+    def write_page(model: str, variant: str, name: str) -> None:
+        content = no_break(fill(template(model), values))
         page = fill(template("layout"), values | {'variant': variant, 'content': content})
-        (output / f"{variant}.html").write_text(page, encoding='utf-8')
-    for name in ("index", "confirmation"):
+        (output / f"{name}.html").write_text(page, encoding='utf-8')
+
+    if site in SINGLE_PAGES:
+        write_page(site, SINGLE_PAGES[site], "index")
+    else:
+        for variant in VARIANTS:
+            write_page(variant, variant, variant)
+    for name in ("confirmation",) if site in SINGLE_PAGES else ("index", "confirmation"):
         (output / f"{name}.html").write_text(fill(template(name), values), encoding='utf-8')
     return output
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Construire la page d'accueil publique.")
-    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--site", choices=SITES, default="financyou")
+    parser.add_argument("--output", type=Path, help="outputs/landing, suivi du nom d'un site "
+                                                    "spécialisé, par défaut")
     parser.add_argument("--site-url", default="", help="adresse publique du site, qui ouvre les "
                                                        "inscriptions ; vide : aperçu")
     parser.add_argument("--legal-url", default="", help="page des mentions légales")
     parser.add_argument("--privacy-url", default="", help="page de confidentialité")
     options = parser.parse_args()
-    print(build(options.output, site_url=options.site_url, legal_url=options.legal_url,
+    output = options.output or (OUTPUT if options.site == "financyou"
+                                else OUTPUT.with_name(f"landing-{options.site}"))
+    print(build(output, site=options.site, site_url=options.site_url, legal_url=options.legal_url,
                 privacy_url=options.privacy_url))
 
 

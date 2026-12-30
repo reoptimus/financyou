@@ -33,6 +33,9 @@
     window.history.replaceState(null, '', address(window.location.pathname));
   }
 
+  // Un site spécialisé n'a qu'une page : sans tirage, chaque arrivée compte.
+  var counted = drawn || document.documentElement.dataset.count === 'always';
+
   function send(endpoint, payload) {
     return window.fetch(endpoint, {
       method: 'POST',
@@ -46,7 +49,7 @@
 
   function start() {
     var endpoint = document.body.dataset.endpoint;
-    if (endpoint && drawn) {
+    if (endpoint && counted) {
       send(endpoint, { event: 'visit', variant: shown }).catch(function (error) { console.warn('Visite non comptée :', error); });
     }
 

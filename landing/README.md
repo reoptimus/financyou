@@ -52,6 +52,18 @@ une version doit atteindre environ 9 % pour se détacher d'une autre à 6 %
 (puissance 80 %, seuil 5 % corrigé pour trois comparaisons). Un écart plus petit
 ne permet pas de conclure.
 
+## Site spécialisé : Indépendance financière
+
+```bash
+python -m landing.build --site independance      # écrit outputs/landing-independance
+python -m landing.independence_figures           # après un changement voulu du moteur
+```
+
+Une seule page, sans tirage : chaque arrivée compte une visite, y compris une page
+rechargée. Dans les compteurs et chez Brevo, sa version est `i`. Elle va dans le
+dossier de son sous-domaine, avec son propre `financyou-config.php` à côté de ce
+dossier : `collecte.php` n'accepte que l'adresse écrite dans ses réglages.
+
 ## Mise en ligne : OVHcloud et Brevo
 
 Sans `--site-url`, la construction donne un aperçu : pages cachées aux moteurs de

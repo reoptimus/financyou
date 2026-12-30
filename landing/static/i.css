@@ -1,0 +1,13 @@
+/* Site Indépendance financière : la version A de FinancYou, et la courbe des âges. */
+@import url(a.css);
+.topic { font-size: 17px; font-weight: 400; letter-spacing: 0; margin-left: 10px; }
+.curve { position: relative; padding: 0 var(--gutter); }
+.curve svg { display: block; width: 100%; height: clamp(260px, 30vw, 380px); overflow: visible; }
+.curve .under { fill: #fff; fill-opacity: 0.2; }
+.curve .line { fill: none; stroke: #fff; stroke-width: 4; vector-effect: non-scaling-stroke; }
+.curve .level { stroke: var(--amber); stroke-width: 2; stroke-dasharray: 8 8; vector-effect: non-scaling-stroke; }
+.curve .plot { position: relative; }
+.curve .mark { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; background: var(--amber); transform: rotate(45deg); }
+.curve .answer { position: absolute; padding: 0 4px 0 20px; line-height: 1.2; font-size: 15px; }
+.curve .answer strong { display: block; font-size: clamp(26px, 3.4vw, 44px); letter-spacing: -0.03em; }
+.curve-ages { background: var(--night); padding: 12px var(--gutter); font-size: 15px; display: flex; justify-content: space-between; }
