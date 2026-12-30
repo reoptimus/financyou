@@ -104,6 +104,11 @@ def test_un_age_de_fin_trop_proche_est_refuse() -> None:
             risk_aversion=4.0)
 
 
+def test_un_divorce_saisi_est_refuse_plutot_que_calcule_en_couple() -> None:
+    with pytest.raises(ValueError, match="Divorce saisi"):
+        _plan({**_budget(), 'divorce': {'year': 5}})
+
+
 def _app(budget: dict | None) -> AppTest:
     app = AppTest.from_file(APP, default_timeout=120).run()
     app.session_state['form'] = EXAMPLE['form'] if budget else None

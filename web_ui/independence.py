@@ -183,6 +183,10 @@ def prepare_independence(
     if budget.get('current_expenses') is None:
         raise ValueError("Dépenses courantes absentes : saisissez-les à la page Budget, "
                          "c'est d'elles que dépend l'indépendance.")
+    if budget.get('divorce'):
+        raise ValueError("Divorce saisi : cette page ne sait pas encore séparer les deux "
+                         "foyers, et donnerait les chiffres du couple. Retirez le divorce de la "
+                         "saisie pour la calculer.")
     if len(years_worked) != len(budget['earners']):
         raise ValueError(f"{len(years_worked)} carrière(s) pour {len(budget['earners'])} "
                          "adulte(s) : donnez une valeur par adulte, ou aucune pension.")
