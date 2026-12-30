@@ -54,6 +54,9 @@ def compute_independence_figures() -> dict[str, Any]:
                          "à montrer, revoyez saisie-independance.json.")
     earlier = reached - YEARS_EARLIER
     found = conditions(plan, earlier - plan.age, DEFAULT_LEVEL)
+    if found.required_capital is None:
+        raise ValueError(f"Aucun capital ne suffit à {earlier} ans dans l'exemple : la page "
+                         "promet ce chiffre, revoyez saisie-independance.json.")
     multiple = draw_multiple(found.required_capital, found.yearly_draw)
     return {
         'num_scenarios': NUM_SCENARIOS, 'age': plan.age, 'end_age': end_age,
