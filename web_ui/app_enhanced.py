@@ -51,6 +51,7 @@ from investment_calculator.placement_catalog import (
 from web_ui import assistant_page, carbon_page
 from web_ui.access import require_password
 from web_ui.carbon_view import carbon_project, factors_for
+from web_ui.divorce_page import display_divorce, render_divorce
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
     FAMILY_SCENARIO_YEARS,
@@ -180,7 +181,7 @@ def init_session_state():
         'form': None, 'holdings': [], 'projects': [], 'available_savings': None,
         'budget': None, 'loans': [], 'properties': [], 'work_changes': [],
         'rental_regime': 'micro_foncier', 'results': None, 'page': 'Home',
-        'example': False, 'editing': None, 'risk': None, 'carbon': None,
+        'example': False, 'editing': None, 'risk': None, 'carbon': None, 'divorce': None,
         # Vue partagée d'un proche (ADR 0009) : hors de la saisie téléchargée,
         # car ce sont les chiffres d'une autre personne.
         'family_link': None, 'shared_view': None,
@@ -345,7 +346,7 @@ def render_saved_inputs():
 def replace_inputs(inputs, example=False):
     """Remplacer toute la saisie de la session ; le résultat précédent est effacé."""
     # Les questions du logement et de l'énergie gardent sinon la réponse de la saisie remplacée.
-    for key in [k for k in st.session_state if str(k).startswith(('home_', 'carbon_'))]:
+    for key in [k for k in st.session_state if str(k).startswith(('home_', 'carbon_', 'divorce_'))]:
         del st.session_state[key]
     st.session_state.update(inputs)
     st.session_state.results = None
@@ -683,6 +684,7 @@ def page_projects():
         st.session_state.available_savings = available
 
     render_work_changes()
+    render_divorce(st.session_state, when)
 
     edited = editing('projects', projects)
     template_id, answers = project_answers(edited) if edited else (None, {})
@@ -1391,9 +1393,13 @@ def display_results(results):
     )
     st.plotly_chart(
         wealth_fan_chart(view['wealth_bands'], view['paid_in'], start_age=age,
-                         net_median=statistics['median_terminal_wealth']),
+                         net_median=statistics['median_terminal_wealth'],
+                         divorce_year=(results.get('divorce') or {}).get('year')),
         use_container_width=True, config=PLOTLY_CONFIG,
     )
+
+    if results.get('divorce') is not None:
+        display_divorce(results, lambda n: when(n, age))
 
     st.markdown("### D'où vient ce résultat")
     st.caption("Moyenne des scénarios, en euros de l'époque (l'inflation n'est pas "
@@ -1735,6 +1741,8 @@ def inputs_summary():
     ):
         if items:
             parts.append(_count(len(items), singular, plural))
+    if state.divorce is not None:
+        parts.append(f"un divorce ({when(state.divorce['year'])})")
     return "Le calcul utilisera " + ", ".join(parts[:-1]) + " et " + parts[-1] + "."
 
 
@@ -2054,7 +2062,7 @@ def waterfall_chart(waterfall):
     return fig
 
 
-def wealth_fan_chart(bands, paid=None, start_age=None, net_median=None):
+def wealth_fan_chart(bands, paid=None, start_age=None, net_median=None, divorce_year=None):
     """
     Éventail du patrimoine par niveau de probabilité : bande claire 5–95 %,
     bande foncée 10–90 %, médiane en trait plein, et ce que l'utilisateur a
@@ -2070,6 +2078,7 @@ def wealth_fan_chart(bands, paid=None, start_age=None, net_median=None):
         start_age: âge actuel ; l'axe se lit alors en âges, et non en années.
         net_median: médiane après impôt de sortie à l'horizon, marquée d'un
             losange, ou ``None``. Les bandes sont avant impôt de sortie.
+        divorce_year: année d'un divorce, marquée d'un trait vertical, ou ``None``.
     """
     offset = 0 if start_age is None else int(start_age)
     years = bands.index + offset
@@ -2114,6 +2123,9 @@ def wealth_fan_chart(bands, paid=None, start_age=None, net_median=None):
     fig.update_yaxes(ticksuffix=" €", tickformat=",.0f")
     if lowest >= 0:
         fig.update_yaxes(rangemode='nonnegative')
+    if divorce_year is not None:
+        fig.add_vline(x=divorce_year + offset, line={'color': MUTED, 'width': 1.5, 'dash': 'dot'},
+                      annotation_text="Divorce", annotation_position="top left")
     return fig
 
 
@@ -2191,6 +2203,7 @@ def display_budget(budget):
         'rental_income': 'Loyers encaissés', 'property_charges': 'Charges des biens',
         'rental_social_tax': 'Prélèvements sociaux (loyers)', 'down_payments': 'Apports',
         'free_savings': 'Épargne libre', 'care_home_reduction': 'Réduction Ehpad',
+        'child_support': 'Pension alimentaire',
     })
     indicators = budget.get('indicators')
     if indicators is not None:
@@ -2516,6 +2529,7 @@ def _budget_with_loans():
     return {**budget, 'loans': st.session_state.loans,
             'properties': st.session_state.properties,
             'work_changes': st.session_state.work_changes,
+            'divorce': st.session_state.divorce,
             'rental_regime': st.session_state.rental_regime}
 
 
@@ -2626,6 +2640,7 @@ WHAT_IFS = {
     'less_risk': "Je prends moins de risque (aversion doublée)",
     'more_risk': "Je prends plus de risque (aversion divisée par deux)",
     'no_glide': "Sans prudence liée à la retraite",
+    'no_divorce': "Sans le divorce",
 }
 # Scénarios macro (chantier GSE, phase C) : même saisie, autre économie. Un
 # facteur est décalé, les autres suivent par la corrélation des chocs.
@@ -2682,6 +2697,8 @@ def apply_what_if(what_if, form, budget, risk_aversion, retirement_profile=None)
         risk_aversion = max(risk_aversion / 2, RISK_AVERSION_STEPS[0])
     elif what_if == 'no_glide':
         retirement_profile = None
+    elif what_if == 'no_divorce':
+        budget['divorce'] = None
     elif macro_scenario_of(what_if) is not None or removed_project(what_if) is not None:
         pass  # L'économie, ou la liste des projets, change : pas ces quatre valeurs.
     else:
@@ -2694,7 +2711,8 @@ def display_what_if(results):
     st.caption("Une seule hypothèse change, sur une copie de votre saisie.")
     what_ifs = what_if_labels()
     choices = [k for k in what_ifs
-               if k != 'no_glide' or results['inputs'].get('retirement_profile')]
+               if (k != 'no_glide' or results['inputs'].get('retirement_profile'))
+               and (k != 'no_divorce' or results.get('divorce') is not None)]
     what_if = st.radio("Hypothèse", choices, format_func=what_ifs.get,
                        key="what_if_choice", label_visibility="collapsed")
     if is_stale(results):

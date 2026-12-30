@@ -24,10 +24,97 @@
       "description": "Régime d'imposition des loyers : micro-foncier (abattement forfaitaire) ou régime réel. Absent : micro-foncier."
     },
     "risk": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/risk"}]},
-    "carbon": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/carbon"}]}
+    "carbon": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/carbon"}]},
+    "divorce": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/divorce"
+        }
+      ]
+    }
   },
 
   "$defs": {
+    "divorce": {
+      "type": "object",
+      "description": "Divorce ou séparation d'un couple marié ou pacsé (ADR 0013) : la projection suit ensuite l'adulte 1 seul.",
+      "required": [
+        "year",
+        "savings_share",
+        "home_share",
+        "keeps_home",
+        "rent",
+        "children_residence",
+        "child_support",
+        "compensatory_payment",
+        "loans_share"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "year": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "Première année vécue séparément, dans N années."
+        },
+        "savings_share": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Part de l'épargne du couple gardée par l'adulte 1."
+        },
+        "home_share": {
+          "$ref": "#/$defs/fraction",
+          "description": "Sa part de la valeur nette du logement (sans effet pour un locataire)."
+        },
+        "keeps_home": {
+          "type": "boolean",
+          "description": "Il garde le logement et rachète la part de l'autre."
+        },
+        "rent": {
+          "$ref": "#/$defs/amount",
+          "description": "Loyer annuel ensuite (€)."
+        },
+        "children_residence": {
+          "enum": [
+            "me",
+            "shared",
+            "other"
+          ],
+          "description": "Résidence des enfants : chez l'adulte 1, alternée, chez l'autre parent."
+        },
+        "child_support": {
+          "type": "number",
+          "description": "Pension alimentaire annuelle par enfant à charge (€) : reçue si positive, versée si négative."
+        },
+        "compensatory_payment": {
+          "type": "number",
+          "description": "Prestation compensatoire en capital (€) : reçue si positive, versée si négative."
+        },
+        "loans_share": {
+          "$ref": "#/$defs/fraction",
+          "description": "Part des autres crédits que l'adulte 1 continue de rembourser."
+        },
+        "buyout_loan": {
+          "description": "Crédit qui finance le rachat du logement gardé ; null ou absent : payé sur l'épargne.",
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["rate", "years"],
+              "additionalProperties": false,
+              "properties": {
+                "rate": {"type": "number", "minimum": 0, "maximum": 0.3},
+                "years": {"type": "integer", "minimum": 1, "maximum": 50}
+              }
+            }
+          ]
+        }
+      }
+    },
     "energy": {
       "enum": ["gas", "fuel_oil", "propane", "electricity", "heat_pump", "wood_logs", "wood_pellets", "district_heating"],
       "description": "Énergie du chauffage, de l'eau chaude et de la cuisson (clé de carbon_factors)."

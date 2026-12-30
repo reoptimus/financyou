@@ -49,6 +49,8 @@ SAVED_KEYS: dict[str, tuple[type, ...]] = {
     # Budget carbone (ADR 0011) : logement, voitures et déplacements du foyer.
     # Facultatif, absent des fichiers plus anciens.
     'carbon': (dict, type(None)),
+    # Divorce ou séparation (ADR 0013). Facultatif, absent des fichiers plus anciens.
+    'divorce': (dict, type(None)),
 }
 
 
@@ -92,9 +94,10 @@ def load_inputs(text: str | bytes) -> dict[str, Any]:
                 f"{type(value).__name__} au lieu de {' ou '.join(t.__name__ for t in types)}."
             )
         inputs[key] = value
-    if inputs['carbon'] is not None:
-        # Rubrique toujours écrite en entier : on peut la contrôler jusqu'au champ.
-        validate_inputs({'format': FORMAT, 'carbon': inputs['carbon']})
+    for key in ('carbon', 'divorce'):
+        if inputs[key] is not None:
+            # Rubrique toujours écrite en entier : on peut la contrôler jusqu'au champ.
+            validate_inputs({'format': FORMAT, key: inputs[key]})
     return inputs
 
 

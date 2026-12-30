@@ -175,6 +175,11 @@ def _assumptions(results: Mapping[str, Any], catalog_label: Callable[[str], str]
                      f"{loan['years_left']} annuité(s) restante(s).")
     for prop in budget.get('properties', []):
         lines.append(f"- Bien locatif « {prop['name']} » : coût {fr_euros(prop['price'])}.")
+    if results.get('divorce') is not None:
+        divorce = budget['divorce']
+        lines.append(f"- Divorce à {int(form['age']) + divorce['year']} ans : vous gardez "
+                     f"{fr_percent(divorce['savings_share'], 0)} de l'épargne. Avant, les "
+                     "montants sont ceux du couple ; après, les vôtres.")
     funding = results.get('funding')
     if funding is not None and len(funding):
         for _, row in funding.iterrows():
