@@ -64,10 +64,10 @@ def tonnes(value: float, *, signed: bool = False) -> str:
 # --- Page « Énergie et transport » ---------------------------------------------------
 
 
-def page_carbon(factors: CarbonFactors | None) -> None:
+def page_carbon(factors: CarbonFactors | None, *, optional: bool = True) -> None:
     """Saisie de la situation du foyer, puis son empreinte d'aujourd'hui."""
     page_header(
-        "Énergie et transport", eyebrow="Facultatif", page='Carbon',
+        "Énergie et transport", eyebrow="Facultatif" if optional else "Votre foyer", page='Carbon',
         lead="Votre logement et vos déplacements, pour lire l'effet carbone de vos projets.",
     )
     with st.expander("En savoir plus"):

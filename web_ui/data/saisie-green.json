@@ -1,0 +1,171 @@
+{
+  "format": "financyou-saisie/1",
+  "form": {
+    "age": 42,
+    "retirement_age": 64,
+    "couple": true,
+    "max_equity": null,
+    "min_bond": null
+  },
+  "holdings": [
+    {
+      "placement": "pea_actions",
+      "value": 45000.0,
+      "contributions": 33000.0,
+      "years_held": 8.0
+    },
+    {
+      "placement": "av_fonds_euros",
+      "value": 35000.0,
+      "contributions": 30000.0,
+      "years_held": 9.0
+    }
+  ],
+  "projects": [
+    {
+      "name": "Pompe à chaleur",
+      "start_year": 1,
+      "initial_payment": 15000.0,
+      "annual_payment": -700.0,
+      "duration_years": 17,
+      "resale": 0.0,
+      "funding_priority": null,
+      "template": "energy_works",
+      "answers": {
+        "start": 1.0,
+        "cost": 15000.0,
+        "saving": 700.0,
+        "years": 17.0
+      },
+      "carbon": {
+        "kind": "heating",
+        "energy": "heat_pump",
+        "annual_kwh": 4200.0,
+        "dpe": null
+      }
+    },
+    {
+      "name": "Voiture électrique",
+      "start_year": 3,
+      "initial_payment": 28000.0,
+      "annual_payment": 0.0,
+      "duration_years": 10,
+      "resale": 4000.0,
+      "funding_priority": null,
+      "template": "upkeep",
+      "answers": {
+        "start": 3.0,
+        "cost": 28000.0,
+        "upkeep": 0.0,
+        "years": 10.0,
+        "resale": 4000.0
+      },
+      "carbon": {
+        "kind": "car",
+        "power": "electric",
+        "size": "medium",
+        "annual_km": 15000.0,
+        "consumption_per_100km": 18.0,
+        "replaces": "Voiture familiale",
+        "is_new": true
+      }
+    },
+    {
+      "name": "Voyage lointain",
+      "start_year": 5,
+      "initial_payment": 9000.0,
+      "annual_payment": 0.0,
+      "duration_years": 0,
+      "resale": 0.0,
+      "funding_priority": null,
+      "template": "one_off",
+      "answers": {
+        "start": 5.0,
+        "cost": 9000.0
+      },
+      "carbon": {
+        "kind": "trip",
+        "short_haul_hours": 0.0,
+        "long_haul_hours": 104.0
+      }
+    }
+  ],
+  "available_savings": 20000.0,
+  "budget": {
+    "earners": [
+      {
+        "taxable_income": 46000.0,
+        "annual_growth": 0.005,
+        "retirement_year": null,
+        "replacement_rate": null
+      },
+      {
+        "taxable_income": 34000.0,
+        "annual_growth": 0.005,
+        "retirement_year": null,
+        "replacement_rate": null
+      }
+    ],
+    "rent": 0.0,
+    "home": {
+      "owner": true,
+      "value": 340000.0,
+      "loan": {
+        "annual_payment": 14400.0,
+        "rate": 0.018,
+        "years_left": 15
+      }
+    },
+    "dependent_years": [
+      12,
+      15
+    ],
+    "children_ages": [
+      11,
+      8
+    ],
+    "children_end_age": 23,
+    "future_children": [],
+    "childcare_cost": null,
+    "expenses_follow_income": false,
+    "current_expenses": 42000.0
+  },
+  "loans": [],
+  "properties": [],
+  "work_changes": [],
+  "rental_regime": "micro_foncier",
+  "divorce": null,
+  "carbon": {
+    "residents": 4,
+    "home": {
+      "energy": "gas",
+      "surface_m2": 110.0,
+      "annual_kwh": 14000.0,
+      "dpe": null,
+      "other_electricity_kwh": 3000.0
+    },
+    "cars": [
+      {
+        "name": "Voiture familiale",
+        "power": "diesel",
+        "size": "medium",
+        "annual_km": 15000.0,
+        "consumption_per_100km": 6.0
+      },
+      {
+        "name": "Petite voiture",
+        "power": "petrol",
+        "size": "small",
+        "annual_km": 7000.0,
+        "consumption_per_100km": 6.5
+      }
+    ],
+    "travel": {
+      "short_haul_hours": 0.0,
+      "long_haul_hours": 0.0,
+      "train_km": 3000.0,
+      "bus_km": 500.0,
+      "metro_km": 1000.0
+    }
+  }
+}

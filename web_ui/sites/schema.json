@@ -48,8 +48,8 @@
             "eyebrow": {"$ref": "#/$defs/text"},
             "lead": {"$ref": "#/$defs/text"},
             "first": {
-              "description": "divorce : le résultat commence par ce que change le divorce, qui doit être saisi.",
-              "enum": ["divorce"]
+              "description": "Bloc placé en tête du résultat, dont la saisie est alors exigée. divorce : ce que change le divorce ; carbon : le budget carbone du foyer.",
+              "enum": ["divorce", "carbon"]
             }
           }
         }

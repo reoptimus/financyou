@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "DEFAULT_SITE", "ENV_MAIN_URL", "ENV_SITE", "hidden_inputs", "list_sites", "load_site",
-    "main_url", "site_for", "site_pages", "validate_site",
+    "DEFAULT_SITE", "ENV_MAIN_URL", "ENV_SITE", "FIRST_PAGES", "hidden_inputs", "list_sites",
+    "load_site", "main_url", "site_for", "site_pages", "validate_site",
 ]
 
 FOLDER = Path(__file__).parent
@@ -37,6 +37,9 @@ INPUT_PAGES = {
     'holdings': ('Holdings', "votre épargne existante"),
     'carbon': ('Carbon', "votre budget carbone"),
 }
+
+#: Page de saisie du bloc par lequel un site fait commencer sa Projection.
+FIRST_PAGES = {'divorce': 'Separation', 'carbon': 'Carbon'}
 
 
 def list_sites() -> list[str]:
@@ -69,8 +72,8 @@ def validate_site(site: Mapping[str, Any], name: str) -> None:
         needed = {'Profile', 'Budget', site['result_page'], *(s['page'] for s in
                                                               site['home']['steps'])}
         if site['result'] is not None:
-            # Un résultat qui commence par le divorce demande la page où le saisir.
-            needed |= {'Projection', 'Separation'}
+            # Le bloc placé en tête du résultat demande la page où le saisir.
+            needed |= {'Projection', FIRST_PAGES[site['result']['first']]}
         if missing := sorted(needed - set(pages)):
             problems.append(f"pages : il manque {', '.join(missing)}")
     if problems:
