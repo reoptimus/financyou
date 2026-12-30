@@ -83,4 +83,4 @@ def house_price_returns(
     for step in range(n_steps):
         deviation[:, step + 1] = deviation[:, step] * decay + shock_sd * shocks[:, step]
     real_log_growth = real_trend * timestep + np.diff(deviation, axis=1)
-    return (1.0 + infl) * np.exp(real_log_growth) - 1.0
+    return np.asarray((1.0 + infl) * np.exp(real_log_growth) - 1.0, dtype=float)
