@@ -65,6 +65,9 @@ KNOWN_GAPS = [
     "reste du PEA ouvert.",
     "L'ancienneté d'une enveloppe est comptée depuis le début du plan (année 0), même "
     "si elle ne reçoit son premier versement que plus tard.",
+    "L'épargne prélevée pour payer une dépense est imposée à la fin de la projection, avec "
+    "le reste de son enveloppe, et non l'année du retrait. Ce qui reviendrait aux enfants "
+    "ne déduit pas cet impôt.",
     "Le surplus ou le déficit d'une tranche retirée n'est pas placé en SCPI détenue en "
     "direct : sa part est répartie entre les autres placements de la répartition.",
 ]
