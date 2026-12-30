@@ -108,6 +108,7 @@ from web_ui.share_codes import (
     open_vault,
     session_limiter,
 )
+from web_ui.sites import DEFAULT_SITE, hidden_inputs, main_url, site_for, site_pages
 from web_ui.theme import (
     BAND_COLORS,
     LINE_STRONG,
@@ -131,30 +132,24 @@ from web_ui.theme import (
     page_header,
 )
 
+# Le site se reconnaît à son adresse (ADR 0014). Ce script est relu à chaque
+# visite : ses constantes valent pour la session en cours, pas pour les autres.
+SITE = site_for(st.context.headers.get("Host"))
+
 st.set_page_config(
-    page_title="FinancYou",
+    page_title=SITE['browser_title'],
     page_icon=":material/account_balance:",
     layout="wide",
     initial_sidebar_state="auto",
 )
 
-PAGES = {
-    "Accueil": "Home",
-    "Profil": "Profile",
-    "Budget": "Budget",
-    "Épargne": "Holdings",
-    "Énergie": "Carbon",
-    "Projets": "Projects",
-    "Locatif": "Rentals",
-    "Projection": "Projection",
-    "Indépendance": "Independence",
-}
+PAGES = site_pages(SITE)
 # L'assistant de saisie, derrière FINANCYOU_ASSISTANT=1, juste après l'accueil.
 if assistant_page.enabled():
     PAGES = {"Accueil": "Home", "Assistant": "Assistant",
              **{k: v for k, v in PAGES.items() if v != "Home"}}
 # Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
-OPTIONAL_PAGES = {'Holdings', 'Carbon', 'Projects', 'Rentals'}
+OPTIONAL_PAGES = {'Holdings', 'Carbon', 'Projects', 'Rentals'} & set(PAGES.values())
 
 # Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
 EURO_FORMAT = "%.0f"
@@ -168,7 +163,10 @@ EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-exemple.json"
 # Second exemple : un foyer à contraintes multiples (études, année sabbatique,
 # résidence secondaire à crédit), expliqué à l'écran par web_ui.example_story.
 COMPLEX_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-foyer-complexe.json"
-EXAMPLES = {'simple': EXAMPLE_INPUTS, 'complex': COMPLEX_EXAMPLE_INPUTS}
+# Exemple du site Indépendance : un couple qui épargne déjà, avec ses pensions.
+INDEPENDENCE_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-independance.json"
+EXAMPLES = {'simple': EXAMPLE_INPUTS, 'complex': COMPLEX_EXAMPLE_INPUTS,
+            'independence': INDEPENDENCE_EXAMPLE_INPUTS}
 COMPLEX_EXAMPLE_LABEL = "Exemple : un foyer à contraintes multiples"
 
 LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
@@ -202,7 +200,7 @@ def render_navigation():
     current = st.session_state.get('page', 'Home')
     status = step_status(st.session_state)
     with st.container(key="fy_header"):
-        st.markdown(brand_html(), unsafe_allow_html=True)
+        st.markdown(brand_html(SITE['tagline']), unsafe_allow_html=True)
         with st.container(key="fy_nav", horizontal=True):
             for label, page in PAGES.items():
                 if st.button(label, key=f"nav_{page}", icon=f":material/{PAGE_STYLE[page][0]}:",
@@ -344,10 +342,13 @@ def render_saved_inputs():
     st.caption("Rien n'est conservé par FinancYou : gardez ce fichier pour reprendre plus tard.")
 
 
+# Réponses gardées par les questions d'une page : elles partent avec la saisie remplacée.
+REPLACED_KEYS = ('home_', 'carbon_', 'divorce_', 'independence')
+
+
 def replace_inputs(inputs, example=False):
     """Remplacer toute la saisie de la session ; le résultat précédent est effacé."""
-    # Les questions du logement et de l'énergie gardent sinon la réponse de la saisie remplacée.
-    for key in [k for k in st.session_state if str(k).startswith(('home_', 'carbon_', 'divorce_'))]:
+    for key in [k for k in st.session_state if str(k).startswith(REPLACED_KEYS)]:
         del st.session_state[key]
     st.session_state.update(inputs)
     st.session_state.results = None
@@ -357,12 +358,15 @@ def replace_inputs(inputs, example=False):
 
 def try_example(kind='simple'):
     """
-    Charger une saisie d'exemple (``EXAMPLES``), la projeter et ouvrir la
-    Projection. Le résultat est celui du moteur sur cette saisie, comme pour
-    toute autre.
+    Charger une saisie d'exemple (``EXAMPLES``), la calculer et ouvrir la page de
+    résultat du site. Le résultat est celui du moteur sur cette saisie, comme
+    pour toute autre.
     """
     replace_inputs(load_inputs(EXAMPLES[kind].read_text(encoding='utf-8')), example=kind)
-    st.session_state.page = "Projection"
+    st.session_state.page = SITE['result_page']
+    if SITE['result_page'] == 'Independence':
+        independence_page.calculate_example(independence_inputs())
+        st.rerun()
     with st.spinner("Calcul de l'exemple en cours..."):
         st.session_state.results = run_analysis(st.session_state.form)
     st.rerun()
@@ -370,44 +374,42 @@ def try_example(kind='simple'):
 
 def page_home():
     """Présentation et étapes."""
-    page_header(
-        "Votre patrimoine, projeté après frais et impôts",
-        eyebrow="Projection patrimoniale",
-        lead="Répartissez votre épargne et projetez votre patrimoine, net de frais et "
-             "d'impôts, sur des scénarios économiques simulés.",
-        hero=True,
-    )
-    steps = [
-        ('Profile', "Profil", "Âge, horizon, foyer."),
-        ('Budget', "Budget", "Revenus et dépenses : votre épargne en découle."),
-        ('Holdings', "Épargne existante", "Facultatif. Vos placements actuels."),
-        ('Projects', "Projets", "Facultatif. Vos grandes dépenses à venir."),
-        ('Rentals', "Locatif", "Facultatif. Les biens que vous louez ou achèterez."),
-        ('Projection', "Projection", "Votre répartition et votre patrimoine."),
-    ]
+    home = SITE['home']
+    page_header(home['title'], eyebrow=home['eyebrow'], lead=home['lead'], hero=True)
     st.markdown(
         '<div class="fy-steps">' + "".join(
-            f'<div class="fy-step">{icon_badge(page)}'
-            f'<div class="fy-step-title">{title}</div>'
-            f'<div class="fy-step-text">{text}</div></div>'
-            for page, title, text in steps
+            f'<div class="fy-step">{icon_badge(step["page"])}'
+            f'<div class="fy-step-title">{step["title"]}</div>'
+            f'<div class="fy-step-text">{step["text"]}</div></div>'
+            for step in home['steps']
         ) + '</div>',
         unsafe_allow_html=True,
     )
     with st.container(key="fy_start", horizontal=True):
         start = st.button("Commencer", type="primary")
-        example = st.button("Essayer avec un exemple")
-        complex_example = st.button(COMPLEX_EXAMPLE_LABEL)
-    st.caption("Le second exemple cumule études des enfants, année sabbatique et "
-               "résidence secondaire à crédit : il montre comment chaque dépense est "
-               "financée à sa date.")
+        chosen = [example['id'] for example in SITE['examples'] if st.button(example['label'])]
+    st.caption(home['examples_note'])
     if start:
         st.session_state.page = "Profile"
         st.rerun()
-    if example:
-        try_example()
-    if complex_example:
-        try_example('complex')
+    if chosen:
+        try_example(chosen[0])
+
+
+def render_site_notes():
+    """Sur un site spécialisé : ce qu'il ne montre pas, et le chemin vers FinancYou."""
+    if SITE['id'] == DEFAULT_SITE:
+        return
+    hidden = hidden_inputs(SITE, st.session_state)
+    if hidden:
+        st.info(f"Votre saisie contient aussi {', '.join(hidden)}. Ce site ne les montre pas, "
+                "mais ils restent dans le fichier que vous téléchargez.")
+    url = main_url(SITE)
+    if url:
+        st.caption(f"Pour projeter tout votre patrimoine : téléchargez votre saisie, puis "
+                   f"rechargez-la sur [FinancYou]({url}).")
+    st.caption("Outil de simulation : ses résultats sont hypothétiques, ne garantissent aucun "
+               "rendement et ne sont pas un conseil personnalisé.")
 
 
 def explain(text):
@@ -685,7 +687,10 @@ def page_projects():
         st.session_state.available_savings = available
 
     render_work_changes()
-    render_divorce(st.session_state, when)
+    # Le divorce se lit sur la Projection. Ailleurs, on ne montre que celui déjà saisi,
+    # pour pouvoir le retirer : la page Indépendance le refuse.
+    if 'Projection' in PAGES.values() or st.session_state.divorce:
+        render_divorce(st.session_state, when)
 
     edited = editing('projects', projects)
     template_id, answers = project_answers(edited) if edited else (None, {})
@@ -2865,6 +2870,7 @@ def main():
     else:
         page_home()
     render_next_step()
+    render_site_notes()
 
 
 if __name__ == "__main__":

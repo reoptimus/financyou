@@ -119,6 +119,12 @@ h1.fy-title { font-weight: 500 !important; }
     box-shadow: 0 6px 16px rgba(59,79,216,0.28);
 }
 .fy-brand-name span { color: %(primary)s; }
+.fy-brand-topic {
+    font-size: 1rem; font-weight: 500; letter-spacing: 0; color: %(muted)s;
+    padding-left: 0.7rem; border-left: 1px solid %(line)s; line-height: 1.6;
+    white-space: nowrap;
+}
+@media (max-width: 480px) { .fy-brand-topic { font-size: 0.85rem; } }
 
 .st-key-fy_nav {
     flex-wrap: nowrap !important; overflow-x: auto; overflow-y: hidden; gap: 0.25rem !important;
@@ -301,10 +307,12 @@ def icon_badge(page: str, size_class: str = "fy-badge") -> str:
             f'background: {color}1F;">{icon}</span>')
 
 
-def brand_html() -> str:
-    """Logo : pictogramme en dégradé et nom FinancYou."""
+def brand_html(tagline: str | None = None) -> str:
+    """Logo : pictogramme en dégradé, nom FinancYou et sujet d'un site spécialisé."""
+    topic = f'<span class="fy-brand-topic">{tagline}</span>' if tagline else ""
     return ('<div class="fy-brand"><span class="fy-brand-mark fy-icon">trending_up</span>'
-            '<span class="fy-brand-name">Financ<span>You</span></span></div>')
+            '<span class="fy-brand-name">Financ<span>You</span></span>'
+            f'{topic}</div>')
 
 
 def page_header(title: str, lead: str | None = None, eyebrow: str | None = None,

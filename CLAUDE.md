@@ -45,6 +45,7 @@ Détail et justification : `docs/adr/0001-le-regime-fiscal-est-une-donnee-d-entr
 | `investment_calculator/tax_regimes/` | Régimes fiscaux, données d'entrée. |
 | `time_series_slicer/` | Découpage de séries temporelles, indépendant du reste. |
 | `web_ui/app_enhanced.py` | **L'application. Base unique** depuis la phase 0. |
+| `web_ui/sites/` | Un fichier par site spécialisé : pages et textes, jamais un taux ni un montant (ADR 0014). |
 | `web_ui/archive/` | Ancienne application mono-page, conservée pour référence, non maintenue. |
 | `landing/` | Page d'accueil publique, en trois versions pour un test A/B. Ses montants viennent du moteur. |
 | `legacy/` | Le code R d'origine et ses données de calibration. Lecture seule : c'est la référence de vérité pour porter la calibration. |

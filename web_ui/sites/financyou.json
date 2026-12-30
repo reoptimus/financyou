@@ -1,0 +1,36 @@
+{
+  "id": "financyou",
+  "subdomain": null,
+  "browser_title": "FinancYou",
+  "tagline": null,
+  "pages": [
+    {"page": "Home", "label": "Accueil"},
+    {"page": "Profile", "label": "Profil"},
+    {"page": "Budget", "label": "Budget"},
+    {"page": "Holdings", "label": "Épargne"},
+    {"page": "Carbon", "label": "Énergie"},
+    {"page": "Projects", "label": "Projets"},
+    {"page": "Rentals", "label": "Locatif"},
+    {"page": "Projection", "label": "Projection"},
+    {"page": "Independence", "label": "Indépendance"}
+  ],
+  "result_page": "Projection",
+  "home": {
+    "title": "Votre patrimoine, projeté après frais et impôts",
+    "eyebrow": "Projection patrimoniale",
+    "lead": "Répartissez votre épargne et projetez votre patrimoine, net de frais et d'impôts, sur des scénarios économiques simulés.",
+    "steps": [
+      {"page": "Profile", "title": "Profil", "text": "Âge, horizon, foyer."},
+      {"page": "Budget", "title": "Budget", "text": "Revenus et dépenses : votre épargne en découle."},
+      {"page": "Holdings", "title": "Épargne existante", "text": "Facultatif. Vos placements actuels."},
+      {"page": "Projects", "title": "Projets", "text": "Facultatif. Vos grandes dépenses à venir."},
+      {"page": "Rentals", "title": "Locatif", "text": "Facultatif. Les biens que vous louez ou achèterez."},
+      {"page": "Projection", "title": "Projection", "text": "Votre répartition et votre patrimoine."}
+    ],
+    "examples_note": "Le second exemple cumule études des enfants, année sabbatique et résidence secondaire à crédit : il montre comment chaque dépense est financée à sa date."
+  },
+  "examples": [
+    {"id": "simple", "label": "Essayer avec un exemple"},
+    {"id": "complex", "label": "Exemple : un foyer à contraintes multiples"}
+  ]
+}
