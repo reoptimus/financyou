@@ -56,6 +56,7 @@ PAGE_STYLE = {
     'Rentals': ("apartment", "#8B5CF6"),
     'Projection': ("insights", "#F97316"),
     'Independence': ("beach_access", "#0D9488"),
+    'Separation': ("call_split", "#E11D48"),
 }
 
 # Configuration commune des graphiques : pas de barre d'outils, adaptés à l'écran.

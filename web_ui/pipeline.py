@@ -277,13 +277,13 @@ def divorce_of(budget: Mapping[str, Any] | None) -> Divorce | None:
     if len(budget['earners']) != 2:
         raise ValueError(
             "Divorce saisi pour un foyer d'un seul adulte : cochez l'imposition en couple "
-            "(page Profil) et saisissez les deux revenus (page Budget), ou retirez le "
-            "divorce de la page Projets."
+            "(page Profil) et saisissez les deux revenus (page Budget), ou supprimez "
+            "le divorce saisi."
         )
     if budget.get('properties'):
         raise NotImplementedError(
             "Divorce avec des biens loués : leur partage n'est pas encore calculé. Retirez "
-            "les biens de la page Locatif, ou le divorce de la page Projets."
+            "les biens loués, ou supprimez le divorce saisi."
         )
     if budget.get('expenses_follow_wealth'):
         raise NotImplementedError(
@@ -301,7 +301,7 @@ def divorce_of(budget: Mapping[str, Any] | None) -> Divorce | None:
     if divorce.keeps_home and not home.get('owner'):
         raise ValueError(
             "Divorce où vous gardez le logement, alors que le foyer est locataire : corrigez "
-            "le logement (page Budget) ou le divorce (page Projets)."
+            "le logement (page Budget) ou le divorce saisi."
         )
     return divorce
 
@@ -1215,7 +1215,7 @@ def run_projection(
     if divorce is not None and shortfall_years:
         raise NotImplementedError(
             "Vue partagée d'une projection avec un divorce : ce cas n'est pas encore calculé. "
-            "Retirez le divorce de la page Projets pour partager votre projection."
+            "Supprimez le divorce saisi pour partager votre projection."
         )
     flows = contribution_flows(profile_results['investment_time_series'], horizon)
     holdings = profile_holdings(profile_results['validated_profile'])

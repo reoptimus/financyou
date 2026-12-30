@@ -16,6 +16,7 @@ import pytest
 from landing.build import VARIANTS, build, euros, fill, page_values
 from landing.figures import FIGURES, ROOT, compute_figures
 from landing.independence_figures import INDEPENDENCE_FIGURES, compute_independence_figures
+from landing.separation_figures import SEPARATION_FIGURES, compute_separation_figures
 
 
 @pytest.fixture(scope="module")
@@ -127,13 +128,28 @@ def test_site_independance_ses_chiffres_sont_ceux_du_moteur() -> None:
     assert figures['level'] == 0.95  # « 19 scénarios sur 20 », écrit dans le modèle
 
 
-def test_site_independance_une_page_sans_tirage_mais_comptee(tmp_path: Path) -> None:
-    build(tmp_path, site="independance")
+def test_site_separation_ses_chiffres_sont_ceux_du_moteur() -> None:
+    """S'il échoue après un changement voulu : ``python -m landing.separation_figures``."""
+    figures = json.loads(SEPARATION_FIGURES.read_text(encoding='utf-8'))
+    assert _flat(figures) == pytest.approx(_flat(compute_separation_figures()), rel=1e-3)
+    # Phrases du modèle : l'épargne baisse, et le partage du logement rapporte.
+    assert 0 < figures['after'] < figures['before'] and figures['home_share'] > 0
+    row = json.loads((ROOT.parent / "web_ui/data/saisie-separation.json").read_text("utf-8"))
+    divorce, budget = row['divorce'], row['budget']
+    assert (divorce['savings_share'], divorce['home_share'], divorce['keeps_home'],
+            divorce['children_residence']) == (0.5, 0.5, False, 'shared')
+    assert len(budget['children_ages']) == 2 and budget['home']['loan'] is not None
+
+
+@pytest.mark.parametrize(("site", "letter"), [("independance", "i"), ("separation", "s")])
+def test_site_specialise_une_page_sans_tirage_mais_comptee(
+        tmp_path: Path, site: str, letter: str) -> None:
+    build(tmp_path, site=site)
     page = (tmp_path / "index.html").read_text(encoding='utf-8')
-    assert 'data-variant="i" data-count="always"' in page and "{{" not in page
+    assert f'data-variant="{letter}" data-count="always"' in page and "{{" not in page
     assert 'content="noindex"' in page and 'data-endpoint=""' in page
     assert not (tmp_path / "a.html").exists()
-    assert (tmp_path / "i.css").is_file()
+    assert (tmp_path / f"{letter}.css").is_file()
     build(tmp_path)  # la page de FinancYou garde son tirage
     assert "data-count" not in (tmp_path / "a.html").read_text(encoding='utf-8')
     with pytest.raises(ValueError, match="choisissez parmi financyou, independance"):

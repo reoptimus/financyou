@@ -363,8 +363,9 @@ deactivate
 
 La même application sert FinancYou et ses sites spécialisés, décrits dans
 `web_ui/sites/`. Le site s'ouvre selon le sous-domaine de l'adresse :
-`independance.exemple.fr` pour l'indépendance financière, FinancYou sinon. Le serveur
-placé devant l'application doit transmettre l'en-tête `Host` d'origine.
+`independance.exemple.fr` pour l'indépendance financière, `separation.exemple.fr` pour
+le divorce et la séparation, FinancYou sinon. Le serveur placé devant l'application
+doit transmettre l'en-tête `Host` d'origine.
 
 | Variable | Rôle |
 |---|---|
@@ -372,7 +373,7 @@ placé devant l'application doit transmettre l'en-tête `Host` d'origine.
 | `FINANCYOU_MAIN_URL` | Adresse https de FinancYou, vers laquelle un site spécialisé renvoie |
 
 Essai sur son ordinateur : lancer l'application, puis ouvrir
-`http://independance.localhost:8501` et `http://localhost:8501`.
+`http://independance.localhost:8501`, `http://separation.localhost:8501` et `http://localhost:8501`.
 
 ### Code court de partage (facultatif)
 

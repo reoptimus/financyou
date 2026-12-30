@@ -50,6 +50,7 @@ def test_deux_sites_n_ont_pas_la_meme_adresse() -> None:
 @pytest.mark.parametrize(("host", "expected"), [
     (None, 'financyou'), ("", 'financyou'), ("localhost:8501", 'financyou'),
     ("independance", 'financyou'), ("exemple.fr", 'financyou'), ("inconnu.exemple.fr", 'financyou'),
+    ("separation.exemple.fr", 'separation'),
     ("independance.exemple.fr", 'independance'), ("Independance.exemple.fr:443", 'independance'),
 ])
 def test_le_site_se_reconnait_a_son_adresse(host: str | None, expected: str) -> None:
@@ -83,6 +84,12 @@ def test_un_site_incoherent_est_refuse() -> None:
     site['pages'] = [p for p in site['pages'] if p['page'] != 'Budget']
     with pytest.raises(ValueError, match="il manque Budget"):
         validate_site(site, 'independance')
+    # Un résultat qui commence par le divorce demande la page où le saisir.
+    site = copy.deepcopy(load_site('separation'))
+    site['pages'] = [p for p in site['pages'] if p['page'] != 'Separation']
+    site['home']['steps'] = [s for s in site['home']['steps'] if s['page'] != 'Separation']
+    with pytest.raises(ValueError, match="il manque Separation"):
+        validate_site(site, 'separation')
 
 
 def test_le_renvoi_vers_financyou_demande_une_adresse_https(
@@ -162,3 +169,65 @@ def test_le_divorce_ne_se_saisit_pas_sur_le_pilote_mais_se_retire(
     assert not app.exception
     assert ("### Divorce ou séparation" in [m.value for m in app.markdown]) is shown
     assert bool([b for b in app.button if b.key == 'remove_divorce']) is (divorce is not None)
+
+
+# --- Site Séparation ------------------------------------------------------------------
+
+
+def _headings(app: AppTest) -> list[str]:
+    return [m.value for m in app.markdown if m.value.startswith("### ")]
+
+
+def test_separation_meme_calcul_que_financyou_mais_le_divorce_d_abord(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    site = _open(monkeypatch, 'separation')
+    assert _nav(site) == ["Accueil", "Profil", "Budget", "Séparation", "Épargne", "Projets",
+                          "Votre réponse"]
+    next(b for b in site.button if b.label == "Essayer avec un exemple").click().run()
+    assert not site.exception and not site.error
+    order = _headings(site)
+    assert order.index("### Ce que change le divorce") < order.index("### Comment il évolue")
+    # La vue partagée ne sait pas compter un divorce : elle n'est pas proposée ici.
+    assert not [e for e in site.expander if e.label.startswith("Famille")]
+
+    main = _open(monkeypatch, 'financyou')
+    for key in ('form', 'budget', 'holdings', 'projects', 'available_savings', 'divorce'):
+        main.session_state[key] = copy.deepcopy(site.session_state[key])
+    main.session_state.page = 'Projection'
+    main.run()
+    next(b for b in main.button if b.label == "Lancer la projection").click().run()
+    assert not main.exception and not main.error
+    order = _headings(main)
+    assert order.index("### Ce que change le divorce") > order.index("### Comment il évolue")
+    assert _answer(main) == _answer(site)
+    assert (main.session_state.results['plan']['todays_euros']['statistics']
+            == site.session_state.results['plan']['todays_euros']['statistics'])
+
+
+def test_separation_la_reponse_attend_la_saisie_de_la_separation(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    from web_ui.app_enhanced import SEPARATION_EXAMPLE_INPUTS
+    from web_ui.saved_inputs import load_inputs
+
+    app = _open(monkeypatch, 'separation')
+    for key, value in load_inputs(SEPARATION_EXAMPLE_INPUTS.read_text(encoding='utf-8')).items():
+        app.session_state[key] = value
+    app.session_state.divorce = None
+    # Un bien loué, rechargé depuis FinancYou, bloquerait le calcul sans page où le retirer.
+    app.session_state.properties = [{'name': "Studio"}]
+    app.session_state.page = 'Projection'
+    app.run()
+    assert "Lancer la projection" not in [b.label for b in app.button]
+    next(b for b in app.button if b.label == "Aller à la séparation").click().run()
+    assert app.session_state.page == 'Separation' and not app.exception
+    app.button(key="separation_drop_rentals").click().run()
+    assert app.session_state.properties == [] and not app.exception
+    app.number_input(key="divorce_year").set_value(3)
+    app.number_input(key="divorce_rent").set_value(1_000.0)
+    app.button(key="divorce_save").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state.divorce['year'] == 3
+
+    app.session_state.page = 'Projects'
+    app.run()
+    assert "### Divorce ou séparation" not in _headings(app)

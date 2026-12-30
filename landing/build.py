@@ -3,11 +3,13 @@ Construction de la page d'accueil publique : trois versions et leur aiguillage.
 
     python -m landing.build                       # aperçu, inscriptions fermées
     python -m landing.build --site independance   # page du site Indépendance financière
+    python -m landing.build --site separation     # page du site Séparation
     python -m landing.build --site-url https://… --legal-url https://… --privacy-url https://…
 
 Les pages sont écrites dans ``outputs/landing`` (non versionné). Aucun montant
-n'est écrit dans les modèles : ils viennent de ``figures.json``, calculé par le
-moteur (voir :mod:`landing.figures` et :mod:`landing.independence_figures`).
+n'est écrit dans les modèles : ils viennent de ``figures.json`` et de ses voisins,
+calculés par le moteur (voir :mod:`landing.figures`, :mod:`landing.independence_figures`
+et :mod:`landing.separation_figures`).
 """
 
 from __future__ import annotations
@@ -23,11 +25,12 @@ from typing import Any
 
 from landing.figures import FIGURES, ROOT
 from landing.independence_figures import INDEPENDENCE_FIGURES
+from landing.separation_figures import SEPARATION_FIGURES
 
 VARIANTS = ("a", "b", "c")
 OUTPUT = ROOT.parent / "outputs" / "landing"
 # Page unique d'un site spécialisé : sa lettre dans les compteurs et chez Brevo.
-SINGLE_PAGES = {'independance': "i"}
+SINGLE_PAGES = {'independance': "i", 'separation': "s"}
 SITES = ("financyou", *SINGLE_PAGES)
 HEADS = {
     'financyou': ("FinancYou : votre épargne après impôts et frais",
@@ -37,12 +40,16 @@ HEADS = {
                      "L’âge où votre capital peut payer vos dépenses à la place de votre "
                      "salaire, après impôts et frais, et ce qu’il faudrait pour y arriver plus "
                      "tôt."),
+    'separation': ("Votre patrimoine après une séparation : FinancYou",
+                   "Votre part du logement et de l’épargne, votre nouveau budget et votre "
+                   "patrimoine à la retraite après un divorce, après impôts et frais."),
 }
 NO_BREAK = "\u00a0"
 
 # Repère des dessins : largeur 1 000, étirée à celle de l'écran.
 WIDTH = 1000
 FAN_HEIGHT, FAN_MAX = 420, 1_000_000
+YEARLY_MAX = 24_000
 PATH_HEIGHT, PATH_MAX = 480, 700_000
 
 ICONS = {
@@ -82,7 +89,7 @@ def _points(values: Sequence[float], height: int, top: float) -> list[str]:
     if max(values) > top:
         raise ValueError(
             f"Un montant de {max(values):.0f} € dépasse le haut du dessin ({top:.0f} €) : "
-            "relevez FAN_MAX ou PATH_MAX dans landing/build.py."
+            "relevez FAN_MAX, PATH_MAX ou YEARLY_MAX dans landing/build.py."
         )
     last = len(values) - 1
     return [f"{k / last * WIDTH:.1f} {height * (1 - value / top):.1f}"
@@ -223,6 +230,56 @@ def independence_values(figures: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def yearly_chart(figures: Mapping[str, Any]) -> str:
+    """Épargne dégagée chaque année, en marches ; le divorce et les deux niveaux sont marqués."""
+    yearly, age, year = figures['yearly_savings'], figures['age'], figures['divorce_year']
+    if min(yearly) < 0:
+        raise ValueError("L'exemple puise dans ses placements certaines années, ce que ce dessin "
+                         "ne montre pas : revoyez saisie-separation.json.")
+    last = len(yearly)
+    tops = [FAN_HEIGHT * (1 - value / YEARLY_MAX) for value in yearly]
+    if min(tops) < 0:
+        raise ValueError("Une épargne dépasse le haut du dessin : relevez YEARLY_MAX dans "
+                         "landing/build.py.")
+
+    def steps(start: int, end: int) -> str:
+        return " L".join(f"{k / last * WIDTH:.1f} {tops[k]:.1f} L{(k + 1) / last * WIDTH:.1f} "
+                         f"{tops[k]:.1f}" for k in range(start, end))
+
+    split = f"{year / last * WIDTH:.1f}"
+    left = f"{year / last * 100:.2f}%"
+    return f"""<div class="curve"><div class="plot">
+      <svg role="img" aria-label="Épargne de chaque année, de {age} à \
+{figures['retirement_age']} ans, avant et après le divorce" viewBox="0 0 {WIDTH} {FAN_HEIGHT}" \
+preserveAspectRatio="none">
+        <path class="couple" d="M0 {FAN_HEIGHT} L{steps(0, year)} L{split} {FAN_HEIGHT} Z"/>
+        <path class="under" d="M{split} {FAN_HEIGHT} L{steps(year, last)} L{WIDTH} {FAN_HEIGHT} Z"/>
+        <path class="line" d="M{steps(0, last)}"/>
+        <path class="level" d="M{split} 0 V{FAN_HEIGHT}"/>
+      </svg>
+      <div class="answer" style="left: {left}; top: 8%"><strong>{euros(figures['before'], 100)} \
+par an</strong>épargnés à deux, un an avant le divorce</div>
+      <div class="answer" style="left: {left}; top: 40%"><strong>{euros(figures['after'], 100)} \
+par an</strong>épargnés seul, un an après</div>
+    </div></div>
+    <div class="curve-ages"><span>{age} ans</span>\
+<span>{figures['retirement_age']} ans</span></div>"""
+
+
+def separation_values(figures: Mapping[str, Any]) -> dict[str, str]:
+    """Ce que chaque ``{{nom}}`` de la page Séparation affiche."""
+    return {
+        'age': str(figures['age']), 'retirement_age': str(figures['retirement_age']),
+        'divorce_age': str(figures['age'] + figures['divorce_year']),
+        'num_scenarios': f"{figures['num_scenarios']:,}".replace(",", NO_BREAK),
+        **{name: euros(figures[name], step=100) for name in (
+            'income', 'own_income', 'before', 'after')},
+        **{name: euros(figures[name]) for name in ('savings', 'home_share', 'low', 'median',
+                                                   'high')},
+        'yearly_chart': yearly_chart(figures),
+    }
+
+
 def fill(template: str, values: Mapping[str, str]) -> str:
     """Remplacer chaque ``{{nom}}`` ; un nom inconnu est une erreur, jamais un blanc."""
     def replace(match: re.Match[str]) -> str:
@@ -259,9 +316,12 @@ def build(output: Path = OUTPUT, *, site: str = "financyou", site_url: str = "",
     if site_url and not (legal_url and privacy_url):
         raise ValueError("Des adresses e-mail seront collectées : donnez aussi --legal-url "
                          "(mentions légales) et --privacy-url (confidentialité).")
-    values = page_values(json.loads(FIGURES.read_text(encoding='utf-8'))) \
-        if site == "financyou" \
-        else independence_values(json.loads(INDEPENDENCE_FIGURES.read_text(encoding='utf-8')))
+    source, read_values = {
+        'financyou': (FIGURES, page_values),
+        'independance': (INDEPENDENCE_FIGURES, independence_values),
+        'separation': (SEPARATION_FIGURES, separation_values),
+    }[site]
+    values = read_values(json.loads(source.read_text(encoding='utf-8')))
     links = [(url, label) for url, label in ((legal_url, "Mentions légales"),
                                             (privacy_url, "Confidentialité")) if url]
     values |= {

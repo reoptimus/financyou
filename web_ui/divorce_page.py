@@ -18,9 +18,10 @@ import streamlit as st
 
 from investment_calculator.modules.divorce import DIVORCE_GAPS, parse_divorce
 from web_ui.projection_view import rounded_euros
-from web_ui.theme import fr_euros, fr_percent
+from web_ui.theme import fr_euros, fr_percent, page_header
 
-__all__ = ["divorce_changes", "divorce_summary", "display_divorce", "render_divorce"]
+__all__ = ["divorce_changes", "divorce_summary", "display_divorce", "page_separation",
+           "render_divorce"]
 
 RESIDENCE_LABELS = {'me': "Chez vous", 'shared': "En résidence alternée",
                     'other': "Chez l'autre parent"}
@@ -50,12 +51,34 @@ def divorce_summary(row: Mapping[str, Any], when: Callable[[int], str], *, owner
     return " · ".join(parts)
 
 
-def render_divorce(state: Any, when: Callable[[int], str]) -> None:
+def page_separation(state: Any, when: Callable[[int], str], *, rentals_shown: bool) -> None:
+    """
+    La séparation sur sa propre page, pour un site qui en fait son sujet.
+    ``rentals_shown`` : ce site a la page Locatif, où retirer un bien loué.
+    """
+    page_header(
+        "Séparation", eyebrow="Le partage", page='Separation',
+        lead="La date, ce que vous gardez, votre logement et les enfants. Essayez plusieurs "
+             "hypothèses : rien n'est définitif.",
+    )
+    if state.properties and not rentals_shown:
+        st.warning("Votre saisie contient des biens loués, dont le partage n'est pas encore "
+                   "calculé : la projection les refuse avec un divorce. Téléchargez votre "
+                   "saisie si vous voulez les garder, puis retirez-les ici.")
+        if st.button("Retirer les biens loués", key="separation_drop_rentals"):
+            state.properties = []
+            st.rerun()
+    render_divorce(state, when, alone=True)
+
+
+def render_divorce(state: Any, when: Callable[[int], str], *, alone: bool = False) -> None:
     """
     Section « Divorce ou séparation » : la carte du divorce saisi, puis ses
     questions, qui suivent la situation du foyer (logement, enfants, crédits).
+    ``alone`` : la section a sa page, son titre y est déjà et ses questions ouvertes.
     """
-    st.markdown("### Divorce ou séparation")
+    if not alone:
+        st.markdown("### Divorce ou séparation")
     budget, form, saved = state.budget, state.form, state.divorce
     couple = bool(form and form.get('couple')) and budget is not None and len(
         budget['earners']) == 2
@@ -75,7 +98,7 @@ def render_divorce(state: Any, when: Callable[[int], str]) -> None:
                    "Profil) et saisissez les deux revenus (page Budget).")
         return
     title = "Simuler un divorce" if saved is None else "Modifier le divorce"
-    with st.expander(title, expanded=bool(state.get('divorce_open'))):
+    with st.expander(title, expanded=bool(state.get('divorce_open')) or (alone and saved is None)):
         _questions(state, saved or {}, when, owner=owner, children=children)
 
 
