@@ -207,6 +207,47 @@
       "url": "https://www.impots.gouv.fr/particulier/dons-exoneres",
       "consulted_on": "2026-12-22",
       "covers": ["inheritance.donations.cash_gift"]
+    },
+    {
+      "label": "Justice.fr — Divorce : partage des biens (mis à jour le 5 août 2025) : partage des biens meubles et immeubles soumis à un droit d'enregistrement ou une taxe de publicité foncière de 1,10 %, minimum 25 €",
+      "url": "https://www.justice.fr/fiche/divorce-procedure-partage-biens",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "divorce.partition_duty_rate"
+      ]
+    },
+    {
+      "label": "Justice.fr — Impôt sur le revenu, quotient familial d'un parent isolé (mis à jour le 15 avril 2026) : demi-part de plus en garde exclusive, quart de part (un enfant) ou demi-part (deux ou plus) en résidence alternée ; avantage de la première part plafonné à 4 262 €, moitié en résidence alternée",
+      "url": "https://www.justice.fr/fiche/impot-revenu-quotient-familial-parent-isole",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "divorce.single_parent",
+        "divorce.shared_residence_factor"
+      ]
+    },
+    {
+      "label": "impots.gouv.fr — Brochure pratique 2026, calcul de l'impôt (revenus 2025) : 1 807 € par demi-part, moitié par quart de part ; 4 262 € pour les deux premières demi-parts d'un parent isolé, moitié en résidence alternée",
+      "url": "https://www.impots.gouv.fr/www2/fichiers/documentation/brochure/ir_2026/pdf_som/21-calcul_impot_369a382.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "divorce.single_parent"
+      ]
+    },
+    {
+      "label": "Service-public.fr F2 — Pensions alimentaires versées aux enfants (vérifié le 15 avril 2026) : non déductible en résidence alternée ; enfant majeur : 6 855 € au plus, revenus 2025",
+      "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "divorce.child_support"
+      ]
+    },
+    {
+      "label": "impots.gouv.fr — Prestation compensatoire : capital versé dans les douze mois, réduction de 25 % sur 30 500 € au plus (CGI art. 199 octodecies), non imposé chez le bénéficiaire",
+      "url": "https://www.impots.gouv.fr/particulier/prestation-compensatoire",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "divorce.compensatory_payment"
+      ]
     }
   ],
 
@@ -232,7 +273,8 @@
     "Ajout hors règle du millésime (exception approuvée par SebG le 2026-11-18 ; valeurs validées par SebG le 2026-12-17, rental_income_regimes.private_landlord_amortization.validation) : rental_income_regimes.private_landlord_amortization porte le statut du bailleur privé (dispositif Jeanbrun). Ses valeurs viennent de sources secondaires concordantes, pas du texte de la loi, qui n'a pas pu être consulté. Trois points restent incertains : l'imputation sur le revenu global d'un déficit créé par l'amortissement (deficit_on_global_income vaut false, le choix le moins favorable), la base d'un logement ancien (travaux compris ou non), et la réintégration des amortissements à la revente (non modélisée, la revente ne l'est pas). Les plafonds de loyers et de ressources des locataires ne sont pas vérifiés. Aucun calcul ne lisait ce champ avant cet ajout. Vérification du 2026-12-17 sur le texte en vigueur (Légifrance, CGI art. 31, I, 1°, i et j, et art. 156, I, 3°) : toutes les valeurs concordent (taux, terrain 20 %, travaux 30 %, plafond 8 000 € majoré de 2 000 € ou 4 000 €, 9 ans, 2028). La base de l'ancien comprend les travaux : le moteur amortit la valeur du bien saisie, qui doit donc les inclure. L'article 156 n'ouvre l'imputation sur le revenu global qu'aux déficits résultant de « dépenses autres que les intérêts d'emprunt » et ne vise pas l'amortissement : cette lecture conforte deficit_on_global_income false, sans la trancher (aucun commentaire BOFiP trouvé). La rupture de l'engagement de 9 ans entraîne la reprise des amortissements (non modélisée).",
     "Barème de l'IFI à vérifier pour le millésime 2026 (non revu dans cette itération).",
     "Ajout hors règle du millésime (demandé par SebG le 2026-12-12 ; valeurs validées par SebG le 2026-12-13, income_tax.care_home_reduction.validation) : income_tax.care_home_reduction porte la réduction d'impôt pour frais de dépendance et d'hébergement en établissement (CGI art. 199 quindecies). Aucun calcul ne la comptait avant sa validation : aucune simulation archivée n'en dépend. Le moteur suppose que le reste à charge saisi est déjà net des aides (APA, aide au logement) et que l'établissement ouvre droit à la réduction (Ehpad, unité de soins de longue durée).",
-    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998. Ajout du 2026-12-11 (PR 5 du même plan ; règle validée par SebG le 2026-12-11, inheritance.social_contributions_at_death.validation) : prélèvements sociaux dus au décès sur les gains de l'assurance-vie et du PEA, au taux de social_contributions.investment_income. Depuis le 2026-12-13, le taux suit l'enveloppe : 17,2 % sur l'assurance-vie, 18,6 % sur le PEA (relèvement de la CSG par la LFSS 2026)."
+    "Ajout hors règle du millésime (exception approuvée par SebG le 2026-12-09 avec le plan du chantier 3 ; valeurs validées par SebG le 2026-12-10, inheritance.validation) : inheritance porte le barème en ligne directe, l'abattement par enfant et l'assurance-vie au décès (art. 990 I et 757 B). Ne sont pas portés : les autres liens de parenté (frères et sœurs, neveux, tiers), l'abattement handicap, le rappel des donations de moins de 15 ans, les réductions pour charges de famille, les prélèvements sociaux dus au décès sur les unités de compte (PR 5 du chantier) et l'exonération des primes versées avant le 13/10/1998. Ajout du 2026-12-11 (PR 5 du même plan ; règle validée par SebG le 2026-12-11, inheritance.social_contributions_at_death.validation) : prélèvements sociaux dus au décès sur les gains de l'assurance-vie et du PEA, au taux de social_contributions.investment_income. Depuis le 2026-12-13, le taux suit l'enveloppe : 17,2 % sur l'assurance-vie, 18,6 % sur le PEA (relèvement de la CSG par la LFSS 2026).",
+    "Ajout hors règle du millésime (valeurs validées par SebG le 2026-12-30, divorce.validation) : divorce porte le droit de partage, les parts et le plafond d'un parent isolé, la résidence alternée, la pension alimentaire d'un enfant et la prestation compensatoire en capital. Aucun calcul ne lisait ce champ avant cet ajout : aucune simulation archivée n'en dépend. Ne sont pas modélisés : le minimum de perception du droit de partage (25 €), la prestation versée en rente ou sur plus de douze mois."
   ],
 
   "social_contributions": {
@@ -656,5 +698,30 @@
         "reference": "CGI art. 757 B (contrats souscrits après le 20/11/1991)"
       }
     }
+  },
+  "divorce": {
+    "label": "Divorce ou séparation d'un couple marié ou pacsé",
+    "validation": {
+      "validated_by": "SebG",
+      "validated_on": "2026-12-30"
+    },
+    "partition_duty_rate": 0.011,
+    "shared_residence_factor": 0.5,
+    "single_parent": {
+      "extra_share": 0.5,
+      "shared_residence_share_per_child": 0.25,
+      "first_full_share_cap": 4262
+    },
+    "child_support": {
+      "deductible_in_shared_residence": false,
+      "adult_age": 18,
+      "adult_child_cap": 6855
+    },
+    "compensatory_payment": {
+      "reduction_rate": 0.25,
+      "base_cap": 30500,
+      "refundable": false
+    },
+    "reference": "CGI art. 746 (droit de partage), 194 et 197 (parts et plafonnement), 156 II-2° (pension alimentaire), 199 octodecies (prestation compensatoire)"
   }
 }

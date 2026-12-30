@@ -460,6 +460,111 @@
       }
     },
 
+    "divorce": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "validation",
+        "partition_duty_rate",
+        "shared_residence_factor",
+        "single_parent",
+        "child_support",
+        "compensatory_payment"
+      ],
+      "description": "Fiscalité d'un divorce ou d'une séparation. Validée à part : sans validated_by, le moteur refuse de la calculer.",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "validation": {
+          "$ref": "#/properties/inheritance/properties/validation"
+        },
+        "partition_duty_rate": {
+          "$ref": "#/$defs/rate",
+          "description": "Droit dû sur l'actif net partagé ; supporté ici par chacun sur sa part."
+        },
+        "shared_residence_factor": {
+          "$ref": "#/$defs/rate",
+          "description": "Fraction des avantages d'un enfant (parts, plafonds, crédits) revenant à chaque parent en résidence alternée."
+        },
+        "single_parent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "extra_share",
+            "shared_residence_share_per_child",
+            "first_full_share_cap"
+          ],
+          "description": "Parent isolé.",
+          "properties": {
+            "extra_share": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Part de plus d'un parent vivant seul avec au moins un enfant à charge."
+            },
+            "shared_residence_share_per_child": {
+              "type": "number",
+              "minimum": 0,
+              "description": "En résidence alternée seulement : part de plus par enfant, sans dépasser extra_share."
+            },
+            "first_full_share_cap": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Avantage maximal de la première part entière due aux enfants, en proportion si elle est incomplète ; le plafond général vaut au-delà."
+            }
+          }
+        },
+        "child_support": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deductible_in_shared_residence",
+            "adult_age",
+            "adult_child_cap"
+          ],
+          "description": "Pension alimentaire d'un enfant : déduite chez celui qui la verse, imposée comme une pension chez celui qui la reçoit.",
+          "properties": {
+            "deductible_in_shared_residence": {
+              "type": "boolean"
+            },
+            "adult_age": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "adult_child_cap": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Plafond annuel, par enfant à partir de adult_age, de la pension déductible, donc imposable chez celui qui la reçoit."
+            }
+          }
+        },
+        "compensatory_payment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reduction_rate",
+            "base_cap",
+            "refundable"
+          ],
+          "description": "Prestation compensatoire en capital versée dans les douze mois : réduction d'impôt de celui qui la verse.",
+          "properties": {
+            "reduction_rate": {
+              "$ref": "#/$defs/rate"
+            },
+            "base_cap": {
+              "type": "number",
+              "minimum": 0
+            },
+            "refundable": {
+              "type": "boolean"
+            }
+          }
+        },
+        "reference": {
+          "type": "string"
+        }
+      }
+    },
     "inheritance": {
       "type": "object",
       "description": "Droits de succession et assurance-vie au décès (ADR 0007). Section validée à part : sans validated_by, le calcul des droits est refusé.",
