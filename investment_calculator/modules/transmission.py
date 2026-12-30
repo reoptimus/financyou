@@ -355,7 +355,8 @@ def _concatenate(parts: list[tuple[np.ndarray, Transmission]]) -> Transmission |
     first = parts[0][1]
 
     def stack(name: str) -> np.ndarray:
-        return np.concatenate([np.asarray(getattr(t, name)) for _, t in parts])[order]
+        stacked = np.concatenate([np.asarray(getattr(t, name)) for _, t in parts])
+        return np.asarray(stacked[order])
 
     with_estate = first.real_estate_per_child is not None
     gaps = tuple(dict.fromkeys(g for _, t in parts for g in t.known_gaps))

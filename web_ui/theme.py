@@ -55,6 +55,7 @@ PAGE_STYLE = {
     'Budget': ("receipt_long", "#EC4899"),
     'Rentals': ("apartment", "#8B5CF6"),
     'Projection': ("insights", "#F97316"),
+    'Independence': ("beach_access", "#0D9488"),
 }
 
 # Configuration commune des graphiques : pas de barre d'outils, adaptés à l'écran.

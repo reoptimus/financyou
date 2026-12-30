@@ -46,7 +46,7 @@ def test_etape_suivante_d_une_page_a_l_autre() -> None:
         _next(app)[0].click().run()
         assert not app.exception
         visited.append(app.session_state.page)
-    # Toutes les pages, dans l'ordre de la navigation, jusqu'à la Projection.
+    # Toutes les pages, dans l'ordre de la navigation, jusqu'à la dernière.
     assert visited == [p for p in PAGES.values() if p != 'Home']
 
 
