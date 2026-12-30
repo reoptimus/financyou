@@ -50,7 +50,7 @@ from investment_calculator.placement_catalog import (
 )
 from web_ui import assistant_page, carbon_page, independence_page
 from web_ui.access import require_password
-from web_ui.carbon_view import carbon_project, factors_for
+from web_ui.carbon_view import carbon_project, factors_for, savings_emissions_for
 from web_ui.divorce_page import display_divorce, page_separation, render_divorce
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
@@ -1475,6 +1475,9 @@ def display_results(results):
         with tabs["Carbone"]:
             carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
                                        horizon=horizon, factors=factors)
+            carbon_page.display_savings_carbon(
+                plan, {pid: catalog.placement(pid)['label'] for pid in catalog.placement_ids},
+                savings_emissions_for(catalog.id))
     if "Et si…" in tabs:
         with tabs["Et si…"]:
             display_what_if(results)

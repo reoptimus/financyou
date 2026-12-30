@@ -18,19 +18,24 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from investment_calculator.carbon_factors import CarbonFactors
+from investment_calculator.financed_emissions import FinancedEmissions
 from investment_calculator.modules.household_footprint import Footprint, household_footprint
+from investment_calculator.modules.savings_footprint import savings_footprint
 from web_ui.carbon_view import (
     CARBON_KINDS,
     KG_PER_TONNE,
     POWERS,
     PROJECT_KINDS,
+    SCOPE3_MISSING,
     SCREEN_GAPS,
     CarbonOutlook,
     abatement_text,
     carbon_outlook,
+    group_rows,
     household_from,
     item_labels,
     missing_answers,
+    savings_amounts,
 )
 from web_ui.theme import (
     MUTED,
@@ -41,7 +46,13 @@ from web_ui.theme import (
     page_header,
 )
 
-__all__ = ["carbon_questions", "display_carbon", "page_carbon", "what_if_carbon"]
+__all__ = [
+    "carbon_questions",
+    "display_carbon",
+    "display_savings_carbon",
+    "page_carbon",
+    "what_if_carbon",
+]
 
 NO_FACTORS = ("Aucun facteur d'émission validé n'existe pour ce pays : le budget carbone n'est "
               "pas calculé.")
@@ -343,7 +354,7 @@ def display_carbon(carbon: Mapping[str, Any], projects: Sequence[Mapping[str, An
     st.markdown(_answer(outlook))
     st.caption("Tonnes de CO₂ équivalent par personne et par an. Ce calcul suit votre saisie en "
                "cours et ne change aucun résultat financier. Le carbone financé par votre "
-               "épargne n'y est pas : il se comptera à part.")
+               "épargne n'y est pas : il est compté à part, plus bas.")
     st.plotly_chart(path_chart(outlook), use_container_width=True, config=PLOTLY_CONFIG,
                     key="carbon_path")
     low, high = (float(factors.value('reference_path', k)) / KG_PER_TONNE
@@ -473,6 +484,88 @@ def _footprint_chart(footprint: Footprint, residents: int, factors: CarbonFactor
     st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG, key="carbon_items")
     st.caption("\\* Repose en tout ou partie sur une moyenne nationale, faute de réponse ou de "
                "question.")
+
+
+# --- Compteur de l'épargne (ADR 0016) --------------------------------------------------
+
+NO_SAVINGS_EMISSIONS = ("Aucun chiffre validé n'existe pour ce catalogue de placements : le "
+                        "carbone financé par votre épargne n'est pas calculé.")
+
+
+def mass(kg: float | str) -> str:
+    """« 312 kg » sous la tonne, « 2,6 t » au-delà ; un texte reste tel quel."""
+    if isinstance(kg, str):
+        return kg
+    if kg and round(kg) == 0:
+        return "moins de 1 kg"
+    return tonnes(kg / KG_PER_TONNE) if round(kg) >= KG_PER_TONNE else f"{fr_amount(kg, 0)} kg"
+
+
+def _html_table(rows: Sequence[Mapping[str, str]]) -> None:
+    html = pd.DataFrame(rows).to_html(classes="fy-compare", border=0, index=False)
+    st.markdown(f'<div style="overflow-x: auto">{html}</div>', unsafe_allow_html=True)
+
+
+def display_savings_carbon(plan: Mapping[str, Any], labels: Mapping[str, str],
+                           emissions: FinancedEmissions | None) -> None:
+    """
+    Émissions financées par l'épargne d'aujourd'hui, une ligne par type
+    d'émetteur et sans total : elles se recoupent entre elles et avec le foyer.
+    """
+    st.markdown("### Ce que finance votre épargne")
+    if emissions is None:
+        st.info(NO_SAVINGS_EMISSIONS)
+        return
+    amounts = savings_amounts(plan)
+    if not amounts:
+        st.caption("Rien n'est placé cette année : votre épargne ne finance aucune émission.")
+        return
+    footprint = savings_footprint(amounts, emissions)
+    direct, full = "Émissions directes", "Avec fournisseurs et usage des produits"
+    st.caption(f"Vos {fr_euros(sum(amounts.values()))} placés aujourd'hui, selon à qui ils sont "
+               "prêtés ou confiés. CO₂ équivalent par an, pour tout le foyer.")
+    _html_table([{"Émetteur": r.label, "Montant placé": fr_euros(r.euros),
+                  direct: mass(r.direct_kg), full: mass(r.with_scope3_kg)}
+                 for r in group_rows(footprint)])
+    st.caption("Ces lignes ne s'additionnent pas : les émissions d'un pays contiennent déjà celles "
+               "de ses entreprises. Elles ne s'ajoutent pas non plus à l'empreinte de votre foyer.")
+    if footprint.uncounted:
+        parts = ", ".join(f"{fr_euros(v)} en {labels.get(p, p)}"
+                          for p, v in footprint.uncounted.items())
+        st.caption(f"Non calculé, faute de chiffre : {parts}.")
+    issuers = emissions.document['issuers']
+    with st.expander("Voir le détail par placement"):
+        _html_table([{"Placement": labels.get(s.placement, s.placement),
+                      "Émetteur": issuers[s.issuer]['label'], "Montant placé": fr_euros(s.euros),
+                      direct: mass(s.direct_kg),
+                      full: mass(SCOPE3_MISSING[s.scope3_status] if s.with_scope3_kg is None
+                                 else s.with_scope3_kg)}
+                     for s in footprint.shares])
+    with st.expander("Chiffres utilisés, sources et limites"):
+        used = {s.issuer for s in footprint.shares}
+        _html_table([_issuer_row(issuer) for name, issuer in issuers.items() if name in used])
+        st.markdown("\n".join(f"- {gap}" for gap in emissions.known_gaps))
+        st.markdown("**Sources**\n\n" + "\n".join(
+            f"- [{s['label']}]({s['url']})" for s in emissions.document['sources']))
+        validation = emissions.document['validation']
+        st.caption(f"Émissions financées {emissions.id}, validées par "
+                   f"{validation['validated_by']} le {validation['validated_on']}.")
+
+
+def _issuer_row(issuer: Mapping[str, Any]) -> dict[str, str]:
+    """Le facteur d'un émetteur pour 1 000 €, et l'étendue relevée dans les sources."""
+    def kg(value: float) -> str:
+        return f"{fr_amount(value, 1)} kg"
+
+    total, spread = issuer['with_scope3_kg_per_1000_eur'], issuer['direct_range']
+    return {
+        "Émetteur": issuer['label'],
+        "Émissions directes pour 1\u202f000\u00a0€": kg(issuer['direct_kg_per_1000_eur']),
+        "Selon les sources": f"{kg(spread['low'])} à {kg(spread['high'])}" if spread
+        else "Une seule source",
+        "Avec fournisseurs et usage pour 1\u202f000\u00a0€": SCOPE3_MISSING[issuer['scope3_status']]
+        if total is None else kg(total),
+    }
 
 
 def what_if_carbon(carbon: Mapping[str, Any], projects: Sequence[Mapping[str, Any]],
