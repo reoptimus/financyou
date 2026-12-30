@@ -445,13 +445,24 @@ def _liquidate_by_scenario(
     """
     Liquidation scénario par scénario, pour des versements qui varient entre scénarios.
 
-    Une enveloppe de valeur nulle ou négative (déficit d'un projet pris sur elle)
-    n'a pas d'impôt de sortie : sa valeur nette est sa valeur.
+    Des retraits peuvent dépasser les versements (versements nets négatifs), ou
+    vider l'enveloppe (valeur nulle ou négative) : ce qui a été retiré au-delà des
+    versements est du gain. L'impôt porte donc toujours sur valeur − versements
+    nets (ou prix de revient), le gain total de l'enveloppe, déjà retiré ou non.
+    Sans gain, une telle enveloppe n'a ni impôt ni crédit de moins-value.
     """
     paid = np.asarray(book.paid, dtype=float)
     net = book.value.astype(float).copy()
     for k in range(len(net)):
         if book.value[k] <= 0 or paid[k] < 0:
+            gain = float(book.value[k] - (book.basis[k] if book.annual_income else paid[k]))
+            if gain > 0:
+                premiums = max(float(paid[k]), 0.0)
+                net[k] -= liquidation_tax(
+                    regime,  # type: ignore[arg-type]
+                    wrapper, contributions=premiums, final_value=premiums + gain,
+                    holding_years=holding_years, couple=couple,
+                ).total_tax[0]
             continue
         net[k] = liquidation_tax(
             regime,  # type: ignore[arg-type]

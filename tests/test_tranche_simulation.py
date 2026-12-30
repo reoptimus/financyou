@@ -246,3 +246,39 @@ def test_un_reste_a_charge_est_preleve_sur_le_capital_place() -> None:
                                  scenario_inflows={2: amounts})
     np.testing.assert_allclose(plan.net_terminal - alone.net_terminal,
                                amounts * 1.02 ** 2)
+
+
+def _drawn_pea(drawn: float) -> tuple[np.ndarray, float, float]:
+    """
+    PEA de 100 000 € (40 000 € versés) à 5 % par an, dont ``drawn`` € sont prélevés
+    l'année 1 : patrimoine net à 5 ans, valeur et gain total calculés à la main.
+    """
+    gross = _gross()
+    gross["pea_actions"] = 0.05
+    tranches = split_into_tranches([1_000.0] * 6)  # il faut une tranche ; elle est au Livret A
+    weights = _same_weights([4, 5], pea_actions=1.0)
+    plan = simulate_tranche_plan(
+        gross, FR_2026, PROFILE, tranches, weights,
+        (Holding("pea_actions", 100_000.0, 40_000.0, 6.0),),
+        weights_by_withdrawal={None: _same_weights([5], livret_a=1.0)},
+        scenario_inflows={1: np.full(40, -drawn)},
+    )
+    value = 100_000.0 * 1.05 ** 5 - drawn * 1.05 ** 4
+    net = plan.net_terminal - 1_000.0 * 1.02 ** 5
+    np.testing.assert_allclose(plan.terminal_value["pea"], value)
+    return net, value, value - (40_000.0 - drawn)
+
+
+@pytest.mark.parametrize("drawn", [30_000.0, 60_000.0, 110_000.0])
+def test_retirer_plus_que_les_versements_n_efface_pas_l_impot_sur_le_gain(drawn: float) -> None:
+    """À 60 000 € retirés les versements nets sont négatifs, à 110 000 € le PEA est vidé."""
+    net, value, gain = _drawn_pea(drawn)
+    rate = float(liquidation_tax(FR_2026.regime, "pea", contributions=1.0, final_value=2.0,
+                                 holding_years=11.0).total_tax[0])
+    assert gain > 0 and rate > 0.1
+    np.testing.assert_allclose(net, value - rate * gain)
+
+
+def test_l_impot_ne_saute_pas_quand_les_retraits_depassent_les_versements() -> None:
+    below, above = (_drawn_pea(d)[0][0] for d in (39_999.0, 40_001.0))
+    assert abs(below - above) < 5.0
