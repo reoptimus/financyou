@@ -77,6 +77,9 @@ class Project:
         care_home: frais de dépendance et d'hébergement d'une personne du
             foyer en établissement (modèle « Maison de retraite ») : ils
             ouvrent la réduction d'impôt du régime, comptée au budget.
+        share_until, early_share: avant l'année ``share_until``, seule la part
+            ``early_share`` de chaque flux est comptée (projets payés par le
+            couple avant un divorce, ADR 0013) ; ``None`` : tout est compté.
     """
 
     name: str
@@ -89,6 +92,8 @@ class Project:
     fixed_annual_payment: bool = False
     funding_probability: float | None = None
     care_home: bool = False
+    share_until: int | None = None
+    early_share: float = 1.0
 
     def __post_init__(self) -> None:
         if self.funding_probability is not None and not 0 < self.funding_probability < 1:
@@ -164,6 +169,8 @@ def project_flows(project: Project, horizon: int) -> np.ndarray:
     for year, amount in payments.items():
         if 0 <= year <= horizon:
             flows[year] += amount
+    if project.share_until is not None:
+        flows[:max(project.share_until, 0)] *= project.early_share
     past = [y for y in payments if y < 0]
     beyond = [y for y in payments if y > horizon]
     if past:

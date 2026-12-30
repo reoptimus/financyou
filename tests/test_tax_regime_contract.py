@@ -49,6 +49,7 @@ MOTEUR_FISCAL = [
     REPO_ROOT / "investment_calculator" / "modules" / "household_tax.py",
     REPO_ROOT / "investment_calculator" / "modules" / "rental_property.py",
     REPO_ROOT / "investment_calculator" / "modules" / "estate_tax.py",
+    REPO_ROOT / "investment_calculator" / "modules" / "divorce.py",
 ]
 
 #: Régime minimal, valide selon le schéma, utilisé pour tester le MÉCANISME de
