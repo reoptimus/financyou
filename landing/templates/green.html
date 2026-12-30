@@ -1,0 +1,87 @@
+<div class="hero">
+  <header class="top">
+    <span class="brand">FinancYou <span class="topic">Green CO₂</span></span>
+    <nav aria-label="Navigation principale">
+      <a href="#reponse">L’exemple</a>
+      <a href="#calcul">Le calcul</a>
+      <a href="#limites">Ses limites</a>
+    </nav>
+  </header>
+  <div class="hero-text">
+    <h1>Combien de CO₂ vos projets évitent-ils ?</h1>
+    <div class="hero-side">
+      <p class="lead">Changer de chauffage, de voiture ou de façon de voyager : FinancYou calcule l’effet sur les émissions de votre foyer, et sur votre patrimoine après impôts et frais.</p>
+      <form class="signup" novalidate>
+        <label for="email-haut">Votre adresse e-mail</label>
+        <div class="signup-row">
+          <input id="email-haut" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+          <button type="submit" disabled>Me prévenir de l’ouverture</button>
+        </div>
+        <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+        <p class="signup-status" role="status"></p>
+        <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+      </form>
+
+    </div>
+  </div>
+  <figure>
+    {{carbon_chart}}
+    <figcaption>Exemple fictif calculé par l’application : une famille de {{residents}} personnes dans une maison chauffée au gaz. Elle installe une pompe à chaleur, remplace son diesel par une voiture électrique neuve et fait un voyage lointain. Les deux pics sont la fabrication de la voiture et le vol. Tonnes de CO₂ équivalent.</figcaption>
+  </figure>
+</div>
+<main>
+<section id="reponse">
+  <div class="wrap">
+    <h2>Trois projets, trois effets</h2>
+    <p class="lead">Voici ceux de notre exemple, pour toute la famille. Les vôtres dépendront de vos consommations.</p>
+    <div class="facts">
+      <div><strong>−{{pump_yearly}} t par an</strong><p>La pompe à chaleur à la place du gaz. Chaque tonne évitée coûte {{pump_cost_per_tonne}} : le prix des travaux, moins les économies attendues, sans les aides.</p></div>
+      <div><strong>{{car_years}} ans</strong><p>Le temps qu’il faut à la voiture électrique pour compenser sa fabrication, environ {{car_manufacturing}} tonnes. À l’usage, elle évite {{car_yearly}} t par an.</p></div>
+      <div><strong>{{trip}} t</strong><p>Le voyage lointain en avion, pour {{residents}} personnes. C’est environ {{trip_years}} ans d’émissions évitées par la pompe à chaleur.</p></div>
+    </div>
+  </div>
+</section>
+<section id="calcul" class="tinted">
+  <div class="wrap split">
+    <h2>Le CO₂ et l’argent, dans le même calcul</h2>
+    <dl class="items">
+      <div><dt>Votre logement et vos trajets</dt><dd>Chauffage, électricité, voitures, avion, train : vos consommations si vous les avez, sinon une moyenne nationale signalée.</dd></div>
+      <div><dt>Chaque projet, à sa date</dt><dd>Son coût sort de votre épargne et son effet entre dans vos émissions la même année.</dd></div>
+      <div><dt>Un repère national</dt><dd>Avec ses projets, cette famille descend à {{last}} t par personne. Le repère pour {{last_year}} est de {{reference_low}} à {{reference_high}} t : il reste du chemin.</dd></div>
+      <div><dt>Votre patrimoine</dt><dd>Ce que ces projets laissent à la retraite, après impôts et frais, sur des scénarios économiques simulés.</dd></div>
+    </dl>
+  </div>
+</section>
+<section id="limites">
+  <div class="wrap split">
+    <h2>Ce que ce calcul ne sait pas faire</h2>
+    <ul class="limits">
+      <li>Compter le CO₂ que votre épargne finance. Ce sera un compteur séparé.</li>
+      <li>Mesurer votre alimentation, vos achats et les services : ce sont des moyennes nationales.</li>
+      <li>Prévoir une électricité, un gaz ou des carburants moins émetteurs à l’avenir.</li>
+      <li>Prédire les marchés, remplacer un audit énergétique ou un conseiller, ou calculer hors de France.</li>
+    </ul>
+  </div>
+</section>
+</main>
+<section class="final">
+  <div class="wrap split">
+    <h2>Faites votre propre calcul dès l’ouverture</h2>
+    <form class="signup" novalidate>
+      <label for="email-bas">Votre adresse e-mail</label>
+      <div class="signup-row">
+        <input id="email-bas" name="email" type="email" autocomplete="email" placeholder="prenom@exemple.fr" required>
+        <button type="submit" disabled>Me prévenir de l’ouverture</button>
+      </div>
+      <p class="small">Ouverture prévue en avril 2027. Gratuit au lancement. Votre adresse sert uniquement à vous prévenir.</p>
+      <p class="signup-status" role="status"></p>
+      <noscript><p>L’inscription a besoin de JavaScript : activez-le pour laisser votre adresse.</p></noscript>
+    </form>
+  </div>
+</section>
+<footer>
+  <div class="wrap">
+    <p>FinancYou est un outil de simulation. Ses résultats sont hypothétiques, ne garantissent aucun rendement et ne sont pas un conseil personnalisé.</p>
+    {{legal_links}}
+  </div>
+</footer>

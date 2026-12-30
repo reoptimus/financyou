@@ -1,0 +1,5 @@
+/* Site Green CO₂ : les bases du site Indépendance, en vert. */
+@import url(i.css);
+:root { --indigo: #15693f; --night: #0c3a23; }
+.tinted { background: #e3f3ea; }
+.curve .line { stroke-width: 3; }

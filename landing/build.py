@@ -4,12 +4,13 @@ Construction de la page d'accueil publique : trois versions et leur aiguillage.
     python -m landing.build                       # aperçu, inscriptions fermées
     python -m landing.build --site independance   # page du site Indépendance financière
     python -m landing.build --site separation     # page du site Séparation
+    python -m landing.build --site green          # page du site Green CO₂
     python -m landing.build --site-url https://… --legal-url https://… --privacy-url https://…
 
 Les pages sont écrites dans ``outputs/landing`` (non versionné). Aucun montant
 n'est écrit dans les modèles : ils viennent de ``figures.json`` et de ses voisins,
-calculés par le moteur (voir :mod:`landing.figures`, :mod:`landing.independence_figures`
-et :mod:`landing.separation_figures`).
+calculés par le moteur (voir :mod:`landing.figures`, :mod:`landing.independence_figures`,
+:mod:`landing.separation_figures` et :mod:`landing.green_figures`).
 """
 
 from __future__ import annotations
@@ -19,18 +20,19 @@ import html
 import json
 import re
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from landing.figures import FIGURES, ROOT
+from landing.green_figures import GREEN_FIGURES
 from landing.independence_figures import INDEPENDENCE_FIGURES
 from landing.separation_figures import SEPARATION_FIGURES
 
 VARIANTS = ("a", "b", "c")
 OUTPUT = ROOT.parent / "outputs" / "landing"
 # Page unique d'un site spécialisé : sa lettre dans les compteurs et chez Brevo.
-SINGLE_PAGES = {'independance': "i", 'separation': "s"}
+SINGLE_PAGES = {'independance': "i", 'separation': "s", 'green': "g"}
 SITES = ("financyou", *SINGLE_PAGES)
 HEADS = {
     'financyou': ("FinancYou : votre épargne après impôts et frais",
@@ -43,6 +45,9 @@ HEADS = {
     'separation': ("Votre patrimoine après une séparation : FinancYou",
                    "Votre part du logement et de l’épargne, votre nouveau budget et votre "
                    "patrimoine à la retraite après un divorce, après impôts et frais."),
+    'green': ("Combien de CO₂ vos projets évitent-ils ? FinancYou",
+              "Chauffage, voiture, voyages : l’effet de vos projets sur les émissions de votre "
+              "foyer et sur votre patrimoine, année après année."),
 }
 NO_BREAK = "\u00a0"
 
@@ -50,6 +55,7 @@ NO_BREAK = "\u00a0"
 WIDTH = 1000
 FAN_HEIGHT, FAN_MAX = 420, 1_000_000
 YEARLY_MAX = 24_000
+TONNES_MAX = 14
 PATH_HEIGHT, PATH_MAX = 480, 700_000
 
 ICONS = {
@@ -79,7 +85,7 @@ def euros(value: float, step: int = 1000) -> str:
 def no_break(text: str) -> str:
     """Espaces insécables du texte (nombres, unités, ponctuation), hors balises."""
     def fix(match: re.Match[str]) -> str:
-        fixed = re.sub(r" (?=[€:?;!])|(?<=\d) (?=\d{3}\b)|(?<=\d) (?=ans\b)|(?<=[+−]) ",
+        fixed = re.sub(r" (?=[€:?;!])|(?<=\d) (?=\d{3}\b)|(?<=\d) (?=(?:ans|t)\b)|(?<=[+−]) ",
                        NO_BREAK, match[1])
         return f">{fixed}<"
     return re.sub(r">([^<>]+)<", fix, text)
@@ -230,6 +236,18 @@ def independence_values(figures: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _steps(values: Sequence[float], top: float) -> Callable[[int, int], str]:
+    """Tracé en marches, une par année : ``steps(début, fin)`` en rend une partie."""
+    if max(values) > top:
+        raise ValueError(f"Une valeur de {max(values):.1f} dépasse le haut du dessin ({top}) : "
+                         "relevez YEARLY_MAX ou TONNES_MAX dans landing/build.py.")
+    last = len(values)
+    tops = [FAN_HEIGHT * (1 - value / top) for value in values]
+    return lambda start, end: " L".join(
+        f"{k / last * WIDTH:.1f} {tops[k]:.1f} L{(k + 1) / last * WIDTH:.1f} {tops[k]:.1f}"
+        for k in range(start, end))
+
+
 def yearly_chart(figures: Mapping[str, Any]) -> str:
     """Épargne dégagée chaque année, en marches ; le divorce et les deux niveaux sont marqués."""
     yearly, age, year = figures['yearly_savings'], figures['age'], figures['divorce_year']
@@ -237,14 +255,7 @@ def yearly_chart(figures: Mapping[str, Any]) -> str:
         raise ValueError("L'exemple puise dans ses placements certaines années, ce que ce dessin "
                          "ne montre pas : revoyez saisie-separation.json.")
     last = len(yearly)
-    tops = [FAN_HEIGHT * (1 - value / YEARLY_MAX) for value in yearly]
-    if min(tops) < 0:
-        raise ValueError("Une épargne dépasse le haut du dessin : relevez YEARLY_MAX dans "
-                         "landing/build.py.")
-
-    def steps(start: int, end: int) -> str:
-        return " L".join(f"{k / last * WIDTH:.1f} {tops[k]:.1f} L{(k + 1) / last * WIDTH:.1f} "
-                         f"{tops[k]:.1f}" for k in range(start, end))
+    steps = _steps(yearly, YEARLY_MAX)
 
     split = f"{year / last * WIDTH:.1f}"
     left = f"{year / last * 100:.2f}%"
@@ -277,6 +288,46 @@ def separation_values(figures: Mapping[str, Any]) -> dict[str, str]:
         **{name: euros(figures[name]) for name in ('savings', 'home_share', 'low', 'median',
                                                    'high')},
         'yearly_chart': yearly_chart(figures),
+    }
+
+
+def decimal(value: float) -> str:
+    """Nombre à une décimale, à la française : « 7,5 »."""
+    return f"{value:.1f}".replace(".", ",")
+
+
+def carbon_chart(figures: Mapping[str, Any]) -> str:
+    """Émissions par personne, en marches, avec le niveau d'aujourd'hui en pointillés."""
+    path = figures['with_projects']
+    last = len(path)
+    steps = _steps(path, TONNES_MAX)
+    today = f"{FAN_HEIGHT * (1 - figures['today'] / TONNES_MAX):.1f}"
+    first, end = figures['first_year'], figures['last_year']
+    return f"""<div class="curve"><div class="plot">
+      <svg role="img" aria-label="Émissions par personne avec les projets, de {first} à {end}" \
+viewBox="0 0 {WIDTH} {FAN_HEIGHT}" preserveAspectRatio="none">
+        <path class="under" d="M0 {FAN_HEIGHT} L{steps(0, last)} L{WIDTH} {FAN_HEIGHT} Z"/>
+        <path class="level" d="M0 {today} H{WIDTH}"/>
+        <path class="line" d="M{steps(0, last)}"/>
+      </svg>
+      <div class="answer" style="left: 42%; top: 4%"><strong>{decimal(figures['today'])} t \
+aujourd’hui</strong>de CO₂ par personne et par an, en pointillés</div>
+      <div class="answer" style="left: 42%; top: 64%"><strong>{decimal(figures['last'])} t \
+ensuite</strong>une fois les trois projets passés</div>
+    </div></div>
+    <div class="curve-ages"><span>{first}</span><span>{end}</span></div>"""
+
+
+def green_values(figures: Mapping[str, Any]) -> dict[str, str]:
+    """Ce que chaque ``{{nom}}`` de la page Green CO₂ affiche."""
+    return {
+        **{name: str(figures[name]) for name in ('residents', 'last_year')},
+        **{name: decimal(figures[name]) for name in (
+            'today', 'last', 'reference_low', 'reference_high', 'pump_yearly', 'car_yearly')},
+        **{name: f"{figures[name]:.0f}" for name in (
+            'car_manufacturing', 'car_years', 'trip', 'trip_years')},
+        'pump_cost_per_tonne': euros(figures['pump_cost_per_tonne'], step=1),
+        'carbon_chart': carbon_chart(figures),
     }
 
 
@@ -320,6 +371,7 @@ def build(output: Path = OUTPUT, *, site: str = "financyou", site_url: str = "",
         'financyou': (FIGURES, page_values),
         'independance': (INDEPENDENCE_FIGURES, independence_values),
         'separation': (SEPARATION_FIGURES, separation_values),
+        'green': (GREEN_FIGURES, green_values),
     }[site]
     values = read_values(json.loads(source.read_text(encoding='utf-8')))
     links = [(url, label) for url, label in ((legal_url, "Mentions légales"),
