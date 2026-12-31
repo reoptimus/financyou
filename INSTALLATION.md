@@ -364,7 +364,7 @@ deactivate
 La même application sert FinancYou et ses sites spécialisés, décrits dans
 `web_ui/sites/`. Le site s'ouvre selon le sous-domaine de l'adresse :
 `independance.exemple.fr` pour l'indépendance financière, `separation.exemple.fr` pour
-le divorce et la séparation, FinancYou sinon. Le serveur placé devant l'application
+le divorce et la séparation, `green.exemple.fr` pour le CO₂, FinancYou sinon. Le serveur placé devant l'application
 doit transmettre l'en-tête `Host` d'origine.
 
 | Variable | Rôle |

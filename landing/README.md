@@ -73,6 +73,15 @@ python -m landing.separation_figures             # après un changement voulu du
 
 Même fonctionnement que la page Indépendance financière ; sa version est `s`.
 
+## Site spécialisé : Green CO₂
+
+```bash
+python -m landing.build --site green             # écrit outputs/landing-green
+python -m landing.green_figures                  # après un changement voulu du moteur
+```
+
+Même fonctionnement ; sa version est `g`.
+
 ## Mise en ligne : OVHcloud et Brevo
 
 Sans `--site-url`, la construction donne un aperçu : pages cachées aux moteurs de

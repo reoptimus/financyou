@@ -64,10 +64,10 @@ def tonnes(value: float, *, signed: bool = False) -> str:
 # --- Page « Énergie et transport » ---------------------------------------------------
 
 
-def page_carbon(factors: CarbonFactors | None) -> None:
+def page_carbon(factors: CarbonFactors | None, *, optional: bool = True) -> None:
     """Saisie de la situation du foyer, puis son empreinte d'aujourd'hui."""
     page_header(
-        "Énergie et transport", eyebrow="Facultatif", page='Carbon',
+        "Énergie et transport", eyebrow="Facultatif" if optional else "Votre foyer", page='Carbon',
         lead="Votre logement et vos déplacements, pour lire l'effet carbone de vos projets.",
     )
     with st.expander("En savoir plus"):
@@ -331,7 +331,7 @@ def carbon_summary(row: Mapping[str, Any]) -> str | None:
 
 
 def display_carbon(carbon: Mapping[str, Any], projects: Sequence[Mapping[str, Any]],
-                   *, horizon: int, factors: CarbonFactors) -> None:
+                   *, horizon: int, factors: CarbonFactors, savings_below: bool = False) -> None:
     """Trajectoire du foyer, repère national, effet de chaque projet et limites."""
     try:
         outlook = carbon_outlook(carbon, projects, first_year=date.today().year,
@@ -343,7 +343,8 @@ def display_carbon(carbon: Mapping[str, Any], projects: Sequence[Mapping[str, An
     st.markdown(_answer(outlook))
     st.caption("Tonnes de CO₂ équivalent par personne et par an. Ce calcul suit votre saisie en "
                "cours et ne change aucun résultat financier. Le carbone financé par votre "
-               "épargne n'y est pas : il se comptera à part.")
+               + ("épargne n'y est pas : il est compté à part, plus bas." if savings_below
+                  else "épargne n'y est pas : il se comptera à part."))
     st.plotly_chart(path_chart(outlook), use_container_width=True, config=PLOTLY_CONFIG,
                     key="carbon_path")
     low, high = (float(factors.value('reference_path', k)) / KG_PER_TONNE

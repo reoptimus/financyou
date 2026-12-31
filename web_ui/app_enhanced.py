@@ -48,7 +48,7 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
-from web_ui import assistant_page, carbon_page, independence_page
+from web_ui import assistant_page, carbon_page, independence_page, savings_carbon
 from web_ui.access import require_password
 from web_ui.carbon_view import carbon_project, factors_for
 from web_ui.divorce_page import display_divorce, page_separation, render_divorce
@@ -108,7 +108,7 @@ from web_ui.share_codes import (
     open_vault,
     session_limiter,
 )
-from web_ui.sites import DEFAULT_SITE, hidden_inputs, main_url, site_for, site_pages
+from web_ui.sites import DEFAULT_SITE, FIRST_PAGES, hidden_inputs, main_url, site_for, site_pages
 from web_ui.theme import (
     BAND_COLORS,
     LINE_STRONG,
@@ -148,10 +148,12 @@ PAGES = site_pages(SITE)
 if assistant_page.enabled():
     PAGES = {"Accueil": "Home", "Assistant": "Assistant",
              **{k: v for k, v in PAGES.items() if v != "Home"}}
-# Sur le site dont la séparation est le sujet, la Projection commence par elle.
-DIVORCE_FIRST = (SITE['result'] or {}).get('first') == 'divorce'
+# Un site peut faire commencer la Projection par son sujet : le divorce ou le carbone.
+FIRST = (SITE['result'] or {}).get('first')
+DIVORCE_FIRST, CARBON_FIRST = FIRST == 'divorce', FIRST == 'carbon'
 # Étapes qui ne sont pas nécessaires au calcul : la navigation les signale.
-OPTIONAL_PAGES = {'Holdings', 'Carbon', 'Projects', 'Rentals'} & set(PAGES.values())
+OPTIONAL_PAGES = ({'Holdings', 'Carbon', 'Projects', 'Rentals'} & set(PAGES.values())
+                  - {FIRST_PAGES.get(FIRST)})
 
 # Montants en euros saisis sans décimales : « 50000 » plutôt que « 50000.00 ».
 EURO_FORMAT = "%.0f"
@@ -169,8 +171,11 @@ COMPLEX_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-foyer-complexe
 INDEPENDENCE_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-independance.json"
 # Exemple du site Séparation : un couple propriétaire, deux enfants, un divorce proche.
 SEPARATION_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-separation.json"
+# Exemple du site Green CO₂ : une famille, trois projets dont le carbone est renseigné.
+GREEN_EXAMPLE_INPUTS = Path(__file__).parent / "data" / "saisie-green.json"
 EXAMPLES = {'simple': EXAMPLE_INPUTS, 'complex': COMPLEX_EXAMPLE_INPUTS,
-            'independence': INDEPENDENCE_EXAMPLE_INPUTS, 'separation': SEPARATION_EXAMPLE_INPUTS}
+            'independence': INDEPENDENCE_EXAMPLE_INPUTS, 'separation': SEPARATION_EXAMPLE_INPUTS,
+            'green': GREEN_EXAMPLE_INPUTS}
 
 LANDLORD_STATUSES = {None: "Aucun", 'intermediate': "Loyer intermédiaire",
                      'social': "Loyer social", 'very_social': "Loyer très social"}
@@ -320,6 +325,17 @@ def render_sidebar():
 def carbon_factors():
     """Facteurs d'émission du pays choisi, ``None`` si aucun n'est validé."""
     return factors_for(load_placement_catalog(st.session_state.catalog_id).regime.country_code)
+
+
+def display_carbon_counters(horizon, factors):
+    """Le compteur du foyer, puis celui de l'épargne si ses données sont validées (ADR 0017)."""
+    catalog = load_placement_catalog(st.session_state.catalog_id)
+    financed = savings_carbon.financed_for(catalog.regime.country_code)
+    carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
+                               horizon=horizon, factors=factors,
+                               savings_below=financed is not None)
+    if financed is not None:
+        savings_carbon.display_savings_carbon(st.session_state.holdings, catalog, financed)
 
 
 def catalog_label(catalog_id):
@@ -1310,10 +1326,17 @@ def page_projection():
             st.rerun()
         return
 
+    if CARBON_FIRST and st.session_state.carbon is None:
+        st.warning("Décrivez d'abord votre chauffage, vos voitures et vos voyages.")
+        if st.button("Aller à la page Énergie et transport", type="primary"):
+            st.session_state.page = "Carbon"
+            st.rerun()
+        return
+
     st.caption(inputs_summary())
-    # La vue partagée d'un proche ne sait pas encore compter un divorce : un site dont
-    # c'est le sujet ne la propose pas.
-    if not DIVORCE_FIRST:
+    # La vue partagée d'un proche reste sur FinancYou : un site qui a son sujet ne la
+    # propose pas, et elle ne sait pas encore compter un divorce.
+    if FIRST is None:
         render_family_link()
     # Le bandeau se remplit après le bouton, qui peut avoir remis le résultat à jour.
     banner = st.empty()
@@ -1331,7 +1354,7 @@ def page_projection():
         # Grisés tant qu'ils ne portent pas sur la saisie en cours.
         with st.container(key="fy_stale_results" if stale else "fy_results"):
             display_results(results)
-        if not stale and not DIVORCE_FIRST:
+        if not stale and FIRST is None:
             render_share_view(form, results)
 
 
@@ -1376,6 +1399,13 @@ def display_results(results):
     unit = display_unit()
     view = in_unit(results, unit)
     statistics = view['statistics']
+    carbon, factors = st.session_state.carbon, carbon_factors()
+    if CARBON_FIRST and carbon is not None:
+        if factors is None:
+            st.info(carbon_page.NO_FACTORS)
+        else:
+            display_carbon_counters(horizon, factors)
+        st.markdown("### Et votre patrimoine")
     text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
                 f'<p class="fy-range">{text["range"]}</p>', unsafe_allow_html=True)
@@ -1447,8 +1477,7 @@ def display_results(results):
         labels.append("Vos projets")
     if 'budget' in results:
         labels.append("Budget année par année")
-    factors = carbon_factors()
-    if st.session_state.carbon is not None and factors is not None:
+    if carbon is not None and factors is not None and not CARBON_FIRST:
         labels.append("Carbone")
     if 'budget' in results['inputs']:
         labels.append("Et si…")
@@ -1473,8 +1502,7 @@ def display_results(results):
             display_budget(results['budget'])
     if "Carbone" in tabs:
         with tabs["Carbone"]:
-            carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
-                                       horizon=horizon, factors=factors)
+            display_carbon_counters(horizon, factors)
     if "Et si…" in tabs:
         with tabs["Et si…"]:
             display_what_if(results)
@@ -2877,7 +2905,7 @@ def main():
     elif page == 'Holdings':
         page_holdings()
     elif page == 'Carbon':
-        carbon_page.page_carbon(carbon_factors())
+        carbon_page.page_carbon(carbon_factors(), optional='Carbon' in OPTIONAL_PAGES)
     elif page == 'Projects':
         page_projects()
     elif page == 'Budget':

@@ -50,7 +50,7 @@ def test_deux_sites_n_ont_pas_la_meme_adresse() -> None:
 @pytest.mark.parametrize(("host", "expected"), [
     (None, 'financyou'), ("", 'financyou'), ("localhost:8501", 'financyou'),
     ("independance", 'financyou'), ("exemple.fr", 'financyou'), ("inconnu.exemple.fr", 'financyou'),
-    ("separation.exemple.fr", 'separation'),
+    ("separation.exemple.fr", 'separation'), ("green.exemple.fr", 'green'),
     ("independance.exemple.fr", 'independance'), ("Independance.exemple.fr:443", 'independance'),
 ])
 def test_le_site_se_reconnait_a_son_adresse(host: str | None, expected: str) -> None:
@@ -231,3 +231,47 @@ def test_separation_la_reponse_attend_la_saisie_de_la_separation(
     app.session_state.page = 'Projects'
     app.run()
     assert "### Divorce ou séparation" not in _headings(app)
+
+
+# --- Site Green CO₂ -------------------------------------------------------------------
+
+
+def test_green_le_carbone_d_abord_et_les_memes_euros_que_financyou(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    site = _open(monkeypatch, 'green')
+    assert _nav(site) == ["Accueil", "Profil", "Budget", "Énergie et transport", "Projets",
+                          "Épargne", "Votre réponse"]
+    next(b for b in site.button if b.label == "Essayer avec un exemple").click().run()
+    assert not site.exception and not site.error
+    order = _headings(site)
+    assert order.index("### L'effet de vos projets") < order.index("### Et votre patrimoine")
+    # Le carbone est en tête : il n'a pas d'onglet en double.
+    assert "Carbone" not in [t.label for t in site.tabs]
+
+    main = _open(monkeypatch, 'financyou')
+    for key in ('form', 'budget', 'holdings', 'projects', 'available_savings', 'carbon'):
+        main.session_state[key] = copy.deepcopy(site.session_state[key])
+    main.session_state.page = 'Projection'
+    main.run()
+    next(b for b in main.button if b.label == "Lancer la projection").click().run()
+    assert not main.exception and "Carbone" in [t.label for t in main.tabs]
+    assert (main.session_state.results['plan']['todays_euros']['statistics']
+            == site.session_state.results['plan']['todays_euros']['statistics'])
+    trajectory = [m.value for m in site.markdown if "repère national de cette" in m.value]
+    assert trajectory and trajectory == [
+        m.value for m in main.markdown if "repère national de cette" in m.value]
+
+
+def test_green_la_reponse_attend_la_situation_du_foyer(monkeypatch: pytest.MonkeyPatch) -> None:
+    from web_ui.app_enhanced import GREEN_EXAMPLE_INPUTS
+    from web_ui.saved_inputs import load_inputs
+
+    app = _open(monkeypatch, 'green')
+    for key, value in load_inputs(GREEN_EXAMPLE_INPUTS.read_text(encoding='utf-8')).items():
+        app.session_state[key] = value
+    app.session_state.carbon = None
+    app.session_state.page = 'Projection'
+    app.run()
+    assert "Lancer la projection" not in [b.label for b in app.button]
+    next(b for b in app.button if b.label.startswith("Aller à la page Énergie")).click().run()
+    assert app.session_state.page == 'Carbon' and not app.exception

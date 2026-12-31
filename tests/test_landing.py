@@ -15,6 +15,7 @@ import pytest
 
 from landing.build import VARIANTS, build, euros, fill, page_values
 from landing.figures import FIGURES, ROOT, compute_figures
+from landing.green_figures import GREEN_FIGURES, compute_green_figures
 from landing.independence_figures import INDEPENDENCE_FIGURES, compute_independence_figures
 from landing.separation_figures import SEPARATION_FIGURES, compute_separation_figures
 
@@ -141,7 +142,21 @@ def test_site_separation_ses_chiffres_sont_ceux_du_moteur() -> None:
     assert len(budget['children_ages']) == 2 and budget['home']['loan'] is not None
 
 
-@pytest.mark.parametrize(("site", "letter"), [("independance", "i"), ("separation", "s")])
+def test_site_green_ses_chiffres_sont_ceux_du_moteur() -> None:
+    """S'il échoue après un changement voulu : ``python -m landing.green_figures``."""
+    figures = json.loads(GREEN_FIGURES.read_text(encoding='utf-8'))
+    assert _flat(figures) == pytest.approx(_flat(compute_green_figures()), rel=1e-3)
+    # Phrases du modèle : deux pics au-dessus d'aujourd'hui, puis une baisse, qui reste
+    # au-dessus du repère ; la voiture compense sa fabrication avant la fin du dessin.
+    path = figures['with_projects']
+    assert sum(value > path[0] for value in path) == 2
+    assert figures['reference_high'] < figures['last'] < figures['today']
+    assert figures['pump_cost_per_tonne'] > 0
+    assert figures['car_years'] < figures['last_year'] - figures['first_year']
+
+
+@pytest.mark.parametrize(("site", "letter"), [("independance", "i"), ("separation", "s"),
+                                               ("green", "g")])
 def test_site_specialise_une_page_sans_tirage_mais_comptee(
         tmp_path: Path, site: str, letter: str) -> None:
     build(tmp_path, site=site)

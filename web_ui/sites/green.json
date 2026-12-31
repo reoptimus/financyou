@@ -1,0 +1,39 @@
+{
+  "id": "green",
+  "subdomain": "green",
+  "browser_title": "Green CO₂ · FinancYou",
+  "tagline": "Green CO₂",
+  "pages": [
+    {"page": "Home", "label": "Accueil"},
+    {"page": "Profile", "label": "Profil"},
+    {"page": "Budget", "label": "Budget"},
+    {"page": "Carbon", "label": "Énergie et transport"},
+    {"page": "Projects", "label": "Projets"},
+    {"page": "Holdings", "label": "Épargne"},
+    {"page": "Projection", "label": "Votre réponse"}
+  ],
+  "result_page": "Projection",
+  "result": {
+    "title": "Votre CO₂ et votre patrimoine",
+    "eyebrow": "Votre réponse",
+    "lead": "Ce que vos projets évitent ou ajoutent d'émissions, puis ce qu'ils laissent dans votre patrimoine.",
+    "first": "carbon"
+  },
+  "home": {
+    "title": "Combien de CO₂ vos projets évitent-ils, et à quel coût ?",
+    "eyebrow": "Green CO₂",
+    "lead": "Changer de chauffage, de voiture ou de façon de voyager : l'effet sur les émissions de votre foyer et sur votre patrimoine, année après année.",
+    "steps": [
+      {"page": "Profile", "title": "Profil", "text": "Votre âge et votre foyer."},
+      {"page": "Budget", "title": "Budget", "text": "Ce que vous gagnez et ce que vous dépensez."},
+      {"page": "Carbon", "title": "Énergie et transport", "text": "Votre chauffage, vos voitures et vos voyages d'aujourd'hui."},
+      {"page": "Projects", "title": "Projets", "text": "Travaux, voiture ou voyage : leur coût et leur effet."},
+      {"page": "Holdings", "title": "Épargne", "text": "Facultatif. Ce que vous avez déjà placé."},
+      {"page": "Projection", "title": "Votre réponse", "text": "Votre trajectoire d'émissions, l'effet de chaque projet et votre patrimoine."}
+    ],
+    "examples_note": "L'exemple suit une famille fictive de quatre personnes, avec un changement de chauffage, une voiture électrique et un voyage lointain. Les émissions financées par l'épargne ne sont pas encore comptées."
+  },
+  "examples": [
+    {"id": "green", "label": "Essayer avec un exemple"}
+  ]
+}

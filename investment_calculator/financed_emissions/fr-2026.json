@@ -1,0 +1,112 @@
+{
+  "$schema": "./schema.json",
+  "schema_version": "0.1",
+  "id": "fr-2026",
+  "country": "FR",
+  "status": "draft",
+  "validation": {
+    "validated_by": null,
+    "validated_on": null
+  },
+  "sources": [
+    {
+      "label": "MSCI, consultation sur les indices Climate Paris Aligned, page 19 : MSCI World au 31 mars 2026, 32 (scopes 1 et 2) et 313 (scopes 1, 2 et 3) tonnes par million de dollars de valeur d'entreprise.",
+      "url": "https://www.msci.com/downloads/documents/indexes/consultations/equity/Simulated%20Impact%20%E2%80%93%20Consultation%20results%20for%20key%20MSCI%20Climate%20Paris%20Aligned%20PAB%20Indexes.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "asset_classes.equity"
+      ]
+    },
+    {
+      "label": "BCE, cours de référence du 31 mars 2026 : 1 euro = 1,1498 dollar. Conversion de MSCI World : 32 et 313 multipliés par 1,1498.",
+      "url": "https://www.ecb.europa.eu/stats/exchange/eurofxref/shared/pdf/2026/03/20260331.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "asset_classes.equity"
+      ]
+    },
+    {
+      "label": "Euronext, rapport ESG de l'indice CAC 40 Governance, page 2, ligne « Benchmark » (CAC 40) au 30 septembre 2026 : scope 1 61,8, scope 2 14,8, scope 3 721,9, total 798,4 tonnes par million d'euros.",
+      "url": "https://live.euronext.com/sites/default/files/documentation/index-reports/CAC_40_Governance_Index_ESG_Report.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "asset_classes.equity_eu"
+      ]
+    },
+    {
+      "label": "Generali Vie, rapport article 29 LEC 2025, pages 36 et 37 : actions et obligations d'entreprises détenues en direct, 57,6 (scopes 1 et 2) et 457,6 (scopes 1, 2 et 3), couverture 97 %, sans le scope 3 du secteur financier.",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/generali-vie-29lec-2025.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "asset_classes.bond"
+      ]
+    },
+    {
+      "label": "Predica, rapport ESG 2025, page 63 : immobilier, 0,07 million de tonnes pour 12,32 milliards d'euros couverts, soit environ 6 tonnes par million (calcul FinancYou, de 5,3 à 6,1 selon l'arrondi).",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/rapport-esg-predica-2025.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "asset_classes.real_estate",
+        "asset_classes.real_estate_fund"
+      ]
+    }
+  ],
+  "known_gaps": [
+    "Chaque valeur est celle d'un portefeuille de référence, pas celle de votre fonds : l'écart peut aller du simple au double.",
+    "Le scope 3 compte plusieurs fois les mêmes émissions, et les fournisseurs de données s'accordent mal entre eux à son sujet.",
+    "Actions européennes : la référence est le CAC 40, donc des entreprises françaises.",
+    "Obligations : la référence mêle des actions et des obligations d'entreprises ; les obligations d'État n'y sont pas.",
+    "Les dates et les méthodes diffèrent d'une ligne à l'autre."
+  ],
+  "asset_classes": {
+    "equity": {
+      "reference": "Actions mondiales, indice MSCI World",
+      "as_of": "2026-03-31",
+      "scopes_1_2": 36.8,
+      "scopes_1_2_3": 359.9,
+      "missing_reason": null
+    },
+    "equity_eu": {
+      "reference": "Actions françaises, indice CAC 40",
+      "as_of": "2026-09-30",
+      "scopes_1_2": 76.6,
+      "scopes_1_2_3": 798.4,
+      "missing_reason": null
+    },
+    "bond": {
+      "reference": "Actions et obligations d'entreprises d'un assureur français (Generali Vie)",
+      "as_of": "2025-12-31",
+      "scopes_1_2": 57.6,
+      "scopes_1_2_3": 457.6,
+      "missing_reason": null
+    },
+    "euro_fund": {
+      "reference": "Fonds en euros",
+      "as_of": null,
+      "scopes_1_2": null,
+      "scopes_1_2_3": null,
+      "missing_reason": "Les assureurs mesurent leurs entreprises et leurs États séparément : aucune valeur d'ensemble n'est retenue."
+    },
+    "real_estate_fund": {
+      "reference": "Immobilier d'un assureur français (Predica)",
+      "as_of": "2025-12-31",
+      "scopes_1_2": 6,
+      "scopes_1_2_3": null,
+      "missing_reason": "Les gestionnaires publient l'énergie des immeubles, pas leur construction en tonnes par euro investi."
+    },
+    "real_estate": {
+      "reference": "Immobilier d'un assureur français (Predica)",
+      "as_of": "2025-12-31",
+      "scopes_1_2": 6,
+      "scopes_1_2_3": null,
+      "missing_reason": "Les gestionnaires publient l'énergie des immeubles, pas leur construction en tonnes par euro investi."
+    },
+    "money_market": {
+      "reference": "Livret A",
+      "as_of": null,
+      "scopes_1_2": null,
+      "scopes_1_2_3": null,
+      "missing_reason": "Le fonds d'épargne finance surtout le logement social et ne publie d'empreinte que pour ses titres d'entreprises."
+    }
+  }
+}
