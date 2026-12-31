@@ -1,18 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/reoptimus/financyou/schemas/financed_emissions-0.1.json",
-  "title": "Émissions financées par l'épargne FinancYou",
-  "description": "Tonnes de CO2 équivalent par an et par million d'euros investi, par classe d'actifs. null : aucune valeur sourcée, missing_reason dit pourquoi. Voir docs/adr/0017.",
+  "title": "Émissions financées par l'épargne",
+  "description": "kg de CO2 équivalent par an pour 1 000 € placés, par émetteur, et émetteurs de chaque placement. Voir docs/adr/0018.",
   "type": "object",
   "required": [
     "schema_version",
     "id",
     "country",
+    "placement_catalog",
     "status",
     "validation",
     "sources",
     "known_gaps",
-    "asset_classes"
+    "issuers",
+    "placements"
   ],
   "additionalProperties": false,
   "properties": {
@@ -30,6 +32,10 @@
     "country": {
       "type": "string",
       "pattern": "^[A-Z]{2}$"
+    },
+    "placement_catalog": {
+      "type": "string",
+      "description": "Catalogue dont les placements sont décrits ici."
     },
     "status": {
       "enum": [
@@ -85,6 +91,7 @@
           },
           "covers": {
             "type": "array",
+            "minItems": 1,
             "items": {
               "type": "string"
             }
@@ -99,50 +106,108 @@
         "type": "string"
       }
     },
-    "asset_classes": {
+    "issuers": {
       "type": "object",
       "minProperties": 1,
       "additionalProperties": {
         "type": "object",
         "required": [
-          "reference",
-          "as_of",
-          "scopes_1_2",
-          "scopes_1_2_3",
-          "missing_reason"
+          "label",
+          "group",
+          "direct_kg_per_1000_eur",
+          "with_scope3_kg_per_1000_eur",
+          "scope3_status",
+          "direct_range"
         ],
         "additionalProperties": false,
         "properties": {
-          "reference": {
-            "type": "string",
-            "description": "Portefeuille mesuré, affiché à l'utilisateur."
+          "label": {
+            "type": "string"
           },
-          "as_of": {
-            "type": [
-              "string",
-              "null"
+          "group": {
+            "enum": [
+              "states",
+              "companies",
+              "real_estate",
+              "public_bank"
             ],
-            "format": "date"
+            "description": "Ligne de l'écran. Deux groupes ne s'additionnent jamais."
           },
-          "scopes_1_2": {
+          "direct_kg_per_1000_eur": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Scopes 1 et 2 ; pour un État, émissions produites dans le pays."
+          },
+          "with_scope3_kg_per_1000_eur": {
             "type": [
               "number",
               "null"
             ],
-            "minimum": 0
+            "minimum": 0,
+            "description": "Scopes 1 à 3 ; null si scope3_status n'est pas published."
           },
-          "scopes_1_2_3": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "missing_reason": {
-            "type": [
-              "string",
-              "null"
+          "scope3_status": {
+            "enum": [
+              "published",
+              "not_published",
+              "not_applicable"
             ]
+          },
+          "direct_range": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "low",
+                  "high"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "low": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "high": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            ],
+            "description": "Étendue des valeurs directes relevées dans les sources."
+          }
+        }
+      }
+    },
+    "placements": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "issuers",
+          "uncounted_share"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "issuers": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "description": "Part de chaque émetteur dans le placement."
+          },
+          "uncounted_share": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Part sans facteur, déclarée non calculée."
           }
         }
       }

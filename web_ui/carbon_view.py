@@ -22,6 +22,11 @@ from investment_calculator.carbon_factors import (
     list_carbon_factors,
     load_carbon_factors,
 )
+from investment_calculator.financed_emissions import (
+    FinancedEmissions,
+    list_financed_emissions,
+    load_financed_emissions,
+)
 from investment_calculator.modules.household_footprint import (
     Car,
     Footprint,
@@ -42,20 +47,25 @@ from investment_calculator.modules.project_footprint import (
     footprint_path,
     project_effect,
 )
+from investment_calculator.modules.savings_footprint import SavingsFootprint
 
 __all__ = [
     "CARBON_KINDS",
     "PROJECT_KINDS",
     "SCREEN_GAPS",
     "CarbonOutlook",
+    "GroupRow",
     "ProjectCarbon",
     "abatement_text",
     "carbon_outlook",
     "carbon_project",
     "factors_for",
     "household_from",
+    "group_rows",
     "item_labels",
     "missing_answers",
+    "savings_amounts",
+    "savings_emissions_for",
 ]
 
 KG_PER_TONNE = 1000
@@ -288,3 +298,63 @@ def abatement_text(cost: AbatementCost | None, euros: Any) -> str:
     if cost.euros_per_tonne < 0:
         return f"Gain de {euros(-cost.euros_per_tonne)} par tonne évitée"
     return f"{euros(cost.euros_per_tonne)} par tonne évitée"
+
+
+# --- Épargne : émissions financées (ADR 0018) ------------------------------------------
+
+# Une ligne de l'écran par groupe d'émetteurs ; deux lignes ne s'additionnent pas.
+GROUP_LABELS = {
+    'states': "États",
+    'companies': "Entreprises",
+    'real_estate': "Immobilier",
+    'public_bank': "Caisse des Dépôts (Livret A)",
+}
+SCOPE3_MISSING = {'not_applicable': "Sans objet", 'not_published': "Non publié"}
+
+
+def savings_emissions_for(catalog_id: str) -> FinancedEmissions | None:
+    """Émissions financées validées les plus récentes d'un catalogue, ``None`` sans elles."""
+    candidates = [load_financed_emissions(i) for i in list_financed_emissions()]
+    own = [e for e in candidates if e.document['placement_catalog'] == catalog_id]
+    return max(own, key=lambda e: e.id) if own else None
+
+
+def savings_amounts(plan: Mapping[str, Any]) -> dict[str, float]:
+    """
+    Euros placés aujourd'hui, par placement : première année du plan, plus
+    l'épargne existante, que le plan laisse dans ses placements.
+    """
+    # Moins d'un euro : reste numérique de l'optimiseur, comme dans « Vos placements ».
+    first_year = plan['amounts'].iloc[0]
+    amounts = {str(p): float(v) for p, v in first_year.items() if v >= 1.0}
+    for holding in plan.get('existing_holdings', []):
+        placement = holding['placement']
+        amounts[placement] = amounts.get(placement, 0.0) + float(holding['value'])
+    return amounts
+
+
+@dataclass(frozen=True)
+class GroupRow:
+    """Un groupe d'émetteurs ; ``with_scope3_kg`` est un texte quand il n'y a pas de chiffre."""
+
+    label: str
+    euros: float
+    direct_kg: float
+    with_scope3_kg: float | str
+
+
+def group_rows(footprint: SavingsFootprint) -> list[GroupRow]:
+    """Une ligne par groupe d'émetteurs, du plus gros montant au plus petit."""
+    rows = []
+    for group in footprint.groups:
+        shares = footprint.group(group)
+        totals = [s.with_scope3_kg for s in shares if s.with_scope3_kg is not None]
+        missing = [s for s in shares if s.with_scope3_kg is None]
+        rows.append(GroupRow(
+            label=GROUP_LABELS[group],
+            euros=sum(s.euros for s in shares),
+            direct_kg=sum(s.direct_kg for s in shares),
+            # Une somme partielle passerait pour le total du groupe.
+            with_scope3_kg=SCOPE3_MISSING[missing[0].scope3_status] if missing else sum(totals),
+        ))
+    return rows

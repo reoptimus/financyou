@@ -10,10 +10,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from investment_calculator.carbon_factors import load_carbon_factors
+from investment_calculator.modules.savings_footprint import savings_footprint
 from investment_calculator.saisie import (
     FORMAT,
     dump_inputs,
@@ -21,7 +23,7 @@ from investment_calculator.saisie import (
     load_inputs,
     load_schema,
 )
-from web_ui.carbon_page import tonnes
+from web_ui.carbon_page import mass, tonnes
 from web_ui.carbon_view import (
     CARBON_KINDS,
     POWERS,
@@ -30,7 +32,10 @@ from web_ui.carbon_view import (
     carbon_outlook,
     carbon_project,
     factors_for,
+    group_rows,
     household_from,
+    savings_amounts,
+    savings_emissions_for,
 )
 from web_ui.project_templates import TEMPLATES, project_row
 
@@ -142,6 +147,26 @@ def test_les_textes_disent_gain_ou_cout() -> None:
     assert abatement_text(None, str) == "Non calculé"
     assert (tonnes(-0.04, signed=True), tonnes(-2.41), tonnes(1.35, signed=True)) == (
         "moins de 0,1 t", "−2,4 t", "+1,4 t")
+
+
+def test_l_epargne_se_lit_par_emetteur_sans_total() -> None:
+    plan = {'amounts': pd.DataFrame([{'cto_obligations': 5_000.0, 'cto_actions': 0.4},
+                                     {'cto_obligations': 9_000.0, 'cto_actions': 0.0}]),
+            'existing_holdings': [{'placement': 'pea_actions', 'value': 10_000.0},
+                                  {'placement': 'livret_a', 'value': 2_000.0},
+                                  {'placement': 'cto_obligations', 'value': 1_000.0}]}
+    amounts = savings_amounts(plan)
+    assert amounts == {'cto_obligations': 6_000.0, 'pea_actions': 10_000.0, 'livret_a': 2_000.0}
+    emissions = savings_emissions_for('fr-2026')
+    assert emissions is not None and savings_emissions_for('zz-2026') is None
+    companies, states, bank = group_rows(savings_footprint(amounts, emissions))
+    assert (companies.label, mass(companies.direct_kg), mass(companies.with_scope3_kg)) == (
+        "Entreprises", "581 kg", "9,3 t")
+    # 6 000 € d'emprunts d'État × 112 kg pour 1 000 €.
+    assert (states.label, mass(states.direct_kg), states.with_scope3_kg) == (
+        "États", "672 kg", "Sans objet")
+    assert (mass(bank.direct_kg), bank.with_scope3_kg) == ("106 kg", "Non publié")
+    assert mass(0.2) == "moins de 1 kg"
 
 
 # --- Format de saisie -----------------------------------------------------------------
@@ -275,6 +300,10 @@ def test_l_onglet_carbone_ne_change_aucun_euro() -> None:
     assert "Relancer la projection" in [b.label for b in app.button]
     assert "Carbone" in [t.label for t in app.tabs]
     assert any("PAC" in m.value and "par tonne évitée" in m.value for m in app.markdown)
+    # Le compteur de l'épargne est à part, par émetteur.
+    assert any("Ce que finance votre épargne" in m.value for m in app.markdown)
+    assert any("Émetteur" in m.value and "Montant placé" in m.value for m in app.markdown)
+    assert any("ne s'additionnent pas" in c.value for c in app.caption)
     # … et relancer donne exactement les mêmes euros.
     _button(app, "Relancer la projection").click().run()
     assert app.session_state['results']['plan']['statistics'] == before

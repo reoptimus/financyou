@@ -3,119 +3,238 @@
   "schema_version": "0.1",
   "id": "fr-2026",
   "country": "FR",
-  "status": "draft",
+  "placement_catalog": "fr-2026",
+  "status": "validated",
   "validation": {
-    "validated_by": null,
-    "validated_on": null
+    "validated_by": "Sébastien Gallet",
+    "validated_on": "2026-12-30"
   },
   "sources": [
     {
-      "label": "MSCI, consultation sur les indices Climate Paris Aligned, page 19 : MSCI World au 31 mars 2026, 32 (scopes 1 et 2) et 313 (scopes 1, 2 et 3) tonnes par million de dollars de valeur d'entreprise.",
+      "label": "BCE, Climate-related financial disclosures of Eurosystem assets held for monetary policy purposes, juin 2026, tableau 1, p. 22 : titres d'États et de collectivités de la zone euro détenus fin 2025 (2 646,4 Md€), 112 tCO2e par M€ investi, émissions produites dans le pays rapportées au PIB en parité de pouvoir d'achat, hors usage des terres. Lu par un outil de lecture web ; 296 344 602 t / 2 646,4 Md€ redonne 112.",
+      "url": "https://www.ecb.europa.eu/ecb/climate/climate-related-financial-disclosures/shared/pdf/ecb.crfd2026_MPPs.en.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.euro_area_states"
+      ]
+    },
+    {
+      "label": "Fourchette des États, borne basse : groupe Caisse des Dépôts, rapport de durabilité 2024, p. 113, 104 tCO2e/M€ sur 259 Md€ de titres souverains.",
+      "url": "https://www.caissedesdepots.fr/sites/cdc.fr/files/2025-08/Plan%20de%20transition%20Groupe%20%28extrait%20du%20Rapport%20de%20durabilit%C3%A9%202024%29.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.euro_area_states.direct_range"
+      ]
+    },
+    {
+      "label": "Fourchette des États, borne haute, et entreprises : Sogécap, rapport ESG 2025, p. 26-27, 283,5 tCO2/M€ (États) et 21 tCO2/M€ (entreprises, scopes 1 et 2) ; indicateur PAI 2 : 435 tCO2e/M€, scopes 1 à 3.",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/vf_esg_trans_energ_sogecap_2025_fr-30-06-26.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.euro_area_states.direct_range",
+        "issuers.insurer_companies"
+      ]
+    },
+    {
+      "label": "MSCI, Consultation results for key MSCI Climate Paris Aligned Indexes, p. 19, 31 mars 2026 : MSCI World, 32 (scopes 1 et 2) et 313 (scopes 1 à 3) tCO2e par million de dollars de valeur d'entreprise. 1 000 € valent 1 149,8 $, d'où 36,8 et 360 kg.",
       "url": "https://www.msci.com/downloads/documents/indexes/consultations/equity/Simulated%20Impact%20%E2%80%93%20Consultation%20results%20for%20key%20MSCI%20Climate%20Paris%20Aligned%20PAB%20Indexes.pdf",
       "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.equity"
+        "issuers.world_companies"
       ]
     },
     {
-      "label": "BCE, cours de référence du 31 mars 2026 : 1 euro = 1,1498 dollar. Conversion de MSCI World : 32 et 313 multipliés par 1,1498.",
+      "label": "BCE, cours de référence de l'euro du 31 mars 2026 : 1 € = 1,1498 $.",
       "url": "https://www.ecb.europa.eu/stats/exchange/eurofxref/shared/pdf/2026/03/20260331.pdf",
       "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.equity"
+        "issuers.world_companies"
       ]
     },
     {
-      "label": "Euronext, rapport ESG de l'indice CAC 40 Governance, page 2, ligne « Benchmark » (CAC 40) au 30 septembre 2026 : scope 1 61,8, scope 2 14,8, scope 3 721,9, total 798,4 tonnes par million d'euros.",
-      "url": "https://live.euronext.com/sites/default/files/documentation/index-reports/CAC_40_Governance_Index_ESG_Report.pdf",
+      "label": "Euronext, ESG Transatlantic Selection Index ESG Report, p. 2, 30 septembre 2026, ligne de référence Euronext Eurozone 300 : 50,7 (scope 1) + 7,4 (scope 2) et 931,5 (scopes 1 à 3) tCO2e par million d'euros de valeur d'entreprise.",
+      "url": "https://live.euronext.com/sites/default/files/documentation/index-reports/Euronext_ESG_Transatlantic_Selection_Index_ESG_Report.pdf",
       "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.equity_eu"
+        "issuers.euro_area_companies"
       ]
     },
     {
-      "label": "Generali Vie, rapport article 29 LEC 2025, pages 36 et 37 : actions et obligations d'entreprises détenues en direct, 57,6 (scopes 1 et 2) et 457,6 (scopes 1, 2 et 3), couverture 97 %, sans le scope 3 du secteur financier.",
-      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/generali-vie-29lec-2025.pdf",
+      "label": "Suravenir, déclaration sur les principales incidences négatives au 31 décembre 2025, p. 6 : fonds en euros, 26,99 (scopes 1 et 2) et 494 (scopes 1 à 3) tCO2e/M€.",
+      "url": "https://www.suravenir.fr/wp-content/uploads/pdf/SURAVENIR_Declaration-de-prise-en-compte-des-PAI_31122025.pdf",
       "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.bond"
+        "issuers.insurer_companies"
       ]
     },
     {
-      "label": "Predica, rapport ESG 2025, page 63 : immobilier, 0,07 million de tonnes pour 12,32 milliards d'euros couverts, soit environ 6 tonnes par million (calcul FinancYou, de 5,3 à 6,1 selon l'arrondi).",
+      "label": "Predica, rapport ESG 2025, p. 65 : 32,4 tCO2/M€, scopes 1 et 2, actions, obligations d'entreprises et immobilier direct.",
       "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/rapport-esg-predica-2025.pdf",
       "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.real_estate",
-        "asset_classes.real_estate_fund"
+        "issuers.insurer_companies"
       ]
     },
     {
-      "label": "ACPR, L'empreinte carbone des assureurs, février 2026, page 16 : médianes 2023 avec les données ISS, 15,8 (scopes 1 et 2) et 339,9 (scopes 1, 2 et 3), émissions des seules entreprises rapportées à tous les investissements.",
-      "url": "https://acpr.banque-france.fr/system/files/2026-02/20260227_DEF49_Empreinte_Carbone.pdf",
-      "consulted_on": "2026-12-31",
+      "label": "CNP Assurances, rapport sur l'investissement responsable 2025, p. 94-95 : 37 kgCO2e par k€, scopes 1 et 2, actions, obligations d'entreprises et infrastructures détenues en direct.",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/cnp_rir_assurance-retraite_2025_mel_frv3.pdf",
+      "consulted_on": "2026-12-30",
       "covers": [
-        "asset_classes.euro_fund"
+        "issuers.insurer_companies"
+      ]
+    },
+    {
+      "label": "Generali Vie, rapport article 29 2025, p. 36-37 : 57,6 (scopes 1 et 2) et 457,6 (scopes 1 à 3, hors scope 3 des entreprises financières) tCO2e/M€.",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/generali-vie-29lec-2025.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.insurer_companies"
+      ]
+    },
+    {
+      "label": "BNP Paribas REIM France, rapport article 29 2025 : émissions au m² et surfaces (données Deepki au 31/12/2025), valeurs d'expertise (p. 10). SCPI Accès Valeur Pierre, Accimmo Pierre et France Investipierre : 9 693 t pour 5 280 M€, soit 1,8 kg par 1 000 €. Calcul de FinancYou, pas une valeur publiée.",
+      "url": "https://climate-transparency-hub.ademe.fr/wp-content/uploads/2026/06/bnpp-reim-france-rapport-art29lec-2025-juin-2026.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.scpi_buildings"
+      ]
+    },
+    {
+      "label": "Groupe Caisse des Dépôts, rapport de durabilité 2024, p. 130 : intensité carbone des portefeuilles financiers, périmètre Caisse des Dépôts (GDA, GPS, CDC Croissance, Banque des Territoires), 53,1 tCO2e/M€, scopes 1 et 2.",
+      "url": "https://www.caissedesdepots.fr/sites/cdc.fr/files/2025-08/Plan%20de%20transition%20Groupe%20%28extrait%20du%20Rapport%20de%20durabilit%C3%A9%202024%29.pdf",
+      "consulted_on": "2026-12-30",
+      "covers": [
+        "issuers.caisse_des_depots"
+      ]
+    },
+    {
+      "label": "Composition du fonds en euros déduite du catalogue de placements fr-2026 (72 % obligations et prêts, 17 % actions, 7 % immobilier, 4 % monétaire) et des Placements de l'assurance en 2024, p. 3 (34,0 % obligations d'entreprises, 23,6 % souveraines, 3,2 % prêts). Calcul de FinancYou, pas une valeur publiée.",
+      "url": "https://www.franceassureurs.fr/wp-content/uploads/les-placements-de-lassurance-2024-vf-1.pdf",
+      "consulted_on": "2026-10-10",
+      "covers": [
+        "placements.av_fonds_euros"
       ]
     }
   ],
   "known_gaps": [
-    "Chaque valeur est celle d'un portefeuille de référence, pas celle de votre fonds : l'écart peut aller du simple au double.",
-    "Le scope 3 compte plusieurs fois les mêmes émissions, et les fournisseurs de données s'accordent mal entre eux à son sujet.",
-    "Actions européennes : la référence est le CAC 40, donc des entreprises françaises.",
-    "Obligations : la référence mêle des actions et des obligations d'entreprises ; les obligations d'État n'y sont pas.",
-    "Fonds en euros : les émissions des États ne sont pas comptées, donc la valeur est un minimum. La référence comprend aussi les unités de compte et les assureurs non-vie.",
-    "Les dates et les méthodes diffèrent d'une ligne à l'autre."
+    "Chaque chiffre est une moyenne : votre fonds, votre contrat ou votre SCPI peut s'en écarter beaucoup.",
+    "Les États sont comptés par les émissions produites dans le pays, sans détail par pays. Ces émissions contiennent celles des entreprises et des habitants : elles ne s'ajoutent ni à la ligne des entreprises ni à l'empreinte du foyer.",
+    "Obligations en compte-titres : comptées à 100 % en emprunts d'État, comme les simule FinancYou (sans risque de crédit).",
+    "Fonds en euros : la composition par émetteur est estimée ; les prêts et la trésorerie ne sont pas comptés.",
+    "Livret A : moyenne 2024 de la Caisse des Dépôts, qui reçoit environ 60 % des dépôts. La part gardée par les banques est supposée identique. Cette moyenne mélange déjà États, entreprises et logement.",
+    "SCPI : énergie des immeubles seulement, sur trois SCPI d'un même gérant ; ni construction, ni travaux.",
+    "Les fournisseurs et l'usage des produits (scope 3) sont souvent estimés, et comptés plusieurs fois d'une entreprise à l'autre.",
+    "Le calcul porte sur l'épargne d'aujourd'hui ; son évolution dans le temps n'est pas projetée."
   ],
-  "asset_classes": {
-    "equity": {
-      "reference": "Actions mondiales, indice MSCI World",
-      "as_of": "2026-03-31",
-      "scopes_1_2": 36.8,
-      "scopes_1_2_3": 359.9,
-      "missing_reason": null
+  "issuers": {
+    "euro_area_states": {
+      "label": "États de la zone euro",
+      "group": "states",
+      "direct_kg_per_1000_eur": 112,
+      "with_scope3_kg_per_1000_eur": null,
+      "scope3_status": "not_applicable",
+      "direct_range": {
+        "low": 104,
+        "high": 283.5
+      }
     },
-    "equity_eu": {
-      "reference": "Actions françaises, indice CAC 40",
-      "as_of": "2026-09-30",
-      "scopes_1_2": 76.6,
-      "scopes_1_2_3": 798.4,
-      "missing_reason": null
+    "world_companies": {
+      "label": "Entreprises du monde",
+      "group": "companies",
+      "direct_kg_per_1000_eur": 36.8,
+      "with_scope3_kg_per_1000_eur": 360,
+      "scope3_status": "published",
+      "direct_range": null
     },
-    "bond": {
-      "reference": "Actions et obligations d'entreprises d'un assureur français (Generali Vie)",
-      "as_of": "2025-12-31",
-      "scopes_1_2": 57.6,
-      "scopes_1_2_3": 457.6,
-      "missing_reason": null
+    "euro_area_companies": {
+      "label": "Entreprises de la zone euro",
+      "group": "companies",
+      "direct_kg_per_1000_eur": 58.1,
+      "with_scope3_kg_per_1000_eur": 931.5,
+      "scope3_status": "published",
+      "direct_range": null
     },
-    "euro_fund": {
-      "reference": "Placements de l'ensemble des assureurs français, médiane",
-      "as_of": "2023-12-31",
-      "scopes_1_2": 15.8,
-      "scopes_1_2_3": 339.9,
-      "missing_reason": null
+    "insurer_companies": {
+      "label": "Entreprises financées par les assureurs",
+      "group": "companies",
+      "direct_kg_per_1000_eur": 32.4,
+      "with_scope3_kg_per_1000_eur": 457.6,
+      "scope3_status": "published",
+      "direct_range": {
+        "low": 21,
+        "high": 57.6
+      }
     },
-    "real_estate_fund": {
-      "reference": "Immobilier d'un assureur français (Predica)",
-      "as_of": "2025-12-31",
-      "scopes_1_2": 6,
-      "scopes_1_2_3": null,
-      "missing_reason": "Les gestionnaires publient l'énergie des immeubles, pas leur construction en tonnes par euro investi."
+    "scpi_buildings": {
+      "label": "Immeubles des SCPI",
+      "group": "real_estate",
+      "direct_kg_per_1000_eur": 1.8,
+      "with_scope3_kg_per_1000_eur": null,
+      "scope3_status": "not_published",
+      "direct_range": {
+        "low": 1.1,
+        "high": 2.4
+      }
     },
-    "real_estate": {
-      "reference": "Immobilier d'un assureur français (Predica)",
-      "as_of": "2025-12-31",
-      "scopes_1_2": 6,
-      "scopes_1_2_3": null,
-      "missing_reason": "Les gestionnaires publient l'énergie des immeubles, pas leur construction en tonnes par euro investi."
+    "caisse_des_depots": {
+      "label": "Caisse des Dépôts",
+      "group": "public_bank",
+      "direct_kg_per_1000_eur": 53.1,
+      "with_scope3_kg_per_1000_eur": null,
+      "scope3_status": "not_published",
+      "direct_range": null
+    }
+  },
+  "placements": {
+    "cto_actions": {
+      "issuers": {
+        "world_companies": 1
+      },
+      "uncounted_share": 0
     },
-    "money_market": {
-      "reference": "Livret A",
-      "as_of": null,
-      "scopes_1_2": null,
-      "scopes_1_2_3": null,
-      "missing_reason": "Le fonds d'épargne finance surtout le logement social et ne publie d'empreinte que pour ses titres d'entreprises."
+    "cto_obligations": {
+      "issuers": {
+        "euro_area_states": 1
+      },
+      "uncounted_share": 0
+    },
+    "pea_actions": {
+      "issuers": {
+        "euro_area_companies": 1
+      },
+      "uncounted_share": 0
+    },
+    "av_fonds_euros": {
+      "issuers": {
+        "insurer_companies": 0.573,
+        "euro_area_states": 0.279,
+        "scpi_buildings": 0.07
+      },
+      "uncounted_share": 0.078
+    },
+    "av_uc_actions": {
+      "issuers": {
+        "world_companies": 1
+      },
+      "uncounted_share": 0
+    },
+    "livret_a": {
+      "issuers": {
+        "caisse_des_depots": 1
+      },
+      "uncounted_share": 0
+    },
+    "av_scpi": {
+      "issuers": {
+        "scpi_buildings": 1
+      },
+      "uncounted_share": 0
+    },
+    "scpi_direct": {
+      "issuers": {
+        "scpi_buildings": 1
+      },
+      "uncounted_share": 0
     }
   }
 }
