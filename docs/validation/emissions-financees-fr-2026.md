@@ -14,14 +14,16 @@ automatique.
 | Actions européennes (PEA) | 76,6 | 798,4 | CAC 40, 30 septembre 2026 | Euronext, p. 2 : 61,8 + 14,8, puis 721,9 de scope 3 |
 | Obligations | 57,6 | 457,6 | Entreprises détenues par Generali Vie, fin 2025 | Rapport 29 LEC 2025, p. 36 et 37 |
 | SCPI | 6 | non calculé | Immobilier de Predica, fin 2025 | Rapport ESG 2025, p. 63 : 0,07 Mt pour 12,32 Md€ (entre 5,3 et 6,1) |
-| Fonds en euros | non calculé | non calculé | | Voir le point 1 |
+| Fonds en euros | 15,8 | 339,9 | Assureurs français, médiane 2023 | ACPR, février 2026, p. 16, données ISS ; voir le point 1 |
 | Livret A | non calculé | non calculé | | Voir le point 2 |
 
 ## Points à trancher
 
-1. **Fonds en euros.** L'ACPR publie une médiane de l'ensemble des placements des
-   assureurs (étude de février 2026, p. 16). Le document n'a pas pu être
-   téléchargé pour relecture. En attendant, la ligne est « non calculé ».
+1. **Fonds en euros.** L'étude de l'ACPR rapporte les émissions des seules
+   entreprises à tous les investissements : les États comptent pour zéro, la valeur
+   est donc un minimum. Elle comprend aussi les unités de compte et les assureurs
+   non-vie. Avec tous les actifs identifiés, la médiane sans scope 3 est de 27,3
+   (p. 13), mais l'ACPR ne publie pas son équivalent avec scope 3.
 2. **Livret A.** Le fonds d'épargne publie 40 t par million pour ses actions et 18
    pour ses obligations d'entreprises (rapport 2025, p. 54 et 55), sans le scope 3
    ni les prêts au logement social, qui sont sa plus grande part.

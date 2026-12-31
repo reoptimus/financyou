@@ -49,6 +49,14 @@
         "asset_classes.real_estate",
         "asset_classes.real_estate_fund"
       ]
+    },
+    {
+      "label": "ACPR, L'empreinte carbone des assureurs, février 2026, page 16 : médianes 2023 avec les données ISS, 15,8 (scopes 1 et 2) et 339,9 (scopes 1, 2 et 3), émissions des seules entreprises rapportées à tous les investissements.",
+      "url": "https://acpr.banque-france.fr/system/files/2026-02/20260227_DEF49_Empreinte_Carbone.pdf",
+      "consulted_on": "2026-12-31",
+      "covers": [
+        "asset_classes.euro_fund"
+      ]
     }
   ],
   "known_gaps": [
@@ -56,6 +64,7 @@
     "Le scope 3 compte plusieurs fois les mêmes émissions, et les fournisseurs de données s'accordent mal entre eux à son sujet.",
     "Actions européennes : la référence est le CAC 40, donc des entreprises françaises.",
     "Obligations : la référence mêle des actions et des obligations d'entreprises ; les obligations d'État n'y sont pas.",
+    "Fonds en euros : les émissions des États ne sont pas comptées, donc la valeur est un minimum. La référence comprend aussi les unités de compte et les assureurs non-vie.",
     "Les dates et les méthodes diffèrent d'une ligne à l'autre."
   ],
   "asset_classes": {
@@ -81,11 +90,11 @@
       "missing_reason": null
     },
     "euro_fund": {
-      "reference": "Fonds en euros",
-      "as_of": null,
-      "scopes_1_2": null,
-      "scopes_1_2_3": null,
-      "missing_reason": "Les assureurs mesurent leurs entreprises et leurs États séparément : aucune valeur d'ensemble n'est retenue."
+      "reference": "Placements de l'ensemble des assureurs français, médiane",
+      "as_of": "2023-12-31",
+      "scopes_1_2": 15.8,
+      "scopes_1_2_3": 339.9,
+      "missing_reason": null
     },
     "real_estate_fund": {
       "reference": "Immobilier d'un assureur français (Predica)",
