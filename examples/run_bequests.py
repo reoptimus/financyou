@@ -24,8 +24,8 @@ Pour chaque foyer retraité (agent_retiree, départ fr-2026) :
 - pistes de cet écart (2026-12-31), chacune chiffrée à part : mesure de
   l'enquête (survey_measure : durée de présence des héritages et euros de
   l'époque), décumulation (« tous_sans_epargne », « tous_profil_age »), prix
-  de l'immobilier (« tous_immo_* »), pensions sous-indexées (option sans
-  source), contrôle macro par les recettes de droits de succession
+  de l'immobilier (« tous_immo_* »), pensions sous-indexées (DREES 2025,
+  « tous_pensions_* »), contrôle macro par les recettes de droits de succession
   (macro_duties) ;
 - patrimoine de chaque enfant après la dernière succession (agent_heir) :
   tiré dans la loi de sa CSP, de retraité s'il a passé l'âge légal, plus ce
@@ -66,7 +66,8 @@ from investment_calculator.tax_regime import load_regime
 
 REFERENCE_YEAR = 2026
 LEVERS = ("base", "donations", "ehpad_couple", "type_foyer", "tous", "tous_type_foyer",
-          "tous_sans_epargne", "tous_profil_age", "tous_immo_2000_2025", "tous_immo_2010_2025")
+          "tous_sans_epargne", "tous_profil_age", "tous_immo_2000_2025", "tous_immo_2010_2025",
+          "tous_pensions_25ans", "tous_pensions_2013_2023")
 """Leviers chiffrés séparément (choix de seb du 2026-12-23) : « base » = PR #232
 (Ehpad pour le seul dernier survivant), « donations », « ehpad_couple » (chaque
 conjoint peut finir en établissement), « tous » (les deux précédents).
@@ -84,9 +85,28 @@ ou plus (AGE_WEALTH_SLOPE ; effet de génération compris, double compte possibl
 avec l'Ehpad) ; « tous_immo_2000_2025 », « tous_immo_2010_2025 » : la part
 immobilière du patrimoine croît au rythme réel des prix des logements anciens
 (Insee 010567059 déflaté par l'IPC 001759970) sur chaque période ; le cas
-central ne fait croître aucun actif en euros constants. Option
-``--pension-real-growth`` : « tous_pensions », pensions en baisse réelle
-(variante sans source tant que le chiffre DREES n'est pas fourni)."""
+central ne fait croître aucun actif en euros constants.
+« tous_pensions_25ans », « tous_pensions_2013_2023 » : pensions nettes en baisse
+réelle après la liquidation (PENSION_REAL_GROWTH, DREES). Option
+``--pension-real-growth`` : « tous_pensions », taux saisi, sans source."""
+
+PENSION_REAL_GROWTH = {
+    "tous_pensions_25ans": {
+        "retraite_cadre": (1 - 0.092) ** (1 / 25) - 1,
+        "retraite_autre_salarie": (1 - 0.065) ** (1 / 25) - 1,
+        "retraite_independant": (1 - 0.065) ** (1 / 25) - 1,
+    },
+    "tous_pensions_2013_2023": dict.fromkeys(
+        ("retraite_cadre", "retraite_autre_salarie", "retraite_independant"),
+        (1 - 0.081) ** (1 / 10) - 1),
+}
+"""Évolution annuelle réelle de la pension nette déjà liquidée. DREES, Les retraités et
+les retraites, édition 2025, fiche 04 (sources/drees_RR2025_fiche04_revalorisation_
+pensions.pdf) : « 25ans » = cas types du COR liquidant en 1999, pension nette −9,2 %
+(ancien cadre) et −6,5 % (ancien non-cadre) en euros constants de fin 1999 à fin 2024,
+soit −0,38 % et −0,27 % par an ; « 2013_2023 » = retraités ayant liquidé avant 2013,
+pension nette −8,1 % de fin 2013 à fin 2023 (graphique 1), soit −0,84 % par an.
+Les anciens indépendants n'ont pas de cas type : on leur applique celui du non-cadre."""
 
 AGE_WEALTH_SLOPE = (343_800 / 361_400) ** (1 / 10) - 1
 """Pente annuelle du patrimoine net moyen entre les ménages de 60-69 ans (361 400 €)
@@ -209,11 +229,14 @@ def main() -> None:
                 **{k: savings_path + real_estate_share(csp) * h.net_wealth
                    * ((1 + g) ** years - 1) for k, g in housing_growth.items()},
             }
+            # Approximation : l'épargne du budget est proportionnelle au revenu, donc à
+            # la pension une fois tous les adultes retraités.
+            growths = {k: g[csp] for k, g in PENSION_REAL_GROWTH.items()}
             if args.pension_real_growth is not None:
-                # Approximation : l'épargne du budget est proportionnelle au revenu,
-                # donc à la pension une fois tous les adultes retraités.
-                paths["tous_pensions"] = h.net_wealth + np.concatenate(([0.0], np.cumsum(
-                    free * (1 + args.pension_real_growth) ** np.arange(horizon))))
+                growths["tous_pensions"] = args.pension_real_growth
+            for k, g in growths.items():
+                paths[k] = h.net_wealth + np.concatenate(
+                    ([0.0], np.cumsum(free * (1 + g) ** np.arange(horizon))))
             deaths = ab.death_ages(d.former_csp, d.sexes, h.age, rng)
             # Flux séparés (établissement, donation) : les autres tirages restent identiques.
             in_care = care_rng.random(len(deaths)) < care.share_of_deaths

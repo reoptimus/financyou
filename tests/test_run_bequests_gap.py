@@ -48,3 +48,11 @@ def test_survey_deflator_is_one_today_and_shrinks_with_age(script):
 def test_real_estate_share_of_retired_cadres(script):
     # Patrimoine 2021 : résidence principale 45,3 % + autre immobilier 17,2 %.
     assert script.real_estate_share("retraite_cadre") == pytest.approx(0.625)
+
+
+def test_pension_growth_from_drees_2025(script):
+    g = script.PENSION_REAL_GROWTH
+    # Fiche 04 : −9,2 % et −6,5 % en 25 ans (cas types), −8,1 % en 10 ans.
+    assert g["tous_pensions_25ans"]["retraite_cadre"] == pytest.approx(-0.0038, abs=1e-4)
+    assert g["tous_pensions_25ans"]["retraite_autre_salarie"] == pytest.approx(-0.0027, abs=1e-4)
+    assert g["tous_pensions_2013_2023"]["retraite_cadre"] == pytest.approx(-0.0084, abs=1e-4)
