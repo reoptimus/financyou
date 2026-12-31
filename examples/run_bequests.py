@@ -59,10 +59,14 @@ from investment_calculator.modules.retirement import load_retirement_rules
 from investment_calculator.tax_regime import load_regime
 
 REFERENCE_YEAR = 2026
-LEVERS = ("base", "donations", "ehpad_couple", "tous")
+LEVERS = ("base", "donations", "ehpad_couple", "type_foyer", "tous", "tous_type_foyer")
 """Leviers chiffrés séparément (choix de seb du 2026-12-23) : « base » = PR #232
 (Ehpad pour le seul dernier survivant), « donations », « ehpad_couple » (chaque
-conjoint peut finir en établissement), « tous »."""
+conjoint peut finir en établissement), « tous » (les deux précédents).
+« type_foyer » (accord de seb du 2026-12-31) : patrimoine tiré réparti entre
+seuls et couples par une approximation (agent_bequest.household_type_wealth_factor) ;
+« tous_type_foyer » = « tous » plus ce levier. Le cas « tous » reste celui des
+tableaux d'héritiers et de droits."""
 
 
 def main() -> None:
@@ -97,6 +101,8 @@ def main() -> None:
             d = ar.draw_retiree_detailed(csp, rng, regime, scale, retirement=rules,
                                          reference_year=REFERENCE_YEAR, income_growth=0.0)
             h = d.household
+            type_factor = ab.household_type_wealth_factor(
+                csp, ab.retiree_ownership_type(d.sexes))
             horizon = ab.LAST_AGE - h.age
             budget = household_budget(regime, h.earners, horizon=horizon,
                                       current_savings=h.current_savings, rent=0.0,
@@ -122,12 +128,19 @@ def main() -> None:
                 gift / len(deaths), rules=inheritance, donation_rules=donations)
             for lever in LEVERS:
                 wealth = savings_path.copy()
-                with_gift = lever in ("donations", "tous")
+                lever_gift = gift
+                if lever in ("type_foyer", "tous_type_foyer"):
+                    wealth += (type_factor - 1.0) * h.net_wealth
+                    lever_gift = min(gift, max(type_factor * h.net_wealth, 0.0) / children)
+                with_gift = lever in ("donations", "tous", "tous_type_foyer")
+                lever_tax = (estate_tax.gift_tax(lever_gift / len(deaths), rules=inheritance,
+                                                 donation_rules=donations)
+                             if lever_gift != gift else gift_tax_per_parent)
                 if with_gift:
-                    wealth -= gift * children
+                    wealth -= lever_gift * children
                 adults_in_care = (
                     [i for i in range(len(deaths)) if in_care[i]]
-                    if lever in ("ehpad_couple", "tous")
+                    if lever in ("ehpad_couple", "tous", "tous_type_foyer")
                     else ([survivor] if in_care[survivor] else []))
                 for i in adults_in_care:
                     earner = h.earners[i]
@@ -135,8 +148,8 @@ def main() -> None:
                     wealth = ab.with_care_home(wealth, deaths[i] - h.age,
                                                ab.care_home_shortfall(pension / 12, care),
                                                stay)
-                recalled = gift_tax_per_parent.recalled if with_gift else 0.0
-                gift_duties = (gift_tax_per_parent.duties * len(deaths) * children
+                recalled = lever_tax.recalled if with_gift else 0.0
+                gift_duties = (lever_tax.duties * len(deaths) * children
                                if with_gift else 0.0)
                 rules_grid = ab.FIRST_DEATH_RULES if h.adults == 2 else ("seul",)
                 for rule, prem in itertools.product(rules_grid, ab.LIFE_INSURANCE_PREMIUMS):
