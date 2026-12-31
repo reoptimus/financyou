@@ -9,6 +9,7 @@ Montants calculés à la main avec le barème en ligne directe de fr-2026
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from investment_calculator.modules import agent_bequest as ab
@@ -241,3 +242,29 @@ def test_recalled_gift_raises_duties(rules):
     assert recalled[0].duties == pytest.approx(first_three + (110_000 - 15_932) * 0.20,
                                                abs=0.01)
     assert late[0].duties == pytest.approx(base[0].duties)
+
+
+def test_household_type_wealth_factor_keeps_mean_and_orders_types():
+    """Seuls sous 1, couples au-dessus, moyenne 1 sur les foyers retraités (MEN5)."""
+    mix = ab._retiree_type_mix(ab.ap.DATA_DIR)
+    for csp in ("retraite_cadre", "retraite_independant", "retraite_autre_salarie"):
+        factors = {t: ab.household_type_wealth_factor(csp, t) for t in mix.index}
+        assert factors["personne_seule"] < factors["autre_menage"] < 1.0
+        assert factors["couple_sans_enfant"] > 1.0
+        assert sum(factors[t] * mix[t] for t in mix.index) == pytest.approx(1.0)
+
+
+def test_ownership_rates_copied_from_rpm2024_f30():
+    """Recopie à la main de la fiche 2.8, figure 1, colonne 2021."""
+    rates = pd.read_csv(ab.OWNERSHIP_FILE).set_index("household_type")["owner_rate"]
+    assert rates["personne_seule"] == 43.7
+    assert rates["couple_sans_enfant"] == 75.5
+    assert rates["ensemble"] == 57.7
+
+
+def test_retiree_ownership_type_and_unknown_type():
+    assert ab.retiree_ownership_type(("M", "F")) == "couple_sans_enfant"
+    assert ab.retiree_ownership_type(("F",)) == "personne_seule"
+    assert ab.retiree_ownership_type(("?",)) == "autre_menage"
+    with pytest.raises(KeyError, match="Type de ménage"):
+        ab.household_type_wealth_factor("retraite_cadre", "inconnu")

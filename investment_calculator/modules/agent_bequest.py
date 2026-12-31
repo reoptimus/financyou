@@ -60,7 +60,8 @@ __all__ = ["FIRST_DEATH_RULES", "KNOWN_GAPS", "EstateTransfer", "children_distri
            "death_ages", "draw_children", "draw_death_age", "estate_transfers", "heir_age",
            "life_insurance_share", "mean_age_at_birth", "CareHome", "load_care_home",
            "care_home_shortfall", "with_care_home", "draw_gift", "gift_amount_distribution",
-           "gift_probability", "retiree_household_share"]
+           "gift_probability", "household_type_wealth_factor", "retiree_household_share",
+           "retiree_ownership_type"]
 
 FIRST_DEATH_RULES = ("spouse_takes_all", "half_to_children")
 
@@ -117,6 +118,13 @@ KNOWN_GAPS = [
     "(DREES, Autonomix 2019, avant aide sociale à l'hébergement, récupérable sur la "
     "succession) moins la pension du résident, en euros constants ; argent de poche, "
     "vente du logement et pension de réversion ignorés.",
+    "Patrimoine selon le type de foyer (levier « type_foyer ») : l'Insee ne publie pas de "
+    "montant par type de ménage. Approximation acceptée par seb le 2026-12-31 : la part "
+    "immobilière du patrimoine brut de la CSP (Patrimoine 2021) suit le taux de "
+    "propriétaires de la résidence principale du type de foyer (RPM 2024, fiche 2.8, tous "
+    "âges confondus, ni retraités ni 65 ans ou plus seulement) ; le reste du patrimoine "
+    "ne dépend pas du type ; la moyenne sur les foyers retraités tirés (MEN5) est "
+    "conservée ; facteur calculé sur le brut et appliqué au patrimoine net tiré.",
 ]
 
 CHILDREN_FILE = ap.DATA_DIR / "enfants_efl2011.csv"
@@ -329,6 +337,74 @@ def _gift_rows(csp: str, path: Path) -> pd.DataFrame:
 def retiree_household_share(csp: str, *, path: Path = GIFT_FILE) -> float:
     """Part (%) des ménages de la CSP de retraité dans l'ensemble (Insee, HVP 2023-2024)."""
     return float(_gift_rows(csp, path)["household_share"].sum())
+
+
+OWNERSHIP_FILE = ap.DATA_DIR / "proprietaires_type_menage_2021.csv"
+
+# Type de foyer retraité (MEN5) -> type de ménage de la fiche RPM 2024 2.8.
+RETIREE_OWNERSHIP_TYPE = {
+    "Homme vivant seul": "personne_seule",
+    "Femme vivant seule": "personne_seule",
+    "Plusieurs personnes ne comprenant aucune famille": "autre_menage",
+    "Famille principale composée d'un couple dont aucun des deux membres n'est un 'actif "
+    "ayant un emploi'": "couple_sans_enfant",
+}
+"""Les couples retraités tirés n'ont pas d'enfant au foyer (agent_retiree)."""
+
+
+def retiree_ownership_type(sexes: Sequence[str]) -> str:
+    """
+    Type de ménage (fiche RPM 2024 2.8) d'un foyer retraité tiré, d'après le
+    sexe de ses adultes (:attr:`agent_retiree.RetireeDraw.sexes`) : deux adultes,
+    couple sans enfant ; un adulte de sexe inconnu, ménage de plusieurs
+    personnes sans famille ; sinon, personne seule.
+    """
+    if len(sexes) == 2:
+        return "couple_sans_enfant"
+    if len(sexes) == 1:
+        return "autre_menage" if sexes[0] == "?" else "personne_seule"
+    raise ValueError(f"{len(sexes)} adulte(s) : un foyer retraité en compte un ou deux.")
+
+
+@lru_cache(maxsize=4)
+def _retiree_type_mix(data_dir: Path) -> pd.Series:
+    """Part de chaque type de ménage parmi les foyers retraités tirés (MEN5, 65 ans ou plus)."""
+    men5 = pd.read_csv(data_dir / "menages_type_age_2023.csv").set_index("household_type")
+    counts = men5.loc[list(RETIREE_OWNERSHIP_TYPE), ["65 à 79 ans", "80 ans ou plus"]].sum(
+        axis=1)
+    mix = counts.groupby(pd.Series(RETIREE_OWNERSHIP_TYPE)).sum().astype(float)
+    return mix / mix.sum()
+
+
+def household_type_wealth_factor(csp: str, household_type: str, *,
+                                 ownership_path: Path = OWNERSHIP_FILE,
+                                 composition_path: Path = COMPOSITION_FILE,
+                                 data_dir: Path = ap.DATA_DIR) -> float:
+    """
+    Multiplicateur du patrimoine tiré d'un foyer retraité de la CSP ``csp``
+    selon son type de ménage (voir ``KNOWN_GAPS``).
+
+    La loi de patrimoine par CSP mélange personnes seules et couples. Faute de
+    montant publié par type de ménage, la part immobilière ``i`` du patrimoine
+    brut de la CSP suit le taux de propriétaires ``o`` du type, rapporté au taux
+    moyen ``ō`` des foyers retraités tirés : ``1 + i · (o / ō − 1)``. La moyenne
+    des multiplicateurs sur ces foyers vaut 1.
+
+    Raises:
+        KeyError: CSP ou type de ménage absent des tableaux.
+    """
+    rates = pd.read_csv(ownership_path).set_index("household_type")["owner_rate"]
+    if household_type not in rates.index:
+        raise KeyError(f"Type de ménage {household_type!r} absent de {ownership_path.name} : "
+                       f"types couverts {sorted(rates.index)}.")
+    composition = _composition(composition_path)
+    if csp not in composition.index:
+        raise KeyError(f"CSP {csp!r} absente de {composition_path.name} : CSP couvertes "
+                       f"{sorted(composition.index)}.")
+    real_estate = float(composition.loc[csp, ["main_residence", "other_real_estate"]].sum()) / 100
+    mix = _retiree_type_mix(data_dir)
+    mean_rate = float((rates.reindex(mix.index) * mix).sum())
+    return 1.0 + real_estate * (float(rates[household_type]) / mean_rate - 1.0)
 
 
 def gift_probability(csp: str, *, path: Path = GIFT_FILE) -> float:

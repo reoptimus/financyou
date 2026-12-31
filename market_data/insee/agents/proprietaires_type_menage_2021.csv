@@ -1,0 +1,7 @@
+household_type,label,owner_rate
+personne_seule,Personne seule,43.7
+couple_sans_enfant,Couple sans enfant,75.5
+couple_avec_enfants,Couple avec enfants,70.3
+famille_monoparentale,Famille monoparentale,32.1
+autre_menage,Autre ménage,50.5
+ensemble,Ensemble,57.7
