@@ -244,7 +244,10 @@ def test_green_le_carbone_d_abord_et_les_memes_euros_que_financyou(
     next(b for b in site.button if b.label == "Essayer avec un exemple").click().run()
     assert not site.exception and not site.error
     order = _headings(site)
-    assert order.index("### L'effet de vos projets") < order.index("### Et votre patrimoine")
+    # Le foyer, puis l'épargne dans son propre compteur, puis les euros.
+    assert (order.index("### L'effet de vos projets")
+            < order.index("### Ce que finance votre épargne")
+            < order.index("### Et votre patrimoine"))
     # Le carbone est en tête : il n'a pas d'onglet en double.
     assert "Carbone" not in [t.label for t in site.tabs]
 

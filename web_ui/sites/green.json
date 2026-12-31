@@ -29,9 +29,9 @@
       {"page": "Carbon", "title": "Énergie et transport", "text": "Votre chauffage, vos voitures et vos voyages d'aujourd'hui."},
       {"page": "Projects", "title": "Projets", "text": "Travaux, voiture ou voyage : leur coût et leur effet."},
       {"page": "Holdings", "title": "Épargne", "text": "Facultatif. Ce que vous avez déjà placé."},
-      {"page": "Projection", "title": "Votre réponse", "text": "Votre trajectoire d'émissions, l'effet de chaque projet et votre patrimoine."}
+      {"page": "Projection", "title": "Votre réponse", "text": "Votre trajectoire d'émissions, l'effet de chaque projet, ce que finance votre épargne et votre patrimoine."}
     ],
-    "examples_note": "L'exemple suit une famille fictive de quatre personnes, avec un changement de chauffage, une voiture électrique et un voyage lointain. Les émissions financées par l'épargne ne sont pas encore comptées."
+    "examples_note": "L'exemple suit une famille fictive de quatre personnes, avec un changement de chauffage, une voiture électrique et un voyage lointain. Les émissions financées par l'épargne sont comptées à part."
   },
   "examples": [
     {"id": "green", "label": "Essayer avec un exemple"}

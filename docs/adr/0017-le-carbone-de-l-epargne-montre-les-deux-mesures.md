@@ -1,6 +1,6 @@
 # ADR 0017 — Le carbone de l'épargne montre deux mesures, sans et avec le scope 3
 
-- **Statut** : proposé
+- **Statut** : remplacé par l'[ADR 0018](0018-l-epargne-se-compte-par-emetteur.md) le 2026-12-31, au choix de Sébastien Gallet
 - **Décideur** : Sébastien Gallet (« Ajoute le scope 3 », 2026-12-30)
 - **Date** : 2026-12-30
 

@@ -48,9 +48,9 @@ from investment_calculator.placement_catalog import (
     list_placement_catalogs,
     load_placement_catalog,
 )
-from web_ui import assistant_page, carbon_page, independence_page, savings_carbon
+from web_ui import assistant_page, carbon_page, independence_page
 from web_ui.access import require_password
-from web_ui.carbon_view import carbon_project, factors_for
+from web_ui.carbon_view import carbon_project, factors_for, savings_emissions_for
 from web_ui.divorce_page import display_divorce, page_separation, render_divorce
 from web_ui.example_story import example_story
 from web_ui.pipeline import (
@@ -327,15 +327,13 @@ def carbon_factors():
     return factors_for(load_placement_catalog(st.session_state.catalog_id).regime.country_code)
 
 
-def display_carbon_counters(horizon, factors):
-    """Le compteur du foyer, puis celui de l'épargne si ses données sont validées (ADR 0017)."""
-    catalog = load_placement_catalog(st.session_state.catalog_id)
-    financed = savings_carbon.financed_for(catalog.regime.country_code)
+def display_carbon_counters(plan, catalog):
+    """Le compteur du foyer, puis celui de l'épargne, jamais additionnés (ADR 0011, 0018)."""
     carbon_page.display_carbon(st.session_state.carbon, st.session_state.projects,
-                               horizon=horizon, factors=factors,
-                               savings_below=financed is not None)
-    if financed is not None:
-        savings_carbon.display_savings_carbon(st.session_state.holdings, catalog, financed)
+                               horizon=plan['horizon'], factors=carbon_factors())
+    carbon_page.display_savings_carbon(
+        plan, {pid: catalog.placement(pid)['label'] for pid in catalog.placement_ids},
+        savings_emissions_for(catalog.id))
 
 
 def catalog_label(catalog_id):
@@ -1399,12 +1397,13 @@ def display_results(results):
     unit = display_unit()
     view = in_unit(results, unit)
     statistics = view['statistics']
+    catalog = load_placement_catalog(plan['placement_catalog'])
     carbon, factors = st.session_state.carbon, carbon_factors()
     if CARBON_FIRST and carbon is not None:
         if factors is None:
             st.info(carbon_page.NO_FACTORS)
         else:
-            display_carbon_counters(horizon, factors)
+            display_carbon_counters(plan, catalog)
         st.markdown("### Et votre patrimoine")
     text = headline(statistics, age=age, horizon=horizon, unit=unit)
     st.markdown(f'<p class="fy-answer">{text["answer"]}</p>'
@@ -1483,7 +1482,6 @@ def display_results(results):
         labels.append("Et si…")
     labels.append("Méthode et limites")
     tabs = dict(zip(labels, st.tabs(labels), strict=True))
-    catalog = load_placement_catalog(plan['placement_catalog'])
     with tabs["Vos placements"]:
         display_tranche_plan(plan, catalog)
         display_risk_floors(plan, results['inputs'])
@@ -1502,7 +1500,7 @@ def display_results(results):
             display_budget(results['budget'])
     if "Carbone" in tabs:
         with tabs["Carbone"]:
-            display_carbon_counters(horizon, factors)
+            display_carbon_counters(plan, catalog)
     if "Et si…" in tabs:
         with tabs["Et si…"]:
             display_what_if(results)

@@ -1,10 +1,11 @@
 """
-Émissions financées par l'épargne : chargement et validation.
+Émissions financées par l'épargne — chargement et validation (ADR 0018).
 
-Même contrat que les facteurs d'émission du foyer (ADR 0011, ADR 0017) : une
-donnée par pays et millésime, un brouillon refusé par défaut, une personne
-nommée pour toute valeur affichée. Une classe d'actifs sans valeur sourcée
-garde ``null`` et dit pourquoi : elle s'affiche « non calculé », jamais zéro.
+Comme les facteurs du foyer (:mod:`investment_calculator.carbon_factors`), c'est
+une donnée versionnée par pays et millésime, validée par un schéma, dont un jeu
+``draft`` est refusé et dont ``validated_by`` nomme une personne. Elle donne les
+émissions de chaque émetteur pour 1 000 € placés, et les émetteurs que finance
+chaque placement du catalogue.
 """
 
 from __future__ import annotations
@@ -24,69 +25,87 @@ from investment_calculator.carbon_factors import (
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "MEASURES",
-    "PACKAGE_FINANCED_DIR",
+    "PACKAGE_EMISSIONS_DIR",
+    "SCHEMA_PATH",
     "FinancedEmissions",
     "list_financed_emissions",
     "load_financed_emissions",
 ]
 
-PACKAGE_FINANCED_DIR = Path(__file__).parent / "financed_emissions"
-SCHEMA_PATH = PACKAGE_FINANCED_DIR / "schema.json"
-
-#: Les deux mesures affichées : sans, puis avec le scope 3.
-MEASURES = ("scopes_1_2", "scopes_1_2_3")
-
-
-def _problems(document: dict[str, Any], origin: Path) -> list[str]:
-    problems = []
-    if document["id"] != origin.stem:
-        problems.append(f"l'identifiant {document['id']!r} diffère du nom de fichier")
-    for name, row in document["asset_classes"].items():
-        direct, full = (row[m] for m in MEASURES)
-        if (direct is None or full is None) and not row["missing_reason"]:
-            problems.append(f"{name} : une valeur absente doit être expliquée par missing_reason")
-        if direct is not None and full is not None and full < direct:
-            problems.append(f"{name} : le total avec scope 3 est inférieur aux scopes 1 et 2")
-    if document["status"] == "validated" and not document["validation"]["validated_by"]:
-        problems.append("un jeu validé doit nommer une personne dans validated_by")
-    return problems
+PACKAGE_EMISSIONS_DIR = Path(__file__).parent / "financed_emissions"
+SCHEMA_PATH = PACKAGE_EMISSIONS_DIR / "schema.json"
+SHARE_TOLERANCE = 1e-9
 
 
 @dataclass(frozen=True)
 class FinancedEmissions:
-    """Tonnes de CO2 équivalent par an et par million d'euros, par classe d'actifs."""
+    """Un jeu d'émissions financées chargé et validé."""
 
     document: dict[str, Any] = field(repr=False)
+    source: Path
 
     @property
     def id(self) -> str:
         return str(self.document["id"])
 
     @property
+    def status(self) -> str:
+        return str(self.document["status"])
+
+    @property
     def known_gaps(self) -> list[str]:
         return list(self.document["known_gaps"])
 
-    def asset_class(self, name: str) -> dict[str, Any]:
-        """
-        Les deux mesures d'une classe d'actifs et leur portefeuille de référence.
 
-        Raises:
-            KeyError: classe absente ; le message liste celles qui existent.
-        """
-        rows = self.document["asset_classes"]
-        if name not in rows:
-            raise KeyError(
-                f"La classe d'actifs {name!r} est absente des émissions financées {self.id}. "
-                f"Ajoutez-la au fichier, ou choisissez parmi {sorted(rows)}."
-            )
-        return dict(rows[name])
+def _problems(document: dict[str, Any], origin: Path) -> list[str]:
+    """Incohérences que le schéma ne voit pas."""
+    problems = []
+    if document["id"] != origin.stem:
+        problems.append(f"l'identifiant {document['id']!r} diffère du nom de fichier")
+    issuers = document["issuers"]
+    for name, issuer in issuers.items():
+        published = issuer["scope3_status"] == "published"
+        total, direct = issuer["with_scope3_kg_per_1000_eur"], issuer["direct_kg_per_1000_eur"]
+        if published != (total is not None):
+            problems.append(f"{name} : scope3_status et la valeur avec scope 3 se contredisent")
+        elif published and total < direct:
+            problems.append(f"{name} : le total avec scope 3 est inférieur aux émissions directes")
+        spread = issuer["direct_range"]
+        if spread and not spread["low"] <= direct <= spread["high"]:
+            problems.append(f"{name} : la valeur retenue sort de sa fourchette")
+    for name, placement in document["placements"].items():
+        unknown = sorted(set(placement["issuers"]) - set(issuers))
+        if unknown:
+            problems.append(f"{name} : émetteurs absents de issuers : {unknown}")
+        total = sum(placement["issuers"].values()) + placement["uncounted_share"]
+        if abs(total - 1) > SHARE_TOLERANCE:
+            problems.append(f"{name} : les parts font {total:.3f} au lieu de 1")
+    if document["status"] == "validated" and not all(document["validation"].values()):
+        problems.append("un jeu validé doit renseigner validated_by et validated_on")
+    return problems
+
+
+def _validate(document: dict[str, Any], origin: Path) -> None:
+    import jsonschema
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    errors = [
+        f"{'/'.join(str(p) for p in error.path) or '<racine>'} : {error.message}"
+        for error in jsonschema.Draft202012Validator(schema).iter_errors(document)
+    ]
+    problems = errors or _problems(document, origin)
+    if problems:
+        raise CarbonFactorsValidationError(
+            f"Le fichier {origin} est invalide :\n"
+            + "\n".join(f"  - {p}" for p in problems)
+            + f"\nCorrigez-le d'après {SCHEMA_PATH.name}, ou repassez-le au statut 'draft'."
+        )
 
 
 def list_financed_emissions(*, include_draft: bool = False) -> list[str]:
     """Identifiants des jeux livrés, triés ; les brouillons sont exclus par défaut."""
     return [
-        path.stem for path in sorted(PACKAGE_FINANCED_DIR.glob("*.json"))
+        path.stem for path in sorted(PACKAGE_EMISSIONS_DIR.glob("*.json"))
         if path.name != SCHEMA_PATH.name
         and (include_draft
              or json.loads(path.read_text(encoding="utf-8")).get("status") == "validated")
@@ -94,46 +113,34 @@ def list_financed_emissions(*, include_draft: bool = False) -> list[str]:
 
 
 def load_financed_emissions(
-    dataset_id: str = "fr-2026", *, allow_draft: bool = False
+    emissions_id: str = "fr-2026", *, allow_draft: bool = False
 ) -> FinancedEmissions:
     """
     Charger un jeu d'émissions financées.
 
     Args:
-        dataset_id: identifiant du fichier, par exemple ``"fr-2026"``.
-        allow_draft: autorise un brouillon. Réservé aux tests et à la mise au
-            point : un chiffre non validé ne doit pas atteindre un utilisateur.
+        emissions_id: identifiant du fichier, par exemple ``"fr-2026"``.
+        allow_draft: autorise un brouillon, pour les tests et la mise au point.
 
     Raises:
         CarbonFactorsNotFoundError: aucun fichier ne correspond.
         DraftCarbonFactorsError: brouillon sans ``allow_draft``.
         CarbonFactorsValidationError: document invalide ou incohérent.
     """
-    import jsonschema
-
-    path = PACKAGE_FINANCED_DIR / f"{dataset_id}.json"
+    path = PACKAGE_EMISSIONS_DIR / f"{emissions_id}.json"
     if not path.exists():
         raise CarbonFactorsNotFoundError(
-            f"Aucun jeu d'émissions financées {dataset_id!r}. Disponibles : "
+            f"Aucun jeu d'émissions financées {emissions_id!r}. Disponibles : "
             f"{list_financed_emissions(include_draft=True)}. Pour en ajouter un, déposez un "
-            f"fichier conforme à {SCHEMA_PATH.name} dans {PACKAGE_FINANCED_DIR}."
+            f"fichier conforme à {SCHEMA_PATH.name} dans {PACKAGE_EMISSIONS_DIR}."
         )
     document = json.loads(path.read_text(encoding="utf-8"))
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    problems = [
-        f"{'/'.join(str(p) for p in error.path) or '<racine>'} : {error.message}"
-        for error in jsonschema.Draft202012Validator(schema).iter_errors(document)
-    ] or _problems(document, path)
-    if problems:
-        raise CarbonFactorsValidationError(
-            f"Le fichier {path} est incohérent :\n" + "\n".join(f"  - {p}" for p in problems)
-            + "\nCorrigez le fichier, ou repassez-le au statut 'draft'."
-        )
+    _validate(document, path)
     if document["status"] != "validated" and not allow_draft:
         raise DraftCarbonFactorsError(
-            f"Les émissions financées {dataset_id} sont au statut 'draft' : aucune personne ne "
-            f"les a validées. Relisez docs/validation/emissions-financees-{dataset_id}.md et "
-            "renseignez validated_by, ou passez allow_draft=True en développement."
+            f"Les émissions financées {emissions_id} sont au statut 'draft' : aucune personne "
+            f"ne les a validées. Renseignez validated_by après relecture, ou passez "
+            f"allow_draft=True en développement."
         )
-    logger.info("Émissions financées chargées : %s (statut %s)", dataset_id, document["status"])
-    return FinancedEmissions(document)
+    logger.info("Émissions financées chargées : %s (statut %s)", emissions_id, document["status"])
+    return FinancedEmissions(document=document, source=path)
